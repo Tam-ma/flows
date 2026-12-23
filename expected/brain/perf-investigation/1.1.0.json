@@ -518,71 +518,65 @@
     }
    }
   },
-  "revert_change #1": {
+  "review_change #1": {
    "kind": "execute",
    "body": {
-    "stage_id": "revert_change",
-    "role": "developer",
+    "stage_id": "review_change",
+    "role": "reviewer",
     "recommended_tier": "balanced",
-    "brief": "The change showed no gain, so take it out before another is planned. Restore each file optimize changed to its exact bytes at state_request.commit (read it with git_read at that commit), or delete it when it did not exist there; keep every file of state_request.worktree_before as it was. Show each restored file's git blob id matches the commit's. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `restore_result` (string): reverted when no file of the change is left in the worktree; not_reverted when a file of the change is still in the worktree; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, action: restored | deleted, matches)): each file put back; always present; `still_changed` (list of (path, why)): a file of the change still in the worktree; empty when reverted; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Check the change is the accepted one, keeps behaviour the same, and that the before and after measurements used the same method and support the gain. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is the step that must make the change: `optimize`. Reads from `plan_change`: `chosen`, `open_questions` and its files; from `optimize`: `files_changed`, `tests`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `measure_after`: `after`, `comparison`, `suite`, `manifest`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
     "acceptance_checks": [
-     "reverted is returned only when still_changed is empty",
+     "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+     "approved is true only when every sampled outcome is holds and no required item is missing",
+     "When approved is false, issues has one entry per required change, each with its owner",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
     "exact_calls": [
      {
       "type": "provider_turn",
-      "role": "developer",
-      "tier": "balanced",
-      "allowed_tools": [
-       "read",
-       "git_read",
-       "write"
-      ]
-     }
-    ],
-    "max_retries": 2,
-    "reads_stages": [
-     "optimize",
-     "state_request"
-    ],
-    "output": {
-     "report": {
-      "restore_result": {
-       "enum": [
-        "reverted",
-        "not_reverted",
-        "unknown"
-       ]
-      }
-     },
-     "result_from": "restore_result"
-    }
-   }
-  },
-  "plan_change #2": {
-   "kind": "execute",
-   "body": {
-    "stage_id": "plan_change",
-    "role": "developer",
-    "recommended_tier": "balanced",
-    "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the profile is flat, plan the change that addresses the largest share and say the gain is bounded by it. When the after measurement showed no gain, the earlier change has been reverted: plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass); from `revert_change`: `restore_result`, `restored`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `plan` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
-    "acceptance_checks": [
-     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
-     "Every open question of the steps it reads is in its own open_questions"
-    ],
-    "exact_calls": [
-     {
-      "type": "provider_turn",
-      "role": "developer",
+      "role": "reviewer",
       "tier": "balanced",
       "allowed_tools": [
        "read",
        "grep",
        "glob",
-       "write",
        "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true,
+    "reads_stages": [
+     "plan_change",
+     "optimize",
+     "measure_before",
+     "measure_after"
+    ]
+   }
+  },
+  "report #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. Give the metric, the budget, the before and after as mean plus or minus standard deviation, the hotspot, the change, and whether it meets the budget. When the last change showed no gain, say it was reverted, or name what revert_change could not put back. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `set_budget`: `metric`, `budget`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `profile_result`, `hotspots`, `open_questions`; from `plan_change`: `chosen`, `open_questions`; from `optimize`: `files_changed`, `unknowns`, `open_questions`; from `measure_after`: `gain_result`, `after`, `comparison`, `manifest`, `open_questions`; from `revert_change`: `restore_result`, `restored`, `still_changed`, `open_questions`; from `review_change`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+    "acceptance_checks": [
+     "files is the latest manifest it reads, with files made before the run marked so",
+     "Every unknown and open question of the run is in left",
+     "Every item of not_done says why",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
       ]
      }
     ],
@@ -591,117 +585,12 @@
      "set_budget",
      "measure_before",
      "profile",
-     "state_request",
+     "plan_change",
+     "optimize",
      "measure_after",
-     "revert_change"
-    ],
-    "output": {
-     "local": {
-      "for_approval": {
-       "max_chars": 700
-      }
-     }
-    },
-    "hash": {
-     "lock": "plan"
-    }
-   }
-  },
-  "approve_plan #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "approve-approve_plan-2",
-    "stage_id": "approve_plan",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change: what should happen next?",
-    "question_fill": {
-     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
-    },
-    "reads_stages": [
-     "plan_change"
-    ],
-    "options": [
-     {
-      "id": "accept",
-      "label": "Accept"
-     },
-     {
-      "id": "decline",
-      "label": "Decline"
-     }
-    ],
-    "action_key": "doc.accept.plan",
-    "expires": "never",
-    "binds": {
-     "name": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "approve_plan #3": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "approve-approve_plan-3",
-    "stage_id": "approve_plan",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change: what should happen next?",
-    "question_fill": {
-     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
-    },
-    "reads_stages": [
-     "plan_change"
-    ],
-    "options": [
-     {
-      "id": "accept",
-      "label": "Accept"
-     },
-     {
-      "id": "decline",
-      "label": "Decline"
-     }
-    ],
-    "action_key": "doc.accept.plan",
-    "expires": "never",
-    "binds": {
-     "name": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "revert_change #2": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-revert_change-4",
-    "stage_id": "revert_change",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Revert the change that showed no gain' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "revert_change #3": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "revert_change",
-    "reason_code": "stopped_by_person",
-    "message": "The run ended as 'stopped_by_person'."
+     "revert_change",
+     "review_change"
+    ]
    }
   },
   "state_request #2": {
@@ -997,6 +886,127 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
+  "revert_change #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "revert_change",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "The change showed no gain, so take it out before another is planned. Restore each file optimize changed to its exact bytes at state_request.commit (read it with git_read at that commit), or delete it when it did not exist there; keep every file of state_request.worktree_before as it was. Show each restored file's git blob id matches the commit's. Change nothing else. Change only the managed worktree; make no commit and leave the remote untouched. Reads from `optimize`: `files_changed`, `open_questions`; from `state_request`: `commit`, `worktree_before`, `open_questions`. Reply data: `restore_result` (string): reverted when no file of the change is left in the worktree; not_reverted when a file of the change is still in the worktree; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `restored` (list of (path, action: restored | deleted, matches)): each file put back; always present; `still_changed` (list of (path, why)): a file of the change still in the worktree; empty when reverted; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "reverted is returned only when still_changed is empty",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "git_read",
+       "write"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "optimize",
+     "state_request"
+    ],
+    "output": {
+     "report": {
+      "restore_result": {
+       "enum": [
+        "reverted",
+        "not_reverted",
+        "unknown"
+       ]
+      }
+     },
+     "result_from": "restore_result"
+    }
+   }
+  },
+  "plan_change #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "plan_change",
+    "role": "developer",
+    "recommended_tier": "balanced",
+    "brief": "Give the options for the hotspots, each with its expected gain, its risk and how behaviour stays the same, and choose one with the reason. Write the plan the person accepts: the budget, the before measurement, the hotspots, the change and how the gain is proven. When the profile is flat, plan the change that addresses the largest share and say the gain is bounded by it. When the after measurement showed no gain, the earlier change has been reverted: plan a different change and say why. Reads from `set_budget`: `metric`, `budget`, `policy_used`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `hotspots`, `profiler`, `open_questions`; from `state_request`: `constraints`, `out_of_scope`, `open_questions`; from `measure_after`: `comparison`, `open_questions` (absent on the first pass); from `revert_change`: `restore_result`, `restored`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `plan` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `options` (list of (id, hotspot, change, expected_gain, risk, behaviour_kept)): always present; `chosen` (object (option_id, reason, files)): always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Performance plan' with the sections 'Budget', 'Before', 'Hotspots', 'Change', 'How the gain is proven'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "developer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "write",
+       "git_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "set_budget",
+     "measure_before",
+     "profile",
+     "state_request",
+     "measure_after",
+     "revert_change"
+    ],
+    "output": {
+     "local": {
+      "for_approval": {
+       "max_chars": 700
+      }
+     }
+    },
+    "hash": {
+     "lock": "plan"
+    }
+   }
+  },
+  "approve_plan #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_plan-2",
+    "stage_id": "approve_plan",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Accept the budget and the change: what should happen next?",
+    "question_fill": {
+     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
+    },
+    "reads_stages": [
+     "plan_change"
+    ],
+    "options": [
+     {
+      "id": "accept",
+      "label": "Accept"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "doc.accept.plan",
+    "expires": "never",
+    "binds": {
+     "name": "plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
   "measure_after #5": {
    "kind": "await_human",
    "body": {
@@ -1018,41 +1028,44 @@
     "expires": "never"
    }
   },
-  "report #1": {
+  "optimize #2": {
    "kind": "execute",
    "body": {
-    "stage_id": "report",
-    "role": "tech_writer",
+    "stage_id": "optimize",
+    "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Report the run. The change stays in the worktree: nothing was committed and the remote is untouched. Give the metric, the budget, the before and after as mean plus or minus standard deviation, the hotspot, the change, and whether it meets the budget. When the last change showed no gain, say it was reverted, or name what revert_change could not put back. A step the run did not reach, or that failed, gives nothing: say so in not_done; that is never a reason to fail. Add nothing the steps read do not say. Reads from `set_budget`: `metric`, `budget`, `open_questions`; from `measure_before`: `before`, `open_questions`; from `profile`: `profile_result`, `hotspots`, `open_questions`; from `plan_change`: `chosen`, `open_questions`; from `optimize`: `files_changed`, `unknowns`, `open_questions`; from `measure_after`: `gain_result`, `after`, `comparison`, `manifest`, `open_questions`; from `revert_change`: `restore_result`, `restored`, `still_changed`, `open_questions`; from `review_change`: `approved`, `issues`, `open_questions`. Reply data: `done` (list of string): what changed or was found, one line each, with the files or evidence; always present; `not_done` (list of (item, why)): what was out of scope, failed, was skipped or did not get done; empty when nothing; `left` (list of (item, who)): every unknown, open question and next step, including the person's commit and the CI run that follows; empty when nothing is left; `files` (list of (path, status, made_by)): the latest manifest it reads, as it is; empty when no step it reads gives one, or nothing differs; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Files'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result of this run can be read at all.",
+    "brief": "Make only the accepted change, keeping behaviour the same, and run the tests that cover the changed code. Stay inside the request's constraints and out_of_scope: a change they rule out is not made, and no test is deleted, skipped or weakened unless an approval names it. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_change` whose owner is `optimize`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `plan_change`: `chosen`, `options`, `open_questions` and its files; from `review_change`: `issues`, `open_questions` (absent on the first pass); from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `files_changed` (list of (path, why)): every file this step changed in the worktree; empty when it changed none; `tests` (object (command, passed, counts)): always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
-     "files is the latest manifest it reads, with files made before the run marked so",
-     "Every unknown and open question of the run is in left",
-     "Every item of not_done says why",
+     "Only the files of the accepted change are changed",
+     "The tests pass",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
      "Every open question of the steps it reads is in its own open_questions"
     ],
     "exact_calls": [
      {
       "type": "provider_turn",
-      "role": "tech_writer",
+      "role": "developer",
       "tier": "balanced",
       "allowed_tools": [
-       "read"
+       "read",
+       "grep",
+       "glob",
+       "write",
+       "test_run",
+       "git_read"
       ]
      }
     ],
     "max_retries": 2,
     "reads_stages": [
-     "set_budget",
-     "measure_before",
-     "profile",
      "plan_change",
-     "optimize",
-     "measure_after",
-     "revert_change",
-     "review_change"
-    ]
+     "review_change",
+     "gather_repo_facts"
+    ],
+    "hash": {
+     "match": "plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
    }
   },
   "inventory_repository #2": {
@@ -1347,7 +1360,7 @@
     "message": "The run ended as 'stopped_by_person'."
    }
   },
-  "optimize #2": {
+  "optimize #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-optimize-2",
@@ -1370,7 +1383,7 @@
     "expires": "never"
    }
   },
-  "optimize #3": {
+  "optimize #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-optimize-3",
@@ -1395,7 +1408,7 @@
     "expires": "never"
    }
   },
-  "optimize #4": {
+  "optimize #5": {
    "kind": "escalate",
    "body": {
     "stage_id": "optimize",
@@ -1426,14 +1439,14 @@
     "expires": "never"
    }
   },
-  "revert_change #4": {
+  "review_change #2": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-revert_change-2",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-2",
+    "stage_id": "review_change",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Revert the change that showed no gain' needs a decision (stage_failed). What should happen next?",
+    "question": "'Review the change and its proof' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1449,14 +1462,14 @@
     "expires": "never"
    }
   },
-  "revert_change #5": {
+  "review_change #3": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-revert_change-3",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-3",
+    "stage_id": "review_change",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
-    "question": "'Revert the change that showed no gain' needs a decision (asked_by_flow). What should happen next?",
+    "question": "'Review the change and its proof' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1472,6 +1485,66 @@
      }
     ],
     "expires": "never"
+   }
+  },
+  "review_change #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "review_change",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "report #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
    }
   },
   "compile_repo_facts #4": {
@@ -1551,78 +1624,14 @@
     "message": "Stage 'review_repo_facts' exceeded max revise rounds (2)."
    }
   },
-  "approve_plan #4": {
+  "review_change #5": {
    "kind": "await_human",
    "body": {
-    "wait_id": "approve-approve_plan-5",
-    "stage_id": "approve_plan",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change: what should happen next?",
-    "question_fill": {
-     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
-    },
-    "reads_stages": [
-     "plan_change"
-    ],
-    "options": [
-     {
-      "id": "accept",
-      "label": "Accept"
-     },
-     {
-      "id": "decline",
-      "label": "Decline"
-     }
-    ],
-    "action_key": "doc.accept.plan",
-    "expires": "never",
-    "binds": {
-     "name": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "approve_plan #5": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "approve-approve_plan-6",
-    "stage_id": "approve_plan",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change: what should happen next?",
-    "question_fill": {
-     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
-    },
-    "reads_stages": [
-     "plan_change"
-    ],
-    "options": [
-     {
-      "id": "accept",
-      "label": "Accept"
-     },
-     {
-      "id": "decline",
-      "label": "Decline"
-     }
-    ],
-    "action_key": "doc.accept.plan",
-    "expires": "never",
-    "binds": {
-     "name": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "revert_change #6": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-revert_change-7",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-2",
+    "stage_id": "review_change",
     "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Revert the change that showed no gain' needs a decision (asked_by_flow). What should happen next?",
+    "reason_code": "needs_revision",
+    "question": "'Review the change and its proof' needs a decision (needs_revision). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1868,63 +1877,6 @@
      {
       "id": "stop",
       "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "approve_plan #6": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "approve-approve_plan-4",
-    "stage_id": "approve_plan",
-    "kind": "action_approval",
-    "reason_code": "human_approval_required",
-    "question": "Accept the budget and the change: what should happen next?",
-    "question_fill": {
-     "fill": "Accept this budget and change? Accepting lets the run change the managed worktree as listed; it makes no commit and leaves the remote untouched.\n{plan_change.for_approval}\nThe full list is in the result of plan_change."
-    },
-    "reads_stages": [
-     "plan_change"
-    ],
-    "options": [
-     {
-      "id": "accept",
-      "label": "Accept"
-     },
-     {
-      "id": "decline",
-      "label": "Decline"
-     }
-    ],
-    "action_key": "doc.accept.plan",
-    "expires": "never",
-    "binds": {
-     "name": "plan",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
-    }
-   }
-  },
-  "revert_change #7": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-revert_change-5",
-    "stage_id": "revert_change",
-    "kind": "escalation",
-    "reason_code": "asked_by_flow",
-    "question": "'Revert the change that showed no gain' needs a decision (asked_by_flow). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again"
-     },
-     {
-      "id": "report",
-      "label": "Report"
-     },
-     {
-      "id": "abort",
-      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -2391,7 +2343,7 @@
     "expires": "never"
    }
   },
-  "optimize #5": {
+  "optimize #6": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-optimize-3",
@@ -2414,7 +2366,7 @@
     "expires": "never"
    }
   },
-  "optimize #6": {
+  "optimize #7": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-optimize-4",
@@ -2439,7 +2391,7 @@
     "expires": "never"
    }
   },
-  "optimize #7": {
+  "optimize #8": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-optimize-4",
@@ -2462,7 +2414,7 @@
     "expires": "never"
    }
   },
-  "optimize #8": {
+  "optimize #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-optimize-5",
@@ -2487,14 +2439,14 @@
     "expires": "never"
    }
   },
-  "revert_change #8": {
+  "review_change #6": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-revert_change-3",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-3",
+    "stage_id": "review_change",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Revert the change that showed no gain' needs a decision (stage_failed). What should happen next?",
+    "question": "'Review the change and its proof' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -2510,14 +2462,14 @@
     "expires": "never"
    }
   },
-  "revert_change #9": {
+  "review_change #7": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-revert_change-4",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-4",
+    "stage_id": "review_change",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
-    "question": "'Revert the change that showed no gain' needs a decision (asked_by_flow). What should happen next?",
+    "question": "'Review the change and its proof' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -2535,14 +2487,14 @@
     "expires": "never"
    }
   },
-  "revert_change #10": {
+  "review_change #8": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-revert_change-4",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-4",
+    "stage_id": "review_change",
     "kind": "escalation",
     "reason_code": "stage_failed",
-    "question": "'Revert the change that showed no gain' needs a decision (stage_failed). What should happen next?",
+    "question": "'Review the change and its proof' needs a decision (stage_failed). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -2558,14 +2510,14 @@
     "expires": "never"
    }
   },
-  "revert_change #11": {
+  "review_change #9": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-revert_change-5",
-    "stage_id": "revert_change",
+    "wait_id": "ask-review_change-5",
+    "stage_id": "review_change",
     "kind": "escalation",
     "reason_code": "asked_by_flow",
-    "question": "'Revert the change that showed no gain' needs a decision (asked_by_flow). What should happen next?",
+    "question": "'Review the change and its proof' needs a decision (asked_by_flow). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -2578,6 +2530,119 @@
      {
       "id": "stop",
       "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-5",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_change #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_change-3",
+    "stage_id": "review_change",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Review the change and its proof' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
     "expires": "never"
@@ -2731,11 +2796,17 @@
     }
    ],
    "report": {
-    "gain_result": "no_gain"
+    "gain_result": "gain"
    },
    "executed_role": "tester"
   },
-  "revert_change succeeded #1": {
+  "review_change succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": true,
+   "executed_role": "reviewer"
+  },
+  "report succeeded #1": {
    "status": "succeeded",
    "documents": [
     {
@@ -2745,10 +2816,7 @@
      "summary": "stub"
     }
    ],
-   "report": {
-    "restore_result": "reverted"
-   },
-   "executed_role": "developer"
+   "executed_role": "tech_writer"
   },
   "state_request failed #1": {
    "status": "failed",
@@ -3298,7 +3366,7 @@
    "review_approved": false,
    "changed": false,
    "report": {
-    "gain_result": "no_gain"
+    "gain_result": "gain"
    },
    "acceptance": {
     "criteria": 2,
@@ -3353,6 +3421,21 @@
    },
    "executed_role": "tester"
   },
+  "revert_change succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "report": {
+    "restore_result": "reverted"
+   },
+   "executed_role": "developer"
+  },
   "measure_after succeeded #3": {
    "status": "succeeded",
    "documents": [
@@ -3368,17 +3451,18 @@
    },
    "executed_role": "tester"
   },
-  "report succeeded #1": {
+  "review_change succeeded #2": {
    "status": "succeeded",
    "documents": [
     {
-     "kind": "summary",
+     "kind": "review",
      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
      "byte_len": 1,
-     "summary": "stub"
+     "summary": "review with one issue per required change, each with its owner"
     }
    ],
-   "executed_role": "tech_writer"
+   "review_approved": false,
+   "executed_role": "reviewer"
   },
   "measure_after failed #1": {
    "status": "failed",
@@ -3395,7 +3479,7 @@
    "review_approved": false,
    "changed": false,
    "report": {
-    "gain_result": "no_gain"
+    "gain_result": "gain"
    },
    "acceptance": {
     "criteria": 2,
@@ -3405,39 +3489,23 @@
    },
    "executed_role": "tester"
   },
-  "revert_change failed #1": {
+  "review_change failed #1": {
    "status": "failed",
-   "documents": [
-    {
-     "kind": "summary",
-     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-     "byte_len": 1,
-     "summary": "stub"
-    }
-   ],
+   "documents": [],
    "tests_passed": false,
    "lint_passed": false,
    "review_approved": false,
    "changed": false,
-   "report": {
-    "restore_result": "reverted"
-   },
    "acceptance": {
     "criteria": 2,
     "met": 1,
     "unmet": 1,
     "untested": 0
    },
-   "executed_role": "developer"
-  },
-  "review_repo_facts succeeded #2": {
-   "status": "succeeded",
-   "documents": [],
-   "review_approved": false,
    "executed_role": "reviewer"
   },
-  "report needs_revision #1": {
-   "status": "needs_revision",
+  "report failed #1": {
+   "status": "failed",
    "documents": [
     {
      "kind": "summary",
@@ -3458,8 +3526,20 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #1": {
-   "status": "failed",
+  "review_repo_facts succeeded #2": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "reviewer"
+  },
+  "review_change succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "reviewer"
+  },
+  "report needs_revision #1": {
+   "status": "needs_revision",
    "documents": [
     {
      "kind": "summary",
@@ -3975,7 +4055,7 @@
     }
    },
    "  -> measure_after succeeded #1",
-   "revert_change #1",
+   "review_change #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -3985,10 +4065,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
+       "stage_id": "review_change",
+       "stage_label": "review_change",
        "waiting_for": "step",
-       "decision": "revert_change #1",
+       "decision": "review_change #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -3999,8 +4079,8 @@
      ]
     }
    },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
+   "  -> review_change succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4010,10 +4090,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "plan_change #2",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -4024,258 +4104,8 @@
      ]
     }
    },
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
-       "waiting_for": "step",
-       "decision": "plan_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "revert_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> abort",
-   "revert_change #3",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -4392,147 +4222,24 @@
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "revert_change",
+       "stage_id": "review_change",
        "from_stage": "measure_after",
-       "to_stage": "revert_change"
+       "to_stage": "review_change"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-2"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-2",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-3"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-3",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4",
-       "choice": "abort",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "review_change",
+       "to_stage": "report"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "revert_change",
-       "outcome": "escalated",
-       "reason_code": "stopped_by_person"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -4542,7 +4249,7 @@
      }
     }
    },
-   "finished: escalate:stopped_by_person"
+   "finished: complete"
   ],
   "v1, fail": [
    "started as v1",
@@ -5160,7 +4867,7 @@
     }
    },
    "  -> measure_after succeeded #1",
-   "revert_change #1",
+   "review_change #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -5170,10 +4877,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
+       "stage_id": "review_change",
+       "stage_label": "review_change",
        "waiting_for": "step",
-       "decision": "revert_change #1",
+       "decision": "review_change #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -5184,8 +4891,8 @@
      ]
     }
    },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
+   "  -> review_change succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -5195,10 +4902,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "plan_change #2",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -5209,258 +4916,8 @@
      ]
     }
    },
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
-       "waiting_for": "step",
-       "decision": "plan_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "revert_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> abort",
-   "revert_change #3",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -5577,147 +5034,24 @@
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "revert_change",
+       "stage_id": "review_change",
        "from_stage": "measure_after",
-       "to_stage": "revert_change"
+       "to_stage": "review_change"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-2"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-2",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-3"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-3",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4",
-       "choice": "abort",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "review_change",
+       "to_stage": "report"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "revert_change",
-       "outcome": "escalated",
-       "reason_code": "stopped_by_person"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -5727,7 +5061,7 @@
      }
     }
    },
-   "finished: escalate:stopped_by_person"
+   "finished: complete"
   ],
   "v2, fail": [
    "started as v2",
@@ -6345,7 +5679,7 @@
     }
    },
    "  -> measure_after succeeded #1",
-   "revert_change #1",
+   "review_change #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -6355,10 +5689,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
+       "stage_id": "review_change",
+       "stage_label": "review_change",
        "waiting_for": "step",
-       "decision": "revert_change #1",
+       "decision": "review_change #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -6369,8 +5703,8 @@
      ]
     }
    },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
+   "  -> review_change succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -6380,10 +5714,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "plan_change #2",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -6394,258 +5728,8 @@
      ]
     }
    },
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
-       "waiting_for": "step",
-       "decision": "plan_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "revert_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> abort",
-   "revert_change #3",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -6762,147 +5846,24 @@
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "revert_change",
+       "stage_id": "review_change",
        "from_stage": "measure_after",
-       "to_stage": "revert_change"
+       "to_stage": "review_change"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-2"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-2",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-3"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-3",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4",
-       "choice": "abort",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "review_change",
+       "to_stage": "report"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "revert_change",
-       "outcome": "escalated",
-       "reason_code": "stopped_by_person"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -6912,7 +5873,7 @@
      }
     }
    },
-   "finished: escalate:stopped_by_person"
+   "finished: complete"
   ],
   "v3, fail": [
    "started as v3",
@@ -7530,7 +6491,7 @@
     }
    },
    "  -> measure_after succeeded #1",
-   "revert_change #1",
+   "review_change #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -7540,10 +6501,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
+       "stage_id": "review_change",
+       "stage_label": "review_change",
        "waiting_for": "step",
-       "decision": "revert_change #1",
+       "decision": "review_change #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -7554,8 +6515,8 @@
      ]
     }
    },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
+   "  -> review_change succeeded #1",
+   "report #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -7565,10 +6526,10 @@
        "flow_version": "1.1.0",
        "elsa_instance_id": "<id 1>",
        "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
+       "stage_id": "report",
+       "stage_label": "report",
        "waiting_for": "step",
-       "decision": "plan_change #2",
+       "decision": "report #1",
        "round": 0,
        "run_context": {
         "device_id": "runner-device",
@@ -7579,258 +6540,8 @@
      ]
     }
    },
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "plan_change",
-       "stage_label": "plan_change",
-       "waiting_for": "step",
-       "decision": "plan_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "approve_plan",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "approve_plan #3",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> accept",
-   "optimize #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "optimize",
-       "stage_label": "optimize",
-       "waiting_for": "step",
-       "decision": "optimize #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "measure_after",
-       "stage_label": "measure_after",
-       "waiting_for": "step",
-       "decision": "measure_after #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "revert_change",
-       "waiting_for": "step",
-       "decision": "revert_change #1",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   {
-    "bridge.active": {
-     "protocol_version": "v1",
-     "runs": [
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "elsa_instance_id": "<id 1>",
-       "workflow_id": "perf-investigation",
-       "stage_id": "revert_change",
-       "stage_label": "Waiting for you",
-       "waiting_for": "human",
-       "decision": "revert_change #2",
-       "round": 0,
-       "run_context": {
-        "device_id": "runner-device",
-        "thread_id": "runner-thread",
-        "origin": "chat"
-       }
-      }
-     ]
-    }
-   },
-   "  -> abort",
-   "revert_change #3",
+   "  -> report succeeded #1",
+   "complete #1",
    {
     "bridge.active": {
      "protocol_version": "v1",
@@ -7947,147 +6658,24 @@
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "revert_change",
+       "stage_id": "review_change",
        "from_stage": "measure_after",
-       "to_stage": "revert_change"
+       "to_stage": "review_change"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-2"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-2",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "plan_change",
-       "from_stage": "revert_change",
-       "to_stage": "plan_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "approve_plan",
-       "from_stage": "plan_change",
-       "to_stage": "approve_plan"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "approve_plan",
-       "action_key": "doc.accept.plan",
-       "wait_id": "approve-approve_plan-3"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "approve_plan",
-       "wait_id": "approve-approve_plan-3",
-       "choice": "accept",
-       "answered_by": "user"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "optimize",
-       "from_stage": "approve_plan",
-       "to_stage": "optimize"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "measure_after",
-       "from_stage": "optimize",
-       "to_stage": "measure_after"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "stage.changed",
-       "stage_id": "revert_change",
-       "from_stage": "measure_after",
-       "to_stage": "revert_change"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.awaiting_human",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4"
-      },
-      {
-       "flow_id": "perf-investigation",
-       "flow_version": "1.1.0",
-       "kind": "run.resumed",
-       "stage_id": "revert_change",
-       "wait_id": "ask-revert_change-4",
-       "choice": "abort",
-       "answered_by": "user"
+       "stage_id": "report",
+       "from_stage": "review_change",
+       "to_stage": "report"
       },
       {
        "flow_id": "perf-investigation",
        "flow_version": "1.1.0",
        "kind": "run.finished",
-       "stage_id": "revert_change",
-       "outcome": "escalated",
-       "reason_code": "stopped_by_person"
+       "stage_id": "report",
+       "outcome": "completed"
       }
      ],
      "run_context": {
@@ -8097,7 +6685,7 @@
      }
     }
    },
-   "finished: escalate:stopped_by_person"
+   "finished: complete"
   ],
   "v3, fail, sub-flows": [
    "started as v3",
@@ -8259,32 +6847,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, fail, sub-flows, docs": [
    "started as v3",
@@ -8522,22 +7090,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the after measurement cannot run": [
    "started as v1",
@@ -8620,32 +7178,18 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
+   "review_change #1",
+   "  -> review_change succeeded #2",
+   "optimize #2",
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the cause lies outside the profiled code": [
    "started as v3",
@@ -8760,22 +7304,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the after measurement cannot run": [
    "started as v3",
@@ -8858,32 +7392,18 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
+   "review_change #1",
+   "  -> review_change succeeded #2",
+   "optimize #2",
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the cause lies outside the profiled code, sub-flows": [
    "started as v1",
@@ -8998,22 +7518,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the after measurement cannot run, sub-flows": [
    "started as v1",
@@ -9096,32 +7606,18 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
+   "review_change #1",
+   "  -> review_change succeeded #2",
+   "optimize #2",
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the cause lies outside the profiled code, sub-flows, docs": [
    "started as v1",
@@ -9236,22 +7732,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v1, the after measurement cannot run, sub-flows, docs": [
    "started as v1",
@@ -9334,32 +7820,18 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
+   "review_change #1",
+   "  -> review_change succeeded #2",
+   "optimize #2",
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the cause lies outside the profiled code, sub-flows": [
    "started as v3",
@@ -9474,22 +7946,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the after measurement cannot run, sub-flows": [
    "started as v3",
@@ -9572,32 +8034,18 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
+   "review_change #1",
+   "  -> review_change succeeded #2",
+   "optimize #2",
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the cause lies outside the profiled code, sub-flows, docs": [
    "started as v3",
@@ -9712,22 +8160,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the after measurement cannot run, sub-flows, docs": [
    "started as v3",
@@ -9810,32 +8248,18 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
+   "review_change #1",
+   "  -> review_change succeeded #2",
+   "optimize #2",
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, state_request fails": [
    "started as v3",
@@ -10197,11 +8621,11 @@
    "  -> optimize failed #1",
    "optimize #1",
    "  -> optimize failed #1",
-   "optimize #2",
-   "  -> ask_person",
    "optimize #3",
-   "  -> stop",
+   "  -> ask_person",
    "optimize #4",
+   "  -> stop",
+   "optimize #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, measure_after fails": [
@@ -10248,7 +8672,7 @@
    "measure_after #4",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, revert_change fails": [
+  "v3, review_change fails": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -10285,17 +8709,69 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #4",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #2",
    "  -> ask_person",
-   "revert_change #5",
+   "review_change #3",
    "  -> stop",
-   "revert_change #3",
+   "review_change #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> accept",
+   "optimize #1",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> stop",
+   "report #4",
    "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects": [
@@ -10334,6 +8810,62 @@
    "gather_repo_facts #4",
    "finished: escalate:stopped_by_person"
   ],
+  "v3, review_change rejects": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> accept",
+   "optimize #1",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "review_change #5",
+   "  -> abort",
+   "review_change #4",
+   "finished: escalate:stopped_by_person"
+  ],
   "v3, pass, approve_plan answered decline": [
    "started as v3",
    "state_request #1",
@@ -10367,260 +8899,6 @@
    "  -> plan_change succeeded #1",
    "approve_plan #1",
    "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, approve_plan (time 2) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, pass, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -11103,260 +9381,6 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, pass, sub-flows, approve_plan (time 2) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, pass, sub-flows, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
   "v3, fail, sub-flows, state_request answered retry": [
    "started as v3",
    "state_request #1",
@@ -11833,260 +9857,6 @@
    "  -> plan_change succeeded #1",
    "approve_plan #1",
    "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, docs, approve_plan (time 2) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, docs, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, pass, sub-flows, docs, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, pass, sub-flows, docs, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -12572,32 +10342,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #6",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #7",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the first change shows no gain, approve_plan answered decline": [
    "started as v3",
@@ -12678,214 +10428,6 @@
    "  -> plan_change succeeded #1",
    "approve_plan #2",
    "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the first change shows no gain, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the first change shows no gain, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the first change shows no gain, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -13009,260 +10551,6 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the change review asks for changes once, approve_plan (time 2) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, routing only: the change review asks for changes once, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
   "v3, the profile is flat, sub-flows, profile answered plan_anyway": [
    "started as v3",
    "state_request #1",
@@ -13302,32 +10590,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #6",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #7",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the first change shows no gain, sub-flows, approve_plan answered decline": [
    "started as v3",
@@ -13408,214 +10676,6 @@
    "  -> plan_change succeeded #1",
    "approve_plan #2",
    "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the first change shows no gain, sub-flows, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the first change shows no gain, sub-flows, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the first change shows no gain, sub-flows, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -13739,260 +10799,6 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, routing only: the change review asks for changes once, sub-flows, approve_plan (time 2) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
-   "complete #1",
-   "finished: complete"
-  ],
   "v3, the profile is flat, sub-flows, docs, profile answered plan_anyway": [
    "started as v3",
    "state_request #1",
@@ -14032,32 +10838,12 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #6",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #7",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ],
   "v3, the first change shows no gain, sub-flows, docs, approve_plan answered decline": [
    "started as v3",
@@ -14138,214 +10924,6 @@
    "  -> plan_change succeeded #1",
    "approve_plan #2",
    "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the first change shows no gain, sub-flows, docs, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, the first change shows no gain, sub-flows, docs, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, the first change shows no gain, sub-flows, docs, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #2",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -14466,260 +11044,6 @@
    "  -> plan_change succeeded #1",
    "approve_plan #1",
    "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, docs, approve_plan (time 2) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, docs, approve_plan (time 3) answered decline": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> decline",
-   "complete #1",
-   "finished: complete"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, docs, revert_change answered retry": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> retry",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #4",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #5",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #6",
-   "  -> abort",
-   "revert_change #3",
-   "finished: escalate:stopped_by_person"
-  ],
-  "v3, routing only: the change review asks for changes once, sub-flows, docs, revert_change answered report": [
-   "started as v3",
-   "state_request #1",
-   "  -> state_request succeeded #1",
-   "gather_repo_facts #1",
-   "  -> inventory_repository succeeded #1",
-   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
-   "  -> read_notes_and_docs succeeded #1",
-   "gather-repo-facts@1.0.0: compile_repo_facts #1",
-   "  -> compile_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: review_repo_facts #1",
-   "  -> review_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: return_repo_facts #1",
-   "  -> return_repo_facts succeeded #1",
-   "gather-repo-facts@1.0.0: complete #1",
-   {
-    "sub-flows ended": [
-     {
-      "elsa_instance_id": "<id 1>",
-      "outcome": "completed"
-     }
-    ]
-   },
-   "set_budget #1",
-   "  -> set_budget succeeded #1",
-   "measure_before #1",
-   "  -> measure_before succeeded #1",
-   "profile #1",
-   "  -> profile succeeded #1",
-   "plan_change #1",
-   "  -> plan_change succeeded #1",
-   "approve_plan #1",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #2",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "plan_change #2",
-   "  -> plan_change succeeded #1",
-   "approve_plan #3",
-   "  -> accept",
-   "optimize #1",
-   "  -> optimize succeeded #1",
-   "measure_after #1",
-   "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change succeeded #1",
-   "revert_change #2",
-   "  -> report",
-   "report #1",
-   "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
   ],
@@ -15730,15 +12054,15 @@
    "  -> optimize failed #1",
    "optimize #1",
    "  -> optimize failed #1",
-   "optimize #2",
+   "optimize #3",
    "  -> retry",
    "optimize #1",
    "  -> optimize failed #1",
-   "optimize #5",
-   "  -> ask_person",
    "optimize #6",
+   "  -> ask_person",
+   "optimize #7",
    "  -> stop",
-   "optimize #4",
+   "optimize #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, optimize fails, optimize (time 2) answered retry": [
@@ -15780,9 +12104,9 @@
    "  -> optimize failed #1",
    "optimize #1",
    "  -> optimize failed #1",
-   "optimize #2",
-   "  -> ask_person",
    "optimize #3",
+   "  -> ask_person",
+   "optimize #4",
    "  -> retry",
    "optimize #1",
    "  -> optimize failed #1",
@@ -15790,11 +12114,11 @@
    "  -> optimize failed #1",
    "optimize #1",
    "  -> optimize failed #1",
-   "optimize #7",
-   "  -> ask_person",
    "optimize #8",
+   "  -> ask_person",
+   "optimize #9",
    "  -> stop",
-   "optimize #4",
+   "optimize #5",
    "finished: escalate:stopped_by_person"
   ],
   "v3, optimize fails, optimize (time 2) answered report": [
@@ -15836,9 +12160,9 @@
    "  -> optimize failed #1",
    "optimize #1",
    "  -> optimize failed #1",
-   "optimize #2",
-   "  -> ask_person",
    "optimize #3",
+   "  -> ask_person",
+   "optimize #4",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
@@ -16025,7 +12349,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, revert_change fails, approve_plan answered decline": [
+  "v3, review_change fails, approve_plan answered decline": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -16061,7 +12385,7 @@
    "complete #1",
    "finished: complete"
   ],
-  "v3, revert_change fails, revert_change answered retry": [
+  "v3, review_change fails, review_change answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -16098,24 +12422,24 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #4",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #2",
    "  -> retry",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #8",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #6",
    "  -> ask_person",
-   "revert_change #9",
+   "review_change #7",
    "  -> stop",
-   "revert_change #3",
+   "review_change #4",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, revert_change fails, revert_change (time 2) answered retry": [
+  "v3, review_change fails, review_change (time 2) answered retry": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -16152,30 +12476,30 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #4",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #2",
    "  -> ask_person",
-   "revert_change #5",
+   "review_change #3",
    "  -> retry",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #10",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #8",
    "  -> ask_person",
-   "revert_change #11",
+   "review_change #9",
    "  -> stop",
-   "revert_change #3",
+   "review_change #4",
    "finished: escalate:stopped_by_person"
   ],
-  "v3, revert_change fails, revert_change (time 2) answered report": [
+  "v3, review_change fails, review_change (time 2) answered report": [
    "started as v3",
    "state_request #1",
    "  -> state_request succeeded #1",
@@ -16212,20 +12536,174 @@
    "  -> optimize succeeded #1",
    "measure_after #1",
    "  -> measure_after succeeded #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #1",
-   "  -> revert_change failed #1",
-   "revert_change #4",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #1",
+   "  -> review_change failed #1",
+   "review_change #2",
    "  -> ask_person",
-   "revert_change #5",
+   "review_change #3",
    "  -> report",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, report fails, approve_plan answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> decline",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, report fails, report answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> accept",
+   "optimize #1",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> accept",
+   "optimize #1",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
   ],
   "v3, review_repo_facts rejects, gather_repo_facts answered retry": [
    "started as v3",
@@ -16354,6 +12832,170 @@
    "  -> stop",
    "gather_repo_facts #4",
    "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_change rejects, approve_plan answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> decline",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, review_change rejects, review_change answered retry": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> accept",
+   "optimize #1",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "review_change #5",
+   "  -> retry",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "review_change #10",
+   "  -> abort",
+   "review_change #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, review_change rejects, review_change answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "set_budget #1",
+   "  -> set_budget succeeded #1",
+   "measure_before #1",
+   "  -> measure_before succeeded #1",
+   "profile #1",
+   "  -> profile succeeded #1",
+   "plan_change #1",
+   "  -> plan_change succeeded #1",
+   "approve_plan #1",
+   "  -> accept",
+   "optimize #1",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "optimize #2",
+   "  -> optimize succeeded #1",
+   "measure_after #1",
+   "  -> measure_after succeeded #1",
+   "review_change #1",
+   "  -> review_change succeeded #3",
+   "review_change #5",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
   ]
  }
 }
