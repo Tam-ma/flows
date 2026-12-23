@@ -249,7 +249,7 @@
     "stage_id": "prepare_repro",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Write a repro script in the run's folder, outside the tracked files, that builds what it needs and exits 0 when the bug is absent, 1 when it is present, and 125 when the commit cannot be built or tested. Use the existing check when there is one, and the time limit of state_bug's policy_used. First check the working tree is clean and at state_bug's start_ref; stop if it is not. Run the repro at good and at bad the number of times state_bug's policy_used gives; return to the recorded ref after, also when a run fails. A repro that does not flip is a finding, not a failure. Reads from `state_bug`: `symptom`, `bounds`, `existing_check`, `start_ref`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `repro_result` (string): flips when flips is true; no_flip when the repro does not flip between the bounds, or gives different answers at one bound; always present; `repro` (object (path, command)): the script; always present; `start_ref` (string): the ref checked out before; always present; `runs` (list of (sha, attempt, exit)): every run; always present; `flips` (bool): true when every run at good exits 0 and every run at bad exits 1; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repro' with the sections 'Script', 'Runs at the bounds'. Return `blocked` when the working tree has uncommitted changes: list them. Return `failed` when a tool error stopped the runs, or the checkout could not be returned to start_ref.",
+    "brief": "Write a repro script in the run's folder, outside the tracked files, that builds what it needs and exits 0 when the bug is absent, 1 when it is present, and 125 when the commit cannot be built or tested. Use the existing check when there is one, and the time limit of state_bug's policy_used. First check the working tree is clean and at state_bug's start_ref; stop if it is not. Run the repro at good and at bad the number of times state_bug's policy_used gives; return to the recorded ref after, also when a run fails. A repro that does not flip is a finding, not a failure. At its start, add a line with this step's id to steps.txt in the run's folder, so a restore can tell which step stopped. Reads from `state_bug`: `symptom`, `bounds`, `existing_check`, `start_ref`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files. Open the files with read. Reply data: `repro_result` (string): flips when flips is true; no_flip when the repro does not flip between the bounds, or gives different answers at one bound; always present; `repro` (object (path, command)): the script; always present; `start_ref` (string): the ref checked out before; always present; `runs` (list of (sha, attempt, exit)): every run; always present; `flips` (bool): true when every run at good exits 0 and every run at bad exits 1; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repro' with the sections 'Script', 'Runs at the bounds'. Return `blocked` when the working tree has uncommitted changes: list them. Return `failed` when a tool error stopped the runs, or the checkout could not be returned to start_ref.",
     "acceptance_checks": [
      "flips is true only with every run listed",
      "The checkout is back at start_ref",
@@ -296,7 +296,7 @@
     "stage_id": "run_bisect",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Run git bisect between the bounds with the repro: start, mark good and bad, run the repro at each step (125 skips a commit), and record each step. When it ends with only skipped commits between the last good and the first bad, record them as the candidates: that is a finding, not a failure. Before git bisect reset, also after an error, write the bisect log and the candidates with write to the file bisect-log.txt in the run's folder, outside the tracked files, and give the same log in the reply. Always end with git bisect reset and return to start_ref, also after an error. Reads from `state_bug`: `bounds`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `flips`, `open_questions` and its files. Open the files with read. Reply data: `bisect_result` (string): found when git bisect named a first bad commit; only_skipped when it ended with only skipped commits between the last good and the first bad, listed in candidates; always present; `log` (list of (sha, verdict: good | bad | skip)): every step; always present; `culprit` (string): the first bad SHA; empty when bisect ended without one; `skipped` (list of string): SHAs skipped; empty when none was; `candidates` (list of string): the SHAs the culprit is among when skips left more than one; empty otherwise; `reset` (bool): true when the bisect was reset and start_ref checked out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect log' with the sections 'Log', 'Candidates'. Return `blocked` when something only the person can supply is missing. Return `failed` when a tool error stopped the bisect, or it could not be reset to start_ref.",
+    "brief": "At its start, add a line with this step's id to steps.txt in the run's folder, so a restore can tell which step stopped. When a bisect is already in progress, left by an earlier try of this step, save its log to bisect-log.txt in the run's folder and run git bisect reset first. Then run git bisect with bash between the bounds with the repro: start, mark good and bad, run the repro at each step (125 skips a commit), and record each step. When it ends with only skipped commits between the last good and the first bad, record them as the candidates: that is a finding, not a failure. Before git bisect reset, also after an error, write the bisect log and the candidates with write to the file bisect-log.txt in the run's folder, outside the tracked files, and give the same log in the reply. Always end with git bisect reset and return to start_ref, also after an error. Reads from `state_bug`: `bounds`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `flips`, `open_questions` and its files. Open the files with read. Reply data: `bisect_result` (string): found when git bisect named a first bad commit; only_skipped when it ended with only skipped commits between the last good and the first bad, listed in candidates; always present; `log` (list of (sha, verdict: good | bad | skip)): every step; always present; `culprit` (string): the first bad SHA; empty when bisect ended without one; `skipped` (list of string): SHAs skipped; empty when none was; `candidates` (list of string): the SHAs the culprit is among when skips left more than one; empty otherwise; `reset` (bool): true when the bisect was reset and start_ref checked out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect log' with the sections 'Log', 'Candidates'. Return `blocked` when something only the person can supply is missing. Return `failed` when a tool error stopped the bisect, or it could not be reset to start_ref.",
     "acceptance_checks": [
      "reset is true",
      "Every step of log has a verdict from the repro's exit code",
@@ -312,6 +312,7 @@
        "read",
        "git_read",
        "write",
+       "bash",
        "test_run",
        "git_switch_ref"
       ]
@@ -341,7 +342,7 @@
     "stage_id": "confirm_culprit",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Run the repro at the culprit and at its parent the number of times state_bug's policy_used gives: the culprit must fail and its parent pass every time. When the culprit is a merge, run the repro at each of its parents and record which pass and which fail: when one parent fails, the bug came from that side, the merge is not the culprit, and the result is not_confirmed with the failing parent named for a new bisect; when every parent passes, the merge itself brought the bug. Summarise the culprit's change: files, what it does and how it can cause the symptom. Write the comment for state_bug's issue with the culprit, the proof and the log; a body is at most 20,000 characters: when the log does not fit, keep its first and last 20 steps and say how many were left out. Return to start_ref after, also when a run fails. Reads from `state_bug`: `symptom`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `open_questions`. The app locks this step's saved reply as `result` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `culprit_result` (string): with_issue when the culprit is confirmed and the bug has an issue; no_issue when the culprit is confirmed and the bug has no issue; not_confirmed when the culprit does not fail, its parent does not pass, or a merge's parent fails; always present; `culprit` (object (sha, parent, subject, author_date, link, files)): always present; `proof` (list of (sha, attempt, exit)): every run at the culprit and its parents; always present; `confirmed` (bool): true when the culprit fails on every run and its parent, or every parent of a merge, passes on every run; always present; `merge_parents` (list of (sha, passes)): for a merge culprit, each parent's result; empty otherwise; `confidence` (string): high when confirmed and nothing was skipped next to it, medium when confirmed with a skip next to it, low when not confirmed, with the reason; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for state_bug's issue with the culprit, proof and log; empty when the bug has no issue or the culprit is not confirmed; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect result' with the sections 'Culprit', 'Proof', 'Change summary', 'Log'. Return `blocked` when something only the person can supply is missing. Return `failed` when a tool error stopped the runs, or the checkout could not be returned to start_ref.",
+    "brief": "Run the repro at the culprit and at its parent the number of times state_bug's policy_used gives: the culprit must fail and its parent pass every time. When the culprit is a merge, run the repro at each of its parents and record which pass and which fail: when one parent fails, the bug came from that side, the merge is not the culprit, and the result is not_confirmed with the failing parent named for a new bisect; when every parent passes, the merge itself brought the bug. Summarise the culprit's change: files, what it does and how it can cause the symptom. At its start, add a line with this step's id to steps.txt in the run's folder, so a restore can tell which step stopped. Write the comment for state_bug's issue with the culprit, the proof and the log; a body is at most 20,000 characters: when the log does not fit, keep its first and last 20 steps and say how many were left out. Return to start_ref after, also when a run fails. Reads from `state_bug`: `symptom`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `start_ref`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `open_questions`. The app locks this step's saved reply as `result` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `culprit_result` (string): with_issue when the culprit is confirmed and the bug has an issue; no_issue when the culprit is confirmed and the bug has no issue; not_confirmed when the culprit does not fail, its parent does not pass, or a merge's parent fails; always present; `culprit` (object (sha, parent, subject, author_date, link, files)): always present; `proof` (list of (sha, attempt, exit)): every run at the culprit and its parents; always present; `confirmed` (bool): true when the culprit fails on every run and its parent, or every parent of a merge, passes on every run; always present; `merge_parents` (list of (sha, passes)): for a merge culprit, each parent's result; empty otherwise; `confidence` (string): high when confirmed and nothing was skipped next to it, medium when confirmed with a skip next to it, low when not confirmed, with the reason; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one for state_bug's issue with the culprit, proof and log; empty when the bug has no issue or the culprit is not confirmed; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Bisect result' with the sections 'Culprit', 'Proof', 'Change summary', 'Log'. Return `blocked` when something only the person can supply is missing. Return `failed` when a tool error stopped the runs, or the checkout could not be returned to start_ref.",
     "acceptance_checks": [
      "confirmed only with every run in proof",
      "The checkout is back at start_ref",
@@ -429,7 +430,7 @@
     "stage_id": "post_result",
     "role": "orchestrator",
     "recommended_tier": "fast",
-    "brief": "Run tracker.issue.comment once for each item of `confirm_culprit`.comments; nothing else.",
+    "brief": "Run tracker.issue.comment in the project's own tracker once for each item of `confirm_culprit`.comments; nothing else.",
     "acceptance_checks": [],
     "exact_calls": [
      {
@@ -458,7 +459,7 @@
     "stage_id": "verify_comment",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Find the comment on the bug's issue and check its text is the one approved. Reads from `confirm_culprit`: `comments`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): posted when the comment is found and its text is the approved one; missing when it is not found, or its text differs; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Find the comment on the bug's issue and check its text is the one approved. Return not_sent, never a missing result, when every change that is not there belongs to a post, label or publish step that gave no result: that change was not sent, and posting it again would not help. Reads from `confirm_culprit`: `comments`, `open_questions` and its files; from `post_result`: its files (absent when it did not run). Open the files with read. Reply data: `verify_result` (string): posted when the comment is found and its text is the approved one; missing when it is not found, or its text differs; not_sent when a post, label or publish step of this run was reached and gave no result, and what it would have made is not there: it was not sent (the tracker action may not be run by this client yet); unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `posted` (object (link, matches)): link is empty when not found; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "matches is true only when the text read is the approved one",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -477,7 +478,8 @@
     ],
     "max_retries": 2,
     "reads_stages": [
-     "confirm_culprit"
+     "confirm_culprit",
+     "post_result"
     ],
     "output": {
      "report": {
@@ -485,6 +487,7 @@
        "enum": [
         "posted",
         "missing",
+        "not_sent",
         "unknown"
        ]
       }
@@ -499,7 +502,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report what the bisect found. Only when confirm_culprit confirmed a culprit: the culprit with its proof, change summary and confidence, and where the result was posted. Otherwise the investigation is finished without a culprit, and the report says exactly that, never that a culprit was found: a repro that does not flip (with its runs), a bisect that ended among skipped commits (unresolved, with the candidates), or a culprit that did not confirm (unconfirmed, with the failing parent of a merge, for a new bisect). Give the repro to keep. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `open_questions` and its files; from `verify_comment`: `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_confirmed only when confirm_culprit confirmed one; else no_flip, unresolved (only skipped commits left) or unconfirmed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report what the bisect found. Only when confirm_culprit confirmed a culprit: the culprit with its proof, change summary and confidence, and where the result was posted. Otherwise the investigation is finished without a culprit, and the report says exactly that, never that a culprit was found: a repro that does not flip (with its runs), a bisect that ended among skipped commits (unresolved, with the candidates), or a culprit that did not confirm (unconfirmed, with the failing parent of a merge, for a new bisect). Give the repro to keep. When post_result ran, say whether verify_comment found the comment: one it did not find, or could not check, is unconfirmed, never not posted. When the read-back returned not_sent, say plainly that nothing of it was posted, and give the full text of each comment, label change or document for a person to post by hand. When a post, label or publish step it reads ended blocked (the project's tracker did not run the action), Tamma did not post it: say so plainly, give the reason that came back, and keep the exact text and its target (the issue or document) in the 'Not posted' section of the run report, as a draft for a person to post by hand. Nothing was read back after it. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `state_bug`: `symptom`, `bounds`, `issue`, `policy_used`, `open_questions`; from `prepare_repro`: `repro`, `runs`, `flips`, `open_questions`; from `run_bisect`: `log`, `culprit`, `skipped`, `candidates`, `open_questions`; from `confirm_culprit`: `culprit`, `confirmed`, `merge_parents`, `confidence`, `comments`, `open_questions` and its files; from `post_result`: its files (absent when it did not run); from `verify_comment`: `verify_result`, `posted`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `culprit` (string): the confirmed SHA; empty when none was confirmed; `ended` (string): culprit_confirmed only when confirm_culprit confirmed one; else no_flip, unresolved (only skipped commits left), unconfirmed, or not_finished (a step failed and a person chose the report, so the bisect did not finish); always present; `not_posted` (list of (step, target, text, reason)): each post, label or publish that ended blocked, with the exact text or label change and the reason that came back; empty when none did; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Not posted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "ended is culprit_confirmed and culprit is set only when confirm_culprit's confirmed is true",
      "Every item of not_done says why",
@@ -523,6 +526,7 @@
      "prepare_repro",
      "run_bisect",
      "confirm_culprit",
+     "post_result",
      "verify_comment"
     ]
    }
@@ -1536,7 +1540,7 @@
     "stage_id": "restore_checkout",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "A step that switches the checkout failed or was refused, and the person chose to restore. When a bisect is in progress, save its log first, then run git bisect reset; check out state_bug's start_ref, and confirm the working tree is clean and at start_ref. Report what was found before the failure, from the saved log, or else from bisect-log.txt in the run's folder when the bisect step wrote one: this step's result is the run's last, so it names the step that failed and what is left for a person. Reads from `state_bug`: `start_ref`, `open_questions`. Reply data: `restored` (bool): true when no bisect is in progress and HEAD is at start_ref; always present; `log` (list of (sha, verdict)): from the saved log or bisect-log.txt; empty when neither exists; `candidates` (list of string): the commits the log left the culprit among; empty when it names none; `failed_step` (string): the step that failed or was refused; always present; `left` (list of (item, who)): what a person should do next; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "A step that switches the checkout failed or was refused, and the person chose to restore. The step that stopped is the last line of steps.txt in the run's folder, which holds that step's id; name it in failed_step, or say it cannot be told when the file is missing. When a bisect is in progress, save its log first, then run git bisect reset with bash; check out state_bug's start_ref, and confirm the working tree is clean and at start_ref. Report what was found before the failure, from the saved log, or else from bisect-log.txt in the run's folder when the bisect step wrote one: this step's result is the run's last, so it names the step that failed and what is left for a person. Reads from `state_bug`: `start_ref`, `open_questions`. Reply data: `restored` (bool): true when no bisect is in progress and HEAD is at start_ref; always present; `log` (list of (sha, verdict)): from the saved log or bisect-log.txt; empty when neither exists; `candidates` (list of string): the commits the log left the culprit among; empty when it names none; `failed_step` (string): the step that failed or was refused; always present; `left` (list of (item, who)): what a person should do next; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "restored is read from git, not assumed",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -1550,6 +1554,7 @@
       "allowed_tools": [
        "read",
        "git_read",
+       "bash",
        "git_switch_ref"
       ]
      }
@@ -2702,6 +2707,36 @@
     "verify_result": "unknown"
    },
    "executed_role": "orchestrator"
+  },
+  "verify_comment succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker action was not run, so nothing is there"
+    }
+   ],
+   "report": {
+    "verify_result": "not_sent"
+   },
+   "executed_role": "orchestrator"
+  },
+  "post_result blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "blocked: the tracker action is not supported here"
+    }
+   ],
+   "action_outcome": "done",
+   "hashes": {
+    "result": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
   },
   "run_bisect failed #1": {
    "status": "failed",
@@ -6144,6 +6179,84 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the comment is not sent": [
+   "started as v1",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result succeeded #1",
+   "verify_comment #1",
+   "  -> verify_comment succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the result is blocked": [
+   "started as v1",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the bug has no issue": [
    "started as v3",
    "state_bug #1",
@@ -6353,6 +6466,84 @@
    "  -> verify_comment succeeded #3",
    "verify_comment #3",
    "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the comment is not sent": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result succeeded #1",
+   "verify_comment #1",
+   "  -> verify_comment succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the result is blocked": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6572,6 +6763,84 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, the comment is not sent, sub-flows": [
+   "started as v1",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result succeeded #1",
+   "verify_comment #1",
+   "  -> verify_comment succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the result is blocked, sub-flows": [
+   "started as v1",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v1, the bug has no issue, sub-flows, docs": [
    "started as v1",
    "state_bug #1",
@@ -6781,6 +7050,84 @@
    "  -> verify_comment succeeded #3",
    "verify_comment #3",
    "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the comment is not sent, sub-flows, docs": [
+   "started as v1",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result succeeded #1",
+   "verify_comment #1",
+   "  -> verify_comment succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the result is blocked, sub-flows, docs": [
+   "started as v1",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7000,6 +7347,84 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the comment is not sent, sub-flows": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result succeeded #1",
+   "verify_comment #1",
+   "  -> verify_comment succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the result is blocked, sub-flows": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the bug has no issue, sub-flows, docs": [
    "started as v3",
    "state_bug #1",
@@ -7209,6 +7634,84 @@
    "  -> verify_comment succeeded #3",
    "verify_comment #3",
    "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the comment is not sent, sub-flows, docs": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result succeeded #1",
+   "verify_comment #1",
+   "  -> verify_comment succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the result is blocked, sub-flows, docs": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_result #1",
+   "  -> post_result blocked #1",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8871,6 +9374,78 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the comment is not sent, approve_comment answered skip": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> skip",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the result is blocked, approve_comment answered skip": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> skip",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the comment is missing after posting, sub-flows, approve_comment answered skip": [
    "started as v3",
    "state_bug #1",
@@ -9039,6 +9614,78 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, the comment is not sent, sub-flows, approve_comment answered skip": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> skip",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the result is blocked, sub-flows, approve_comment answered skip": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> skip",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, the comment is missing after posting, sub-flows, docs, approve_comment answered skip": [
    "started as v3",
    "state_bug #1",
@@ -9202,6 +9849,78 @@
    "  -> verify_comment succeeded #3",
    "verify_comment #8",
    "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the comment is not sent, sub-flows, docs, approve_comment answered skip": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> skip",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the result is blocked, sub-flows, docs, approve_comment answered skip": [
+   "started as v3",
+   "state_bug #1",
+   "  -> state_bug succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "prepare_repro #1",
+   "  -> prepare_repro succeeded #1",
+   "run_bisect #1",
+   "  -> run_bisect succeeded #1",
+   "confirm_culprit #1",
+   "  -> confirm_culprit succeeded #1",
+   "approve_comment #1",
+   "  -> skip",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
