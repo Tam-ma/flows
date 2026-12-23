@@ -165,13 +165,13 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "preview-teardown", "release-publish", "routes", "seats",
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "preview-teardown", "read-only-tracker-read", "release-publish", "routes", "seats",
                                                  "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
                                          "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
-                                         "release-publish", "preview-teardown"}  # no Desktop release has these yet
+                                         "release-publish", "preview-teardown", "read-only-tracker-read"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -1103,6 +1103,44 @@ class ThePreviewTeardown(unittest.TestCase):
                 self.assertEqual(got, ["p: uses the catalog spec field tracker_action preview.teardown, from engine 18; "
                                        "its requires.engine is lower"])
                 self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=self.sends(where), engine=18)}), [])
+
+
+class TheReadOnlyTrackerRead(unittest.TestCase):
+    """A read_only step that reads the tracker needs Desktop 0.1.72: 0.1.71 holds a read_only step to reading, but its
+    tracker_read reaches only GitHub issues there. No release has it yet: a version with such a step stays held."""
+
+    USES = "a read_only stage's allowed_tools include tracker_read"
+
+    def look(self, read_only=True, tools=("read", "tracker_read")):
+        return [stage("a"), {**stage("look"), **({"read_only": True} if read_only else {}), "allowed_tools": list(tools)}]
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["read-only-tracker-read"]["desktop"])
+        self.assertEqual(REAL["features"]["read-only-tracker-read"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_read_only_step_with_tracker_read_uses_it(self):
+        doc = json.loads(brain(stages=self.look(), needs=["read-only-tracker-read"]))
+        self.assertEqual(ft.used("brain", doc, REAL).get("read-only-tracker-read"), self.USES)
+
+    def test_it_is_not_used_without_read_only_or_without_tracker_read(self):
+        self.assertIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=self.look())), REAL))
+        for stages in (self.look(read_only=False), self.look(tools=("read", "git_read", "forge_read")), [stage("a")]):
+            with self.subTest(stages=stages):
+                self.assertNotIn("read-only-tracker-read", ft.used("brain", json.loads(brain(stages=stages)), REAL))
+
+    def test_a_version_with_such_a_step_must_declare_it(self):
+        head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.look(), needs=[])}
+        self.assertIn(f"brain/alpha/1.0.0.json: uses read-only-tracker-read ({self.USES}) but does not declare it in "
+                      "customProperties.tamma:needsEngine", problems({}, head))
+        head["brain/alpha/1.0.0.json"] = brain(stages=self.look(), needs=["read-only-tracker-read"])
+        self.assertFalse([p for p in problems({}, head) if "read-only-tracker-read" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_with_such_a_step_is_held(self):
+        doc = json.loads(brain(stages=self.look(), needs=["read-only-tracker-read"]))
+        self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {}),
+                         {"waiting_for": ["read-only-tracker-read"], "requires": {}})
+        r = json.loads(reg(desktop="0.1.72", brain=REAL["targets"]["brain"]["engine"], read_only_tracker_read="0.1.72"))
+        self.assertIsNone(ft.held("brain", "brain", "alpha", "1.0.0", doc, r, {}), "the release that brings it runs it")
 
 
 if __name__ == "__main__":
