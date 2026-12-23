@@ -18,12 +18,12 @@ class Report(unittest.TestCase):
                 new = Path(tmp) / f"check-part-{n}/actual/brain/a/{n}.0.0.json"
                 new.parent.mkdir(parents=True)
                 if r:
-                    (Path(tmp) / f"check-part-{n}/report.json").write_text(json.dumps(r))
+                    (Path(tmp) / f"check-part-{n}/report.json").write_text(json.dumps(r), encoding="utf-8")
                 if r is DIFFERENT:
-                    new.write_text("{}")
+                    new.write_text("{}", encoding="utf-8")
             out = Path(tmp) / "out"
             got = ci_report.combine(jobs, Path(tmp), list(others), out)
-            self.assertEqual(json.loads((out / "check-report.json").read_text()), got)
+            self.assertEqual(json.loads((out / "check-report.json").read_text(encoding="utf-8")), got)
             self.assertEqual(sorted(Path(x).name for x in got["results"]), sorted(f.name for f in out.rglob("brain-results/**/*.json")))
             return got["ok"], got["only_results_differ"], sorted(f.name for f in out.rglob("brain-results/**/*.json"))
 
@@ -41,7 +41,7 @@ class Report(unittest.TestCase):
             part = Path(tmp) / "check-part-0"
             part.mkdir()
             checks = [{"product": "released", "commit": "r"}, {"product": "main", "commit": "kept"}]
-            (part / "report.json").write_text(json.dumps({**GOOD, "product_checks": checks}))
+            (part / "report.json").write_text(json.dumps({**GOOD, "product_checks": checks}), encoding="utf-8")
             got = ci_report.combine([{"n": 0, "tier": "brain", "main": "live"}], Path(tmp), ["success"], Path(tmp) / "out")
             self.assertEqual(got["jobs"][0]["main"], "kept")
             # Without a report, it says the main it was given.

@@ -290,7 +290,7 @@ class WithoutDesktop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "m.toml"
             path.write_text('[[action]]\nid = "git.release.publish"\nlevel = 90\nabout = "Publish a release."\n'
-                            'aliases = ["release.publish", "effect:git.release.create", "tool:release_publish"]\n')
+                            'aliases = ["release.publish", "effect:git.release.create", "tool:release_publish"]\n', encoding="utf-8")
             matrix = FRP.load_action_matrix(path)
         self.assertEqual(matrix["release.publish"]["id"], "git.release.publish")
         self.assertNotIn("tool:release_publish", matrix)

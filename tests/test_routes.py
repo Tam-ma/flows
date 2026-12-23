@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import routes  # noqa: E402
+from layout import semver  # noqa: E402
 
 LOOPS = ' "loops": {"l": {"max": 2}, "m": {"max": 1}, "n": {"max": 1}, "o": {"max": 1}} '
 UNDO = ' "only_on_fail": true '
@@ -615,7 +616,7 @@ class TheEngineFeatureTooling(Base):
 
     def test_routes_is_a_desktop_feature_no_desktop_has_yet(self):
         f = self.reg["features"]["routes"]
-        self.assertIsNone(f["desktop"], "Desktop reports result and answers choices from its next release")
+        self.assertNotIn("routes", self.ft.supported(self.reg, "brain"), "Desktop reports result and answers choices from its next release")
         self.assertEqual(f["detect"]["desktop"], [], "Local and shared flows take no routes yet")
         spec = Flow("", S("a", ' "result": ["x"], "routes": {"x": "next"} '))
         reg = json.dumps(self.reg).encode()
@@ -633,6 +634,13 @@ class TheEngineFeatureTooling(Base):
         new_pin["targets"]["brain"]["engine"] = "12"
         why = self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})
         self.assertEqual(why, {"waiting_for": ["routes"], "requires": {}})
+        # A Desktop pinned at the release that brings routes lets it go; one before that still holds it.
+        since = self.reg["features"]["routes"]["desktop"]
+        if since:
+            at = copy.deepcopy(new_pin)
+            at["targets"]["desktop"]["release"] = since
+            self.assertIsNone(self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), at, {}))
+            self.assertIn("routes", self.ft.held("brain", "brain", "sample", "1.0.0", json.loads(head["brain/sample/1.0.0.json"]), new_pin, {})["waiting_for"])
 
     def test_the_reads_rules_of_a_version_without_routes_do_not_apply(self):
         # Reading a later stage the run loops back from: fine with routes, refused by #791's rules without them.
@@ -852,13 +860,15 @@ class EngineEightNeedsDesktopFeatures(TheRoutesFeatureIsSeenOnlyOnStages):
     sends `report` and `hashes` and shows an open wait. No Desktop release has them yet."""
 
     def test(self):
-        reg = json.loads(self.reg)["features"]
+        whole = json.loads(self.reg)
+        reg, pinned = whole["features"], whole["targets"]["desktop"]["release"]
         for feature, stage, kind in (("step-report", '"result": ["x"], "routes": {"x": "next"}, "output": {"report": {"v": {"enum": ["x"]}}, "result_from": "v"}', "work"),
                                      ("hash-lock", '"routes": {"pass": "next"}, "hash": {"lock": "h"}', "work"),
                                      ("hash-lock", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "binds": "h"', "gate"),
                                      ("open-wait", '"choices": {"x": "X"}, "routes": {"x": "complete"}, "timeout": "none"', "gate")):
             with self.subTest(feature=feature, kind=kind):
-                self.assertIsNone(reg[feature]["desktop"])
+                since = reg[feature]["desktop"]
+                self.assertTrue(since is None or semver(since) > semver(pinned), "the pinned Desktop must not have %s yet" % feature)
                 self.assertEqual(reg[feature]["detect"]["desktop"], [])
                 doc = string_spec(Flow("", S("a", stage, kind)), ">=8")
                 doc["customProperties"]["tamma:needsEngine"] = ["routes"]
