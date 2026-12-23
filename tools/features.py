@@ -222,6 +222,30 @@ def reads_delivery(spec: dict) -> bool:
                for s in stages)
 
 
+RELEASE_KEY = "git.release.publish"
+RELEASE = "a stage's call or after sends git.release.publish"
+RELEASE_ENGINE = 16  # tamma BrainEngine.SpecReleasePublish; the released Brain pin's table may not list it yet
+
+
+def stage_calls(stage: dict) -> list[dict]:
+    """The calls a catalog spec stage makes, as tamma's CatalogFlowPolicy.CallsOf counts them: its `call`, and each
+    call in `after` (a work stage's calls once its turn is done)."""
+    after = stage.get("after") if isinstance(stage.get("after"), list) else []
+    return [c for c in [stage.get("call"), *after] if isinstance(c, dict)]
+
+
+def sends_call(spec: dict, kind: str, key: str) -> bool:
+    """A stage of `spec` makes a call of this type and key, as its `call` or in `after`."""
+    stages = spec.get("stages") if isinstance(spec.get("stages"), list) else []
+    return any(c.get("type") == kind and c.get("key") == key
+               for s in stages if isinstance(s, dict) for c in stage_calls(s))
+
+
+def sends_release(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that publishes a release (release-publish)."""
+    return sends_call(spec, "tracker_action", RELEASE_KEY)
+
+
 def seen(shape: list[str], doc: dict) -> bool:
     """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
     stages of the catalog specs."""
@@ -248,6 +272,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["orchestrator-asks"] = ANSWERS
     if tier == "brain" and "delivery-result" in reg["features"] and any(reads_delivery(spec) for spec in catalog_specs(doc)):
         out["delivery-result"] = DELIVERY
+    if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
+        out["release-publish"] = RELEASE
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
@@ -490,6 +516,9 @@ def problems(base, head, parts) -> list[str]:
                         out.append(f"{path}: customProperties.{BRAIN_KEY}: {why}")
                 for spec in catalog_specs(doc):
                     out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
+                if any(sends_release(spec) for spec in catalog_specs(doc)) and \
+                        minimum((doc.get("requires") or {}).get("engine") or ">=1") < (RELEASE_ENGINE,):
+                    out.append(f"{path}: sends {RELEASE_KEY}, which needs engine {RELEASE_ENGINE}; its requires.engine is lower")
             have = set(declared(tier, flow, version, doc, needs))
             where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
             for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
@@ -564,6 +593,19 @@ def spec_uses(node, path: list[str]) -> bool:
     return isinstance(node, dict) and path[0] in node and spec_uses(node[path[0]], path[1:])
 
 
+CALL_FIELD = re.compile(r"([a-z_]+) (\S+)")
+
+
+def spec_field_used(spec: dict, field: str) -> bool:
+    """A spec uses an entry of tamma's engines table: a field path ("stages.reads_stages"), or a call by its type and
+    key ("tracker_action git.release.publish", BrainEngine.SpecReleasePublish), sent as a `call` or in `after`. An
+    entry for a group of calls ("tracker_action data_calls") names no one key, so no spec matches it here."""
+    m = CALL_FIELD.fullmatch(field)
+    if m:
+        return sends_call(spec, m[1], m[2])
+    return spec_uses(spec, field.split("."))
+
+
 def lite_key_used(key: str, workflow: dict) -> bool:
     """Whether a Lite playbook uses a catalog feature key. Keys of the pack's own shape can be seen: field:WorkflowDef.*,
     field:StageDef.*, field:SpawnDef.*, template_var:*, role:* and stage_kind:*. The rest are not written in a playbook."""
@@ -599,7 +641,7 @@ def catalog_problems(tier: str, catalog: dict, versions: dict[str, bytes]) -> li
             if tier == "brain":
                 says = minimum((doc.get("requires") or {}).get("engine") or ">=1")
                 for field, since in sorted(brain_spec_fields(catalog).items()):
-                    if says < (since,) and any(spec_uses(spec, field.split(".")) for spec in catalog_specs(doc)):
+                    if says < (since,) and any(spec_field_used(spec, field) for spec in catalog_specs(doc)):
                         out.append(f"{path}: uses the catalog spec field {field}, from engine {since}; its requires.engine is lower")
             elif tier == "lite":
                 keys = catalog_table("lite", catalog) or {}
