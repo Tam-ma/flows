@@ -858,6 +858,42 @@ class NothingToDo(unittest.TestCase):
                 fail, _ = s.brain_findings(flow(*early, outcomes={"declined": "complete"}), MATRIX, steps={}, subs=subs)
                 self.assertEqual(len([f for f in rule(fail, "acceptance") if "declined" in f]), n)
 
+    def denied_flow(self, push_routes, before=None):
+        """A look, an approved push (a step that changes something) and a report that decides whether there was nothing
+        to do, as published flows have it (iac-drift 1.1.0, docs-drift-scan 1.1.0)."""
+        report = ai("report", result=["done", "nothing_to_do"],
+                    routes={"done": "complete", "nothing_to_do": {"end": "nothing_to_do"}})
+        stages = [ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"goto": "report"}}),
+                  *([before] if before else []), bk("push", "git.push", routes=push_routes),
+                  ai("ship", routes={"pass": "complete"}), report]
+        return nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+
+    def test_a_step_whose_denied_route_ends_as_nothing_to_do_changed_nothing(self):
+        """A denied step's action never ran: on its own denied route it changed nothing."""
+        self.assertEqual(self.denied_flow({"pass": "next", "denied": {"goto": "report"}}), [])
+
+    def test_the_same_steps_success_route_to_nothing_to_do_is_still_refused(self):
+        self.assertEqual(self.denied_flow({"pass": {"goto": "report"}, "denied": {"goto": "report"}}),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass) → report (nothing_to_do)"])
+
+    def test_a_step_that_ends_as_nothing_to_do_itself_on_its_denied_route_changed_nothing(self):
+        stages = [ai("look", ["read"], result=["found", "none"], routes={"found": "next", "none": {"end": "nothing_to_do"}}),
+                  bk("push", "git.push", routes={"denied": {"end": "nothing_to_do"}}), ai("ship", routes={"pass": "complete"})]
+        # It did not look either, which the look rule says; it changed nothing.
+        self.assertEqual([f for f in nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0])
+                          if "changed something" in f], [])
+        stages[1] = bk("push", "git.push", routes={"pass": {"end": "nothing_to_do"}, "denied": "halt"})
+        self.assertEqual(nothing(brain(*stages, outcomes={"nothing_to_do": "complete"})[0]),
+                         ["nothing: push: a run can end as nothing_to_do after a step that changed something: "
+                          "push (pass)"])
+
+    def test_an_earlier_change_before_a_denied_step_is_still_refused(self):
+        """Only the denied step itself changed nothing: a step before it on the way that changed something counts."""
+        self.assertEqual(self.denied_flow({"pass": "next", "denied": {"goto": "report"}}, before=ai("edit", ["read", "write"])),
+                         ["nothing: report: a run can end as nothing_to_do after a step that changed something: "
+                          "edit (pass) → push (denied) → report (nothing_to_do)"])
+
     def test_another_complete_end_round_the_gate_is_still_refused(self):
         st = list(self.stages())
         st[4] = ai("report_nothing", routes={"pass": {"end": "done_early"}})

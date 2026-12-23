@@ -929,6 +929,7 @@ DECLINED = frozenset({"declined"})  # the outcome a run ends with when its plan 
 NOTHING = "nothing_to_do"  # a declared end for a run that looked and found nothing to do (nothing_findings)
 ELSEWHERE = "cause_elsewhere"  # a declared end for a run whose cause lies outside the repository: never a success
 # The ways on of a step that did not look: it failed, could not run, could not read, or is not sure.
+DENIED = "denied"  # the route a step takes when a person refused its action: the action never ran
 NOT_LOOKED = walk.FAILURES | {"unknown", "unreadable", "not_run", "unsure"}
 WRITES = frozenset({"write", "edit", "multi_edit", "bash"})
 READ_GROUPS = frozenset({"source-control-read", "code-read", "ci-and-test"})
@@ -1107,7 +1108,12 @@ def nothing_findings(stages: list[dict], m: Matrix, outcomes=None, subs: dict | 
     changing = [c for c in range(len(w.stages)) if changes(w.stages[c], m, subs) and w.reaches([start], c, "all")]
     for k in ends:
         for c in changing:
-            way = w.way([c], k, "all") if c != k else []
+            # On its own denied route a step changed nothing: its action never ran. It leaves by its other keys.
+            leaves = {c: frozenset(key for key, _ in w.raws(c, "all") if key != DENIED)}
+            if c == k:
+                way = [] if any(key != DENIED and _ends_as(raw, NOTHING) for key, raw in w.raws(c, "all")) else None
+            else:
+                way = w.way([c], k, "all", covered=leaves)
             if way is not None:
                 out.append(f"nothing: {name(w.ids[k])}: a run can end as {NOTHING} after a step that changed "
                            f"something: {shown([*way, (k, end_key(k))])}")
