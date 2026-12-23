@@ -25,13 +25,16 @@
         "review_test_plan_rounds": {
           "max": 2
         },
-        "person": {}
+        "person": {},
+        "orchestrator_retries": {
+          "max": 3
+        }
       },
       "outcomes": {
         "done": "complete",
         "declined": "complete",
         "needs_person": "escalate",
-        "action_denied": "escalate"
+        "stopped_by_person": "escalate"
       },
       "stages": [
         {
@@ -61,23 +64,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "state_request",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "state_request",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "state_request",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -102,21 +139,94 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "gather_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "completed": "next",
             "escalated": {
               "ask": {
                 "timeout": "none",
+                "answers": "orchestrator",
                 "reason": "child_escalated",
                 "choices": {
                   "retry": {
                     "goto": "gather_repo_facts",
-                    "loop": "person"
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
                   },
-                  "escalate": {
-                    "end": "needs_person"
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_escalated",
+                      "choices": {
+                        "retry": {
+                          "goto": "gather_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -129,13 +239,49 @@
                 "choices": {
                   "retry": {
                     "goto": "gather_repo_facts",
-                    "loop": "person"
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
                   },
-                  "escalate": {
-                    "end": "needs_person"
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_halted",
+                      "choices": {
+                        "retry": {
+                          "goto": "gather_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
                   }
                 }
               }
+            },
+            "stopped_by_person": {
+              "end": "needs_person"
             }
           }
         },
@@ -169,23 +315,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -223,23 +403,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "draft_test_plan",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "draft_test_plan",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "draft_test_plan",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -274,23 +488,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "feasibility_check",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "feasibility_check",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "feasibility_check",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -328,23 +576,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "review_test_plan",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_test_plan",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "review_test_plan",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
@@ -354,7 +636,6 @@
               "else": {
                 "ask": {
                   "timeout": "none",
-                  "answers": "orchestrator",
                   "reason": "review_rounds_spent",
                   "choices": {
                     "retry": {
@@ -363,9 +644,6 @@
                       "reset": [
                         "review_test_plan_rounds"
                       ]
-                    },
-                    "report": {
-                      "goto": "report"
                     },
                     "escalate": {
                       "end": "needs_person"
@@ -400,21 +678,137 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "verify_evidence",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "completed": "next",
             "escalated": {
               "ask": {
                 "timeout": "none",
+                "answers": "orchestrator",
                 "reason": "child_escalated",
                 "choices": {
                   "retry": {
                     "goto": "verify_evidence",
-                    "loop": "person"
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
                   },
-                  "escalate": {
-                    "end": "needs_person"
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_escalated",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -427,10 +821,181 @@
                 "choices": {
                   "retry": {
                     "goto": "verify_evidence",
-                    "loop": "person"
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
                   },
-                  "escalate": {
-                    "end": "needs_person"
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_halted",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "stopped_by_person": {
+              "end": "needs_person"
+            },
+            "needs_rework": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "evidence_needs_rework",
+                "choices": {
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "retry": {
+                    "goto": "verify_evidence",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "evidence_needs_rework",
+                      "choices": {
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -463,21 +1028,137 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "write_and_review",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "completed": "next",
             "escalated": {
               "ask": {
                 "timeout": "none",
+                "answers": "orchestrator",
                 "reason": "child_escalated",
                 "choices": {
                   "retry": {
                     "goto": "write_and_review",
-                    "loop": "person"
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
                   },
-                  "escalate": {
-                    "end": "needs_person"
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_escalated",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -490,10 +1171,181 @@
                 "choices": {
                   "retry": {
                     "goto": "write_and_review",
-                    "loop": "person"
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
                   },
-                  "escalate": {
-                    "end": "needs_person"
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_halted",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "stopped_by_person": {
+              "end": "needs_person"
+            },
+            "needs_rework": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "evidence_needs_rework",
+                "choices": {
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "retry": {
+                    "goto": "write_and_review",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "evidence_needs_rework",
+                      "choices": {
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -546,23 +1398,57 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "report",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
               }
             },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "abort": "escalate"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
