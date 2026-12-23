@@ -441,18 +441,27 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
 FAILURE_KEYS = ("failed", "denied", "timed_out")  # the route keys that may lead to an undo stage (engine 5)
 
 
+def _undo_goto(stages: list[dict], i: int, key: str):
+    """The stage's `routes.<key>` when it is a goto to an undo stage, else None."""
+    routes = stages[i].get("routes")
+    r = routes.get(key) if isinstance(routes, dict) else None
+    undo = {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
+    return r if isinstance(r, dict) and set(r) == {"goto"} and r["goto"] in undo else None
+
+
 def fail_route(stages: list[dict], i: int):
-    """A stage's failure route: its `on_fail`, or in a version with routes (engine 5) a `routes.failed`, `denied` or
-    `timed_out` that goes to an undo stage, which is the same route spelled the routed way (tamma's RouteFor)."""
+    """A stage's failure route: its `on_fail`, or in a version with routes (engine 5) a `routes.failed` that goes to an
+    undo stage, which is the same route spelled the routed way (tamma's RouteFor aliases only failed to on_fail)."""
     st = stages[i]
     if st.get("on_fail") is not None:
         return st["on_fail"]
-    undo = {s.get("stage_id") for s in stages if s.get("only_on_fail") is True}
-    for key in FAILURE_KEYS:
-        r = (st.get("routes") or {}).get(key) if isinstance(st.get("routes"), dict) else None
-        if isinstance(r, dict) and set(r) == {"goto"} and r["goto"] in undo:
-            return r
-    return None
+    return _undo_goto(stages, i, "failed")
+
+
+def undo_routes(stages: list[dict], i: int) -> list[dict]:
+    """Every routed failed, denied or timed_out goto of a stage that leads to an undo stage (engine 5): each one
+    reaches that undo stage, whichever of them the run takes."""
+    return [r for key in FAILURE_KEYS if (r := _undo_goto(stages, i, key)) is not None]
 
 
 def brain_route(stages: list[dict], i: int) -> str | None:
@@ -488,6 +497,7 @@ def route_findings(stages: list[dict]) -> list[str]:
             out.append(f"failure: {sid}: {why}")
         elif why is None:
             targets.add(ids.index(fail_route(stages, i)["goto"]))
+        targets.update(ids.index(r["goto"]) for r in undo_routes(stages, i))
         revise = st.get("on_revise_stage")
         if revise in ids and undo[ids.index(revise)] != undo[i]:
             out.append(f"failure: {sid}: its on_revise_stage crosses between normal and undo stages")

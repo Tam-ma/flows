@@ -226,11 +226,29 @@ class Failure(unittest.TestCase):
         ok = brain(LOOK, gate("ok", "dns.apply"), ai("apply", ["dns_apply"], routes={"pass": "next", "failed": {"goto": "undo_change"}}),
                    CHECK, undo("undo_change", ["dns_apply"]))
         self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
-        ok = brain(ai("write", routes={"pass": "next", "denied": {"goto": "put_back"}}), undo("put_back"))
+        for key in ("denied", "timed_out"):
+            ok = brain(ai("write", routes={"pass": "next", key: {"goto": "put_back"}}), undo("put_back"))
+            self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # Each failure key reaches its own undo stage, not only the first one routed.
+        ok = brain(ai("write", routes={"pass": "next", "failed": {"goto": "tidy_b"}, "denied": {"goto": "tidy_a"}}),
+                   undo("tidy_a"), undo("tidy_b"))
         self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
         # A routed failure to a normal stage is no failure route, and leaves the undo block unreached.
         fail, warn = brain(ai("write", routes={"pass": "next", "failed": {"goto": "tidy"}}), ai("tidy"), undo("put_back"))
         self.assertEqual(fail, ["failure: put_back: an undo stage no on_fail leads to"])
+
+    def test_only_a_routed_failed_is_the_on_fail_of_a_production_change(self):
+        """tamma's RouteFor aliases only failed to on_fail: a denial routed to an undo stage leaves a failed one that
+        retries and escalates, so the production warning stays."""
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "denied": {"goto": "roll_back"}}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(warn, "failure"), ["failure: deploy: changes production, data, access, money or releases; "
+                                                 "with no on_fail a failed stage retries and escalates (needs the on-fail feature)"])
+        _, warn = brain(LOOK, gate("ok", "deploy.production"),
+                        ai("deploy", ["deploy_production"], routes={"pass": "next", "failed": {"goto": "roll_back"}}),
+                        CHECK, undo("roll_back", ["deploy_production"]))
+        self.assertEqual(rule(warn, "failure"), [])
 
     def test_full_has_only_a_goto(self):
         for route in ("halt", "escalate", {"goto": "x", "then": "y"}):
