@@ -71,6 +71,17 @@ class ReceiptKeys(unittest.TestCase):
         ok = {"items": {"each": {"receipt": {"items": []}}}, "calls": {"send": {"receipt": {"calls": []}}}}
         self.assertEqual(cases.problems(tree(ok)), [])
 
+    def test_a_report_value_the_stage_does_not_declare(self):
+        # A wrong value is refused as output_invalid, and a failed route or a silent retry can hide that in the runs.
+        bad = {"typo": {"profile": [{"receipt": {"report": {"profile_result": "nonee"}}}, {}]},
+               "no report here": {"select": {"receipt": {"report": {"x": "y"}}}}}
+        found = cases.problems(tree(bad))
+        self.assertEqual(found, [
+            "expected/brain/x/cases/1.0.0.json: case 'typo': profile: receipt.report.profile_result is not a value "
+            "the stage declares for it",
+            "expected/brain/x/cases/1.0.0.json: case 'no report here': select: the stage declares no report; leave "
+            "receipt.report out"])
+
     def test_a_sub_flow_stage_by_flow_and_by_plain_id(self):
         bad = {"a": {"part/check": {"receipt": {"result": "unknown"}}}, "b": {"check": {"receipt": {"result": "unknown"}}}}
         found = cases.problems(tree(bad))
@@ -99,9 +110,14 @@ class CasesReachTheirResult(unittest.TestCase):
                                  "output_invalid, so case 'no hotspot' does not reach the result it sets"])
 
     def test_a_case_for_output_invalid_and_runs_of_no_case_are_left_alone(self):
-        runs = {"v3, a malformed reply gives output_invalid": ["profile #2"], "v3, everything passes": ["profile #2"]}
-        c = {"a malformed reply gives output_invalid": {"profile": {"receipt": {"report": {"profile_result": 3}}}}}
-        self.assertEqual(cases.problems(tree(c, runs, INVALID)), [])
+        runs = {"v3, a malformed reply gives output_invalid": ["profile #2"], "v3, everything passes": ["profile #2"],
+                "v3, the token is invalid": ["profile #2"]}
+        c = {"a malformed reply gives output_invalid": {"select": {"receipt": {"result": "none"}}},
+             "the token is invalid": {"select": {"receipt": {"result": "none"}}}}
+        found = cases.problems(tree(c, runs, INVALID))
+        # Only a name that says output_invalid is for it; "invalid" alone is not.
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("case 'the token is invalid'", found[0])
 
     def test_the_longest_case_name_owns_a_run(self):
         runs = {"v1, a, b": ["profile #2"]}

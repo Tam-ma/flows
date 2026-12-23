@@ -9,11 +9,13 @@ the stage's failed route, and the case proves nothing about the result it is nam
    - `result`: a stage with `seats`, or one that lists `result`s without a declared output (`output.result_from`).
      With a declared output the result is `receipt.report.<result_from>`.
    - `votes`: a stage with `seats`. `items`: one with `for_each`. `calls`: one with `after`.
-   - `receipt.report.<field>`: a field the stage's `output.report` declares, when it declares any.
+   - `receipt.report.<field>`: only on a stage whose `output.report` declares fields, only those fields, and only a
+     value their `enum` lists. A wrong value is refused as `output_invalid` too, and a failed route that asks with
+     its own reason, or a silent retry, hides that in the recorded runs: so it is checked here, by the case itself.
    A stage id is looked up in the version, then in every Brain version (a sub-flow's stages answer to their plain
    id too); `<flow>/<stage>` in that flow's versions. A key is refused only when no stage found with that id reads it.
    Ids found nowhere, `*` and `$inputs` are left alone.
-2. No run of a case ends a reply in `output_invalid`, unless the case's name says it is for that ("invalid"). A run
+2. No run of a case ends a reply in `output_invalid`, unless the case's name says it is for that (`output_invalid`). A run
    belongs to the case whose name follows its protocol (`v3, <case>` or `v3, <case>, ...`), the longest when two do.
 
 Files that cannot be read are left to the checks that read them.
@@ -73,10 +75,18 @@ def _why_not(stage: dict, key: str, value) -> str | None:
         return (f"set receipt.report.{result_from}" if result_from else "the stage declares no result to set")
     if key in SHAPED:
         return None if stage.get(SHAPED[key]) else f"only a stage with {SHAPED[key]} reads it"
-    if key == "report" and isinstance(declared, dict) and declared and isinstance(value, dict):
+    if key == "report":
+        if not isinstance(declared, dict) or not declared:
+            return "the stage declares no report; leave receipt.report out"
+        if not isinstance(value, dict):
+            return None
         extra = sorted(set(value) - set(declared))
         if extra:
             return f"{', '.join('receipt.report.' + f for f in extra)}: set receipt.report.<field> only for {', '.join(sorted(declared))}"
+        wrong = sorted(f for f, v in value.items() if isinstance(declared[f], dict)
+                       and isinstance(declared[f].get("enum"), list) and v not in declared[f]["enum"])
+        if wrong:
+            return f"{', '.join('receipt.report.' + f for f in wrong)} is not a value the stage declares for it"
     return None
 
 
@@ -138,7 +148,7 @@ def run_problems(tree: Tree) -> list[str]:
         directives = doc.get("directives") if isinstance(doc.get("directives"), dict) else {}
         for run, lines in (doc.get("runs") or {}).items():
             case = _owner(run, names) if isinstance(lines, list) else None
-            if case is None or "invalid" in case:
+            if case is None or INVALID in case:
                 continue
             for line in lines:
                 d = directives.get(line) if isinstance(line, str) else None
