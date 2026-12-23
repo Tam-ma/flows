@@ -16,6 +16,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,7 @@ import features  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
-from layout import FLOW_PATH, ROOT, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
+from layout import FLOW_PATH, ROOT, TARGETS, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
 MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
@@ -130,9 +131,7 @@ class R2Store:
     def _put(self, key: str, data: bytes, **condition: str) -> bool:
         _, code = self._call(f"cannot write {key}", "put_object", Key=key, Body=data,
                              ContentType="text/markdown; charset=utf-8" if key.endswith(".md") else "application/json",
-                             # Only a flow version's or a prompt's file never changes; the index is re-read.
-                             CacheControl="public, max-age=31536000, immutable" if "/flows/" in key or "/prompts/" in key
-                             else "no-cache", **condition)
+                             CacheControl=cache_control(key), **condition)
         if code in ("PreconditionFailed", "412"):
             return False
         if code:
@@ -303,6 +302,132 @@ def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:
     return out
 
 
+def is_named_prompt(path: str) -> bool:
+    """prompts/<role>/<action>.md, with or without a channel before it: the object Desktop's index names, which is
+    written over when the prompt changes. prompts/<role>/<action>/<sha256>.md never changes."""
+    parts = path.split("/")
+    i = parts.index("prompts") if "prompts" in parts else -1
+    return i >= 0 and len(parts) - i == 3 and parts[-1].endswith(".md")
+
+
+def cache_control(key: str) -> str:
+    """Only a flow version's file and a sha256-named prompt never change; the index and a named prompt are re-read
+    (an ETag answers the asking again)."""
+    parts = key.split("/")
+    kind = parts[0] if parts[0] in ("flows", "prompts") else parts[1] if len(parts) > 1 else ""
+    if kind in ("flows", "prompts") and not is_named_prompt(key):  # by where it sits, never by a role's name
+        return "public, max-age=31536000, immutable"
+    return "no-cache"
+
+
+def target_prompts(target: str, tree: Tree) -> tuple[dict, dict[str, bytes]]:
+    """The index's `prompts` and their objects for `target`, in its form (layout.TARGETS prompt_path). The sha256
+    objects go to every store; a named target also gets prompts/<role>/<action>.md, its index's `path`, and lists the
+    sha256 object in `versioned_path` (a reader that does not know the field leaves it alone)."""
+    index, objects = build_prompts(tree)
+    if TARGETS[target]["prompt_path"] != "named":
+        return index, objects
+    named, more = {}, {}
+    for key, entry in index.items():
+        path = f"prompts/{key}.md"
+        named[key] = {**entry, "path": path, "versioned_path": entry["path"]}
+        more[path] = objects[entry["path"]]
+    return named, {**objects, **more}
+
+
+# What each product's own reader refuses of an index, by its code at the release flows.json pins. Desktop:
+# crates/tamma-workflows/src/flow_store.rs `entry` and `prompt_entry` at tamma-desktop 343b46f (v0.1.70): an entry
+# it refuses is left out (a flow, or a prompt every flow naming it then waits for). Lite: tamma-brain
+# crates/tamma-brain-core/src/flow_store.rs `prompt_entry_ok` (:127), one bad entry refusing the whole index (:349).
+DESKTOP_READER = "Desktop 0.1.70"
+VERSION_TEXT = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+PROMPT_NAME = re.compile(r"[a-z0-9_][a-z0-9_-]{0,63}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+# flow_tooling.rs is_flow_id: crates/tamma-workflows/flows/shared-flow.schema.json properties.id (pinned below)
+DESKTOP_FLOW_ID = "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+DESKTOP_MAX_PROMPT = 256 * 1024  # flow_store.rs MAX_PROMPT_BYTES (pinned below)
+
+
+def _desktop_flow_ok(flow: str, e) -> bool:
+    if not re.search(DESKTOP_FLOW_ID, flow) or not isinstance(e, dict) or not isinstance(e.get("versions"), dict):
+        return False
+    for name, v in e["versions"].items():
+        if (not VERSION_TEXT.fullmatch(name) or not isinstance(v, dict) or v.get("path") != f"flows/{flow}/{name}.json"
+                or not isinstance(v.get("requires"), dict) or not isinstance(v.get("sha256"), str)
+                or type(v.get("size")) is not int or v["size"] < 0):
+            return False
+    return isinstance(e.get("active"), str) and bool(VERSION_TEXT.fullmatch(e["active"])) and e["active"] in e["versions"]
+
+
+def _desktop_prompt_ok(key: str, p) -> bool:
+    role, _, action = key.partition("/")
+    return (bool(PROMPT_NAME.fullmatch(role)) and bool(PROMPT_NAME.fullmatch(action)) and isinstance(p, dict)
+            and p.get("path") == f"prompts/{role}/{action}.md" and isinstance(p.get("sha256"), str)
+            and bool(SHA256.fullmatch(p["sha256"])) and type(p.get("size")) is int and 0 < p["size"] <= DESKTOP_MAX_PROMPT)
+
+
+def store_problems(target: str, doc: dict) -> list[str]:
+    """What the product reading `target`'s store would refuse of the index `doc` (its unsigned payload)."""
+    if target == "desktop":
+        return ([f"{DESKTOP_READER} refuses flow {f}" for f, e in sorted(doc.get("flows", {}).items()) if not _desktop_flow_ok(f, e)]
+                + [f"{DESKTOP_READER} refuses prompt {k}" for k, p in sorted(doc.get("prompts", {}).items()) if not _desktop_prompt_ok(k, p)])
+    if target == "lite":
+        return [f"Lite refuses prompt {k}, and with it the whole index" for k, p in sorted(doc.get("prompts", {}).items())
+                if not (isinstance(p, dict) and prompts.lite_entry_ok(k, p))]
+    return []
+
+
+def built_index_problems(tree: Tree) -> list[str]:
+    """What each product would refuse of the index `tree` would deploy to its store (store_problems), before any
+    deploy: the check runs it on every change. A tree that cannot be built is left to the checks that say why."""
+    out = []
+    for target, t in TARGETS.items():
+        try:
+            flows, _, _ = build_flows(tree, t["sources"], target)
+            index, _ = target_prompts(target, tree)
+        except Failed:
+            continue
+        out += [f"{target} store: {p}" for p in store_problems(target, {"target": target, "flows": flows, "prompts": index})]
+    return out
+
+
+# The pinned Desktop's own reader, which store_problems follows: the sha256 of each function at tamma-desktop
+# 343b46f (v0.1.70), crates/tamma-workflows/src/flow_store.rs. Checked by tools/check.py against the released Desktop
+# commit (check_desktop), not --desktop, which in CI is a few files of Desktop's main: another text means the reader changed, and store_problems has to be read against it again. A
+# Desktop whose store reader never reads `"prompts"` (0.1.69) reads no prompts. The flow-id pattern and the prompt size
+# cap are pinned by their text.
+DESKTOP_STORE_SOURCE = "crates/tamma-workflows/src/flow_store.rs"
+DESKTOP_FLOW_SCHEMA = "crates/tamma-workflows/flows/shared-flow.schema.json"
+DESKTOP_STORE_READER = {"entry": "2e6e1d0544f7d1a3", "prompt_entry": "f508bcba6d7e8249", "prompt_path": "1cd92d4e1616e4fe",
+                        "is_valid_prompt_ident": "f922917edd526177", "version_path": "373ef65ca91f074b"}
+
+
+def reader_pin_problems(clone: Path) -> list[str]:
+    try:
+        src = (clone / DESKTOP_STORE_SOURCE).read_text("utf-8")
+    except OSError:
+        return [f"Desktop clone: no {DESKTOP_STORE_SOURCE}"]
+    if '"prompts"' not in src:
+        return []
+    again = "is not the one deploy.store_problems follows (tamma-desktop 343b46f): read the reader again and update both"
+    out = []
+    for name, want in DESKTOP_STORE_READER.items():
+        # Any visibility before `fn` is part of the text, so making one public changes its hash.
+        m = re.search(r"(?:^|\n)((?:pub(?:\([^)]*\))? )?fn %s\(.*?\n}\n)" % re.escape(name), src, re.S)
+        got = m and hashlib.sha256(("\n" + m.group(1)).encode()).hexdigest()[:16]
+        if got != want:
+            out.append(f"{DESKTOP_STORE_SOURCE}: fn {name} in this Desktop clone {again}")
+    if f"pub const MAX_PROMPT_BYTES: usize = {DESKTOP_MAX_PROMPT // 1024} * 1024;" not in src:
+        out.append(f"{DESKTOP_STORE_SOURCE}: MAX_PROMPT_BYTES in this Desktop clone {again}")
+    try:
+        id_rule = json.loads((clone / DESKTOP_FLOW_SCHEMA).read_text("utf-8"))["properties"]["id"].get("pattern")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        id_rule = None
+    if id_rule != DESKTOP_FLOW_ID:
+        out.append(f"{DESKTOP_FLOW_SCHEMA}: the flow id pattern in this Desktop clone {again}")
+    return out
+
+
 def build_prompts(tree: Tree) -> tuple[dict, dict[str, bytes]]:
     """The index's `prompts` and their objects: every prompt goes to every store (docs/STORE.md, "Prompts")."""
     try:
@@ -371,6 +496,9 @@ def sub_flow_version(flows: dict, flow: str, version: str, child: str, product: 
 
 def label(path: str) -> str:
     if path.startswith("prompts/"):
+        if is_named_prompt(path):
+            _, role, name = path.split("/")
+            return f"prompt {role}/{name.removesuffix('.md')}"
         _, role, action, name = path.split("/")
         return f"prompt {role}/{action}@{name.removesuffix('.md')[:12]}"
     _, flow, name = path.split("/")
@@ -408,6 +536,9 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     # One schema for flows and prompts: a reader that knows no `prompts` ignores it (docs/STORE.md, "Prompts").
     new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows,
            "prompts": prompt_index}
+    refused = store_problems(target, new)
+    if refused:  # before any write: what the product would leave out must never be published
+        raise Failed("a product would refuse the index: " + "; ".join(refused))
     sealed = seal(new)
     if open_index(sealed, keys) != new:  # before any write: an index no reader trusts must never get out
         raise Failed("the signed index does not read back")
@@ -433,10 +564,20 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         if store.create(f"{channel}/{path}", data):
             return label(path)
         there = store.get(f"{channel}/{path}")
-        if not there or there[0] != data:
-            raise Failed(f"{label(path)} is in the store with other content")
-        return None
-    each(write, list(objects.items()), lambda w: w and result["written"].append(w))
+        if there and there[0] == data:
+            return None
+        # A named prompt is written over, before the index that names its new bytes. An app still holding the older
+        # index refuses those bytes (their sha256 is not the one it lists) and reads them again after its next index.
+        if there and is_named_prompt(path):
+            if store.replace(f"{channel}/{path}", data, there[1]) or (store.get(f"{channel}/{path}") or (None,))[0] == data:
+                return label(path)  # a retried write that had gone through is done
+            raise Failed(f"{label(path)} changed in the store while deploying")
+        raise Failed(f"{label(path)} is in the store with other content")
+    # Every object that never changes first, then the named prompts, then the index: a deploy that fails on the way
+    # leaves no named prompt ahead of the index for longer than it takes to write the named ones.
+    named = [item for item in objects.items() if is_named_prompt(item[0])]
+    each(write, [item for item in objects.items() if not is_named_prompt(item[0])], lambda w: w and result["written"].append(w))
+    each(write, named, lambda w: w and result["written"].append(w))
     if not unchanged:
         done = store.replace(index_key, sealed, before[1]) if before else store.create(index_key, sealed)
         if not done and (store.get(index_key) or (None,))[0] != sealed:  # a retried write that had gone through is done
@@ -460,6 +601,7 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
         if not got or got[0] != data:
             raise Failed(f"{label(path)} read back does not match what was written")
     result.update(status="unchanged" if unchanged else "deployed", seq=live["seq"], commit=live["commit"],
+                  index_sha256=sha256(after[0]),
                   active={f: e["active"] for f, e in live["flows"].items()},
                   disabled=sorted([f for f, e in live["flows"].items() if e.get("enabled") is False]
                                   + [w for e in live["flows"].values() for w, x in (e.get("workflows") or {}).items() if x["enabled"] is False]))
@@ -493,6 +635,7 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             refused = prompts.cell_problems(tree, prompt_index, prompt_objects)
             if refused:
                 raise Failed("a Full cell or the Lite gateway would refuse: " + "; ".join(refused))
+            prompt_index, prompt_objects = target_prompts(target, tree)
             deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index)
         except Failed as e:
             r.update(status="failed", reason=str(e))

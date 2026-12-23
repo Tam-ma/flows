@@ -827,6 +827,12 @@ def tamma(clone: Path) -> list[str]:
 def check_desktop(clone: Path, base: Tree, head: Tree, released: bool) -> None:
     """tamma flow check: the app's own rules on shared/ and local/, and its version rules against what is published.
     Its output names ids, versions, hashes, codes and pointers, never a value, so it can go in a log."""
+    if released:  # deploy.store_problems follows this commit's store reader
+        wrong = deploy.reader_pin_problems(clone)
+        for w in wrong:
+            print(f"FAIL  {w}", file=sys.stderr)
+        if wrong:
+            raise subprocess.CalledProcessError(1, "deploy.reader_pin_problems")
     work = clone / "flows-check"
     for side, tree in (("published", base), ("new", head)):
         for tier in DESKTOP:
@@ -1106,6 +1112,10 @@ def main(argv: list[str] | None = None) -> int:
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     failed, notes = desktop_rules(base, head, desktop)
     found += failed
+    # What each product's own reader would refuse of the index this change deploys (tools/deploy.py store_problems).
+    # That those rules are still the pinned Desktop's is checked at the released commit (check_desktop): --desktop
+    # here is a few files of Desktop's main.
+    found += deploy.built_index_problems(head)
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
