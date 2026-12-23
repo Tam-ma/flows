@@ -837,6 +837,7 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
             wrong += features.pin_problems(tier, features.registry(head), offer_of(tier, clone))
         if tier == "brain":
             wrong += action_keys.coded_problems(head, clone)
+            wrong += features.release_table_problems(catalog)
     for w in wrong:
         print(w, file=sys.stderr)
     if wrong:
