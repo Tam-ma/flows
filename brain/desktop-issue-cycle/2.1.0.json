@@ -28,7 +28,8 @@
       "stage-prompts",
       "file-issue",
       "on-fail-route",
-      "orchestrator-asks"
+      "orchestrator-asks",
+      "delivery-result"
     ],
     "tamma:catalogSpec": {
       "workflow_id": "desktop-issue-cycle",
@@ -1593,11 +1594,11 @@
           "recommended_tier": "fast",
           "max_retries": 1,
           "proof_kind": "document",
-          "brief": "Check that the pull request was merged, from the merge step's delivery result: `merged`, `pull_request` (`number` and `url`), `commit` and `branch`. Say that the work was merged only when `merged` is true in that result: that the merge step ran is not enough. Return `failed` when `merged` is not true, when the result has no `commit`, or when it has no `pull_request`: then the merge is looked at again. Otherwise say that the pull request was merged, with its number, its url and the commit. Reply data: `merged` (true or false); `pull_request` (number, url); `commit` (string); `branch` (string); `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result; from `open_pull_request`: its delivery result, with the pull request; from `merge`: its delivery result.",
+          "brief": "Check that the pull request was merged, from the merge step's delivery result: `merged`, `pull_request` (`number` and `url`), `commit`, `branch` and `remote`. Say that the work was merged only when `merged` is true in that result: that the merge step ran is not enough. Return `failed` when `merged` is not true, when the result has no `commit`, or when it has no `pull_request`: then the merge is looked at again. Otherwise say that the pull request was merged, with its number, its url, the commit and the `remote` it went to. Reply data: `merged` (true or false); `pull_request` (number, url); `commit` (string); `branch` (string); `remote` (string); `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result; from `open_pull_request`: its delivery result, with the pull request; from `merge`: its delivery result.",
           "acceptance_checks": [
             "It says the work was merged only when the merge's result has merged true",
             "It fails when merged is not true, or the commit or the pull request is missing",
-            "It names the pull request's number and url and the commit",
+            "It names the pull request's number and url, the commit and the remote",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -1657,10 +1658,10 @@
           "recommended_tier": "fast",
           "max_retries": 1,
           "proof_kind": "document",
-          "brief": "Check what happened without a pull request, from the open_pull_request step's delivery result: `commit`, `branch`, `remote` (null when there is none) and `merged`. Return `failed` when the result has no `commit` or no `branch`: then this step is looked at again. Report `merged-locally` only when `merged` is true in that result: the work was merged on this computer, and no pull request was opened. Otherwise report `local-branch-ready`: the work is committed on its branch, on this computer only, and nothing was pushed, opened or merged; name the branch. When `remote` is null, say that the work was not pushed. Never say that it was delivered. Reply data: `outcome` (merged-locally or local-branch-ready); `commit` (string); `branch` (string); `merged` (true or false), as the result gives it; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result; from `open_pull_request`: its delivery result.",
+          "brief": "Check what happened without a pull request, from the open_pull_request step's delivery result: `commit`, `branch`, `remote` (null when there is none), `pull_request` (with `number` and `url`; null when none was opened) and `merged`. Return `failed` when the result has no `commit` or no `branch`, or when it has a `pull_request`: this path opens none, so the step is looked at again. Report `merged-locally` only when `merged` is true in that result: the work was merged on this computer, and no pull request was opened. Otherwise report `local-branch-ready`: the work is committed on its branch, on this computer only, and nothing was pushed, opened or merged; name the branch. When `remote` is null, say that the work was not pushed. Never say that it was delivered. Reply data: `outcome` (merged-locally or local-branch-ready); `commit` (string); `branch` (string); `merged` (true or false), as the result gives it; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result; from `open_pull_request`: its delivery result.",
           "acceptance_checks": [
             "It reports merged-locally only when the result has merged true",
-            "It fails when the result has no commit or no branch",
+            "It fails when the result has no commit or no branch, or has a pull_request",
             "It names the branch and says the work was not pushed when there is no remote, never that it was delivered",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
