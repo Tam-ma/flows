@@ -1423,6 +1423,66 @@
           }
         },
         {
+          "stage_id": "check_push",
+          "title": "Check the push",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "proof_kind": "document",
+          "brief": "Check what the push did, from the push step's delivery result: `commit`, `branch` and `remote` (null when the repository has none). Return `failed` when the result has no `commit` or no `branch`: then nothing is known to be committed, and the push is looked at again. When `remote` is null, say plainly that the work was not pushed: it is committed on its branch, on this computer only. Never say that it was delivered. Otherwise say that the branch was pushed to the remote, and name the branch and the commit. Reply data: `commit` (string); `branch` (string); `remote` (string): empty when there is none; `pushed` (true or false): true only when `remote` is set; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result.",
+          "acceptance_checks": [
+            "It fails when the push's result has no commit or no branch",
+            "With no remote it says the work was not pushed, and never that it was delivered",
+            "It names the branch and the commit",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "delivery_not_confirmed",
+                "choices": {
+                  "check_again": "retry",
+                  "push_again": {
+                    "goto": "push",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          },
+          "reads_stages": [
+            "push"
+          ]
+        },
+        {
           "stage_id": "open_pull_request",
           "title": "Open a pull request",
           "role": "orchestrator",
@@ -1449,10 +1509,10 @@
             },
             "opened": "next",
             "merged-locally": {
-              "end": "merged-locally"
+              "goto": "check_local"
             },
             "local-branch-ready": {
-              "end": "local-branch-ready"
+              "goto": "check_local"
             },
             "denied": {
               "goto": "not_delivered_pull_request"
@@ -1503,7 +1563,7 @@
               }
             },
             "pass": {
-              "end": "delivered"
+              "goto": "check_merge"
             },
             "denied": {
               "goto": "not_delivered_merge"
@@ -1519,6 +1579,151 @@
               }
             }
           }
+        },
+        {
+          "stage_id": "check_merge",
+          "title": "Check the merge",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "proof_kind": "document",
+          "brief": "Check that the pull request was merged, from the merge step's delivery result: `merged`, `pull_request` (`number` and `url`), `commit` and `branch`. Say that the work was merged only when `merged` is true in that result: that the merge step ran is not enough. Return `failed` when `merged` is not true, when the result has no `commit`, or when it has no `pull_request`: then the merge is looked at again. Otherwise say that the pull request was merged, with its number, its url and the commit. Reply data: `merged` (true or false); `pull_request` (number, url); `commit` (string); `branch` (string); `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result; from `open_pull_request`: its delivery result, with the pull request; from `merge`: its delivery result.",
+          "acceptance_checks": [
+            "It says the work was merged only when the merge's result has merged true",
+            "It fails when merged is not true, or the commit or the pull request is missing",
+            "It names the pull request's number and url and the commit",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": {
+              "end": "delivered"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "delivery_not_confirmed",
+                "choices": {
+                  "check_again": "retry",
+                  "merge_again": {
+                    "goto": "merge",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          },
+          "reads_stages": [
+            "push",
+            "open_pull_request",
+            "merge"
+          ]
+        },
+        {
+          "stage_id": "check_local",
+          "title": "Check the work without a pull request",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "max_retries": 1,
+          "proof_kind": "document",
+          "brief": "Check what happened without a pull request, from the open_pull_request step's delivery result: `commit`, `branch`, `remote` (null when there is none) and `merged`. Return `failed` when the result has no `commit` or no `branch`: then this step is looked at again. Report `merged-locally` only when `merged` is true in that result: the work was merged on this computer, and no pull request was opened. Otherwise report `local-branch-ready`: the work is committed on its branch, on this computer only, and nothing was pushed, opened or merged; name the branch. When `remote` is null, say that the work was not pushed. Never say that it was delivered. Reply data: `outcome` (merged-locally or local-branch-ready); `commit` (string); `branch` (string); `merged` (true or false), as the result gives it; `open_questions` (list of (question, reason)): every entry of the `open_questions` of each step you read, carried forward unchanged, then your own; empty only when there are none. Change no files. Reply files: none. Do not return `blocked`. Return `failed` only as said above. Otherwise return `succeeded`. Reads from `push`: its delivery result; from `open_pull_request`: its delivery result.",
+          "acceptance_checks": [
+            "It reports merged-locally only when the result has merged true",
+            "It fails when the result has no commit or no branch",
+            "It names the branch and says the work was not pushed when there is no remote, never that it was delivered",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "merged-locally",
+            "local-branch-ready"
+          ],
+          "output": {
+            "report": {
+              "outcome": {
+                "enum": [
+                  "merged-locally",
+                  "local-branch-ready"
+                ]
+              }
+            },
+            "result_from": "outcome"
+          },
+          "routes": {
+            "merged-locally": {
+              "end": "merged-locally"
+            },
+            "local-branch-ready": {
+              "end": "local-branch-ready"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "delivery_not_confirmed",
+                "choices": {
+                  "check_again": "retry",
+                  "deliver_again": {
+                    "goto": "open_pull_request",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "blocked": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          },
+          "reads_stages": [
+            "push",
+            "open_pull_request"
+          ]
         },
         {
           "stage_id": "not_delivered_push",
