@@ -286,7 +286,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, first put every other record's file back exactly as it is at HEAD (read it with git), so no Status edit of an earlier acceptance stays in the change. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
+          "brief": "Write the record at path, in the format of policy_used, with Status Proposed. Context states the forces with their evidence; Options considered gives at least two real options, each with its cost and what it rules out; Decision states the choice and why it wins; Consequences lists what gets easier, what gets harder and what must now be done; References link every related record, issue and file. Every statement about the code or the system cites a file and line, a commit or a link. When the record supersedes or amends another, say so in this record and in `supersedes`; do not edit the other record: its Status changes only once this one is accepted. Do not commit. When the work comes back, first check with git that the branch and HEAD are still check_worktree's start_point, and compare every file other than path with HEAD. A difference that is only a Status line mark_accepted changed (a file in its `edited`) is this run's own: put that line back as it is at HEAD. Any other difference, or a moved branch or HEAD, may be the person's work: change nothing, list each in `unexpected`, and report `draft`: unexpected_edits. Otherwise report drafted. When a check sends it back, act on its issues and record each in changes_made. Reads from `state_request`: `question`, `choice`, `decider`, `prompted_by`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `find_related_adrs`: `related`, `next_number`, `path`, `policy_used`, `unknowns`; from `review_adr`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass); from `check_worktree`: `start_point`; from `mark_accepted`: `edited` (absent unless the record was marked Accepted before). Open the files with read. Reply data: `draft` (drafted | unexpected_edits): the reported result; always present; `unexpected` (list of (path, what)): each difference this run did not make; empty when drafted; `path` (string): the record written; always present; `options` (list of (name, cost, rules_out)): each option the record weighs; always present; `supersedes` (list of (path, relation: supersedes | amends)): each record this one supersedes or amends; empty when none; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Decision record' with the sections 'Status', 'Context', 'Decision', 'Options considered', 'Consequences', 'References'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_related_adrs gave no path.",
           "acceptance_checks": [
             "Status is Proposed",
             "options has at least two entries",
@@ -300,8 +300,25 @@
             "gather_repo_facts",
             "find_related_adrs",
             "review_adr",
-            "check_citations"
+            "check_citations",
+            "check_worktree",
+            "mark_accepted"
           ],
+          "result": [
+            "drafted",
+            "unexpected_edits"
+          ],
+          "output": {
+            "report": {
+              "draft": {
+                "enum": [
+                  "drafted",
+                  "unexpected_edits"
+                ]
+              }
+            },
+            "result_from": "draft"
+          },
           "routes": {
             "failed": {
               "ask": {
@@ -325,6 +342,22 @@
                   "abort": "escalate"
                 }
               }
+            },
+            "drafted": "next",
+            "unexpected_edits": {
+              "ask": {
+                "timeout": "none",
+                "reason": "unexpected_edits",
+                "choices": {
+                  "resolved_it": {
+                    "goto": "draft_adr",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
             }
           }
         },
@@ -341,7 +374,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Read the record as someone who must live with the decision. Approve only when the question is clear, the options are real alternatives and fairly weighed, the decision follows from the context, the consequences include the costs, every claim cites its evidence, and the related records are linked both ways. Each issue's owner is `draft_adr`. Reads from `state_request`: `question`; from `find_related_adrs`: `related`; from `draft_adr`: `path`, `options`, `changed_files`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is draft_adr; empty when approved is true; `checked` (list of (rule, verdict: holds | fails)): one per rule above; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be judged is an issue. Return `failed` when draft_adr gave nothing to review; that is an execution failure, never the verdict.",
+          "brief": "Read the record as someone who must live with the decision. Approve only when the question is clear, the options are real alternatives and fairly weighed, the decision follows from the context, the consequences include the costs, every claim cites its evidence, and the record links every related record. Do not ask for links in the other records: they are not edited before acceptance, and mark_accepted points each superseded record at this one. Each issue's owner is `draft_adr`. Reads from `state_request`: `question`; from `find_related_adrs`: `related`; from `draft_adr`: `path`, `options`, `changed_files`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is draft_adr; empty when approved is true; `checked` (list of (rule, verdict: holds | fails)): one per rule above; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be judged is an issue. Return `failed` when draft_adr gave nothing to review; that is an execution failure, never the verdict.",
           "acceptance_checks": [
             "checked has one entry per rule in the brief",
             "approved is true only when every entry holds",
