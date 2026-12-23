@@ -117,14 +117,14 @@ class Scenarios(unittest.TestCase):
         self.tmp = tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.expected, self.actual, self.definitions = (Path(tmp.name) / x for x in ("expected", "actual", "definitions"))
-        (Path(tmp.name) / "runner.py").write_text(RUNNER)
+        (Path(tmp.name) / "runner.py").write_text(RUNNER, encoding="utf-8")
         self.runner = [sys.executable, str(Path(tmp.name) / "runner.py")]
         self.put(flow())
 
     def put(self, doc: dict, id="alpha", version="1.0.0"):
         f = self.definitions / id / f"{version}.json"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(doc))
+        f.write_text(json.dumps(doc), encoding="utf-8")
 
     def check(self, record=False, only=None, memo=None, coded=frozenset()) -> str:
         wrong, different, _ = b.check(self.runner, self.definitions, self.expected, self.actual, record, only, memo=memo,
@@ -218,7 +218,7 @@ impl ExactCall {
 """
         catalog = json.dumps({"actions": [{"id": "provider_turn"}, {"id": "verify_gate"}, {"id": "git_action"}, {"id": "mcp_tool"}]})
         self.assertEqual(b.desktop_call_types(protocol_rs), {"provider_turn", "verify_gate", "git_action", "mcp_tool", "file_issue"})
-        layout = json.loads((Path(__file__).resolve().parent.parent / "flows.json").read_text())
+        layout = json.loads((Path(__file__).resolve().parent.parent / "flows.json").read_text(encoding="utf-8"))
         asked = []
 
         def read(repository, commit, path):
@@ -241,7 +241,7 @@ impl ExactCall {
 
     def test_runs(self):
         self.check(record=True)
-        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
+        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))["runs"]
         ends = {name: lines[-1] for name, lines in runs.items()}
         for p in ("v1", "v2", "v3"):
             self.assertEqual(runs[f"{p}, pass"][0], f"started as {p}")
@@ -285,7 +285,7 @@ impl ExactCall {
         self.assertEqual(together, whole)
         self.assertEqual(self.check(only=["alpha@1.0.0", "alpha@1.1.0"]), self.check())
         self.check(record=True)
-        (self.expected / "alpha/0.9.0.json").write_text("{}")
+        (self.expected / "alpha/0.9.0.json").write_text("{}", encoding="utf-8")
         self.assertIn("belongs to no flow version", self.check(only=[]))  # checked whatever runs
         self.assertIn("belongs to no flow version", self.check(only=["alpha@1.0.0"]))
         (self.expected / "alpha/0.9.0.json").unlink()
@@ -294,8 +294,8 @@ impl ExactCall {
     def test_a_part_that_is_not_the_whole_leaves_the_whole_tier_files_to_another(self):
         self.put(flow(text="New."), version="1.1.0")
         self.check(record=True)
-        (self.expected / "alpha/0.9.0.json").write_text("{}")
-        (self.expected / "pools.json").write_text("{}")
+        (self.expected / "alpha/0.9.0.json").write_text("{}", encoding="utf-8")
+        (self.expected / "pools.json").write_text("{}", encoding="utf-8")
         whole = b.check(self.runner, self.definitions, self.expected, self.actual, False, ["alpha@1.0.0"])
         part = b.check(self.runner, self.definitions, self.expected, self.actual, False, ["alpha@1.1.0"], whole=False)
         self.assertTrue(any("belongs to no flow version" in w for w in whole[0]))
@@ -322,7 +322,7 @@ impl ExactCall {
         self.assertIn("runs nothing, and the runner does not say", self.check(only=["other@1.0.0"]))
 
     def batch_runner(self) -> list[str]:
-        (Path(self.tmp.name) / "batch.py").write_text(BATCH)
+        (Path(self.tmp.name) / "batch.py").write_text(BATCH, encoding="utf-8")
         return [sys.executable, str(Path(self.tmp.name) / "batch.py"), self.runner[1]]
 
     def test_a_runner_with_the_batch_command_runs_the_same(self):
@@ -344,13 +344,13 @@ impl ExactCall {
         silent = Path(self.tmp.name) / "silent.py"
         silent.write_text("import pathlib, sys\nif sys.argv[2:3] == ['batch']:\n"
                           "    pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).mkdir(); sys.stdin.read(); sys.exit(0)\n"
-                          f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+                          f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}, encoding='utf-8').read())\n", encoding="utf-8")
         self.runner = [sys.executable, str(silent), self.runner[2]]
         self.assertIn("the batch says nothing of this run", self.check())
         refusing = Path(self.tmp.name) / "refusing.py"
         refusing.write_text("import pathlib, sys\nif sys.argv[2:3] == ['batch'] and sys.stdin.read():\n    sys.exit(2)\n"
                             "if sys.argv[2:3] == ['batch']: pathlib.Path(sys.argv[sys.argv.index('--out') + 1]).mkdir(); sys.exit(0)\n"
-                            f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
+                            f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}, encoding='utf-8').read())\n", encoding="utf-8")
         self.runner = [sys.executable, str(refusing), self.runner[2]]
         self.assertIn("batch: exit 2", self.check())
 
@@ -361,8 +361,8 @@ impl ExactCall {
                      "    out = pathlib.Path(sys.argv[sys.argv.index('--out') + 1]); out.mkdir()\n"
                      "    lines = [json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()]\n"
                      + "".join(f"    {x}\n" for x in body.splitlines()) + "    sys.exit(0)\n"
-                     f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}).read())\n")
-        (Path(self.tmp.name) / "batch.py").write_text(BATCH)
+                     f"exec(open({str(Path(self.tmp.name) / 'batch.py')!r}, encoding='utf-8').read())\n", encoding="utf-8")
+        (Path(self.tmp.name) / "batch.py").write_text(BATCH, encoding="utf-8")
         self.runner = [sys.executable, str(f), self.runner[1] if len(self.runner) == 2 else self.runner[2]]
 
     def test_a_batch_that_ends_a_run_twice_or_a_run_it_was_not_given_is_wrong(self):
@@ -375,7 +375,7 @@ impl ExactCall {
     def test_a_runner_whose_batch_command_breaks_is_wrong_not_run_another_way(self):
         crash = Path(self.tmp.name) / "crash.py"
         crash.write_text("import sys\nif sys.argv[1] == 'batch': sys.exit(134)\n"
-                         f"exec(open({self.runner[1]!r}).read())\n")
+                         f"exec(open({self.runner[1]!r}, encoding='utf-8').read())\n", encoding="utf-8")
         self.runner = [sys.executable, str(crash)]
         self.assertIn("the runner's batch command: exit 134", self.check())
 
@@ -387,7 +387,7 @@ impl ExactCall {
         tail = Path(self.tmp.name) / "tail.py"
         tail.write_text("import sys\nif sys.argv[1] == 'batch':\n"
                         "    sys.stderr.write('x' * 990 + 's3cr3t-value-123' + 'y' * 5); sys.exit(134)\n"
-                        f"exec(open({self.runner[1]!r}).read())\n")
+                        f"exec(open({self.runner[1]!r}, encoding='utf-8').read())\n", encoding="utf-8")
         self.runner = [sys.executable, str(tail)]
         with unittest.mock.patch.dict(os.environ, {"SOME_API_TOKEN": "s3cr3t-value-123"}):
             text = str(self.check())
@@ -399,7 +399,7 @@ impl ExactCall {
         def put(id, v, calls=()):
             f = defs / id / f"{v}.json"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps({"definitionId": id, "requires": {"flows": {c: "^1.0.0" for c in calls}}}))
+            f.write_text(json.dumps({"definitionId": id, "requires": {"flows": {c: "^1.0.0" for c in calls}}}), encoding="utf-8")
         put("top", "1.0.0", ["cycle"]); put("cycle", "1.0.0", ["alpha"]); put("alpha", "1.0.0"); put("other", "1.0.0")
         key = lambda: b.memo_key("e", defs, "top", "1.0.0", {})
         first = key()
@@ -417,7 +417,7 @@ impl ExactCall {
         runner.mkdir()
         (runner / "Tamma.FlowRunner.dll").write_bytes(b"one")
         first = b.engine_id(runner)
-        (runner / "Tamma.ElsaServer.staticwebassets.runtime.json").write_text('{"where": "/tmp/x"}')  # names the folder
+        (runner / "Tamma.ElsaServer.staticwebassets.runtime.json").write_text('{"where": "/tmp/x"}', encoding="utf-8")  # names the folder
         self.assertEqual(b.engine_id(runner), first)
         (runner / "Tamma.FlowRunner.dll").write_bytes(b"two")
         self.assertNotEqual(b.engine_id(runner), first)
@@ -430,7 +430,7 @@ impl ExactCall {
         # From here a run fails; the manifest still works.
         no_runs = Path(self.tmp.name) / "no_runs.py"
         no_runs.write_text("import runpy, sys\nif 'dry-run' in sys.argv: sys.exit(3)\n"
-                           f"sys.argv = [{real[1]!r}, *sys.argv[1:]]\nrunpy.run_path({real[1]!r}, run_name='__main__')\n")
+                           f"sys.argv = [{real[1]!r}, *sys.argv[1:]]\nrunpy.run_path({real[1]!r}, run_name='__main__')\n", encoding="utf-8")
         self.runner = [sys.executable, str(no_runs)]
         self.assertEqual(self.check(memo=memo), "")
         self.assertIn("exit 3", self.check(memo=(memo[0], "engine-2")))  # another engine
@@ -445,7 +445,7 @@ impl ExactCall {
         self.put(flow(child=True, listed_child=True), id="kid")
         self.check(record=True)
         self.assertEqual(sorted(f.parent.name for f in self.expected.glob("*/1.0.0.json")), ["alpha", "catalog"])
-        self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text())
+        self.assertIn("Catalog.", (self.expected / "catalog/1.0.0.json").read_text(encoding="utf-8"))
         self.assertEqual(self.check(only=["catalog@1.0.0"]), "")
         self.assertEqual(self.check(only=[]), "")  # its recorded file belongs to a version
 
@@ -468,7 +468,7 @@ impl ExactCall {
         self.assertFalse((self.expected / "alpha/1.0.0.json").exists())
         self.put(flow(customProperties={"tamma:pools": ["desktop", "saas"]}))
         self.assertEqual(self.check(record=True), "")
-        self.assertNotIn("refusal", (self.expected / "alpha/1.0.0.json").read_text())
+        self.assertNotIn("refusal", (self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))
         for gone in ("POOL_LIST", "POOL_REFUSAL", "pool_list", "expected_pool_refusal"):
             self.assertFalse(hasattr(b, gone), gone)
         self.assertEqual(list(__import__("inspect").signature(b.memo_key).parameters), ["engine", "definitions", "flow", "version", "cases"])
@@ -479,9 +479,9 @@ impl ExactCall {
         self.assertEqual(self.check(record=True), "")
         self.assertFalse((self.expected / "part").exists(), "it has no results of its own")
         self.assertEqual(self.check(only=["part@1.0.0"]), "")  # the runner says only other flows start it
-        self.assertIn("part", json.loads((self.expected / "pools.json").read_text()))
+        self.assertIn("part", json.loads((self.expected / "pools.json").read_text(encoding="utf-8")))
         (self.expected / "part").mkdir()
-        (self.expected / "part/1.0.0.json").write_text("{}")
+        (self.expected / "part/1.0.0.json").write_text("{}", encoding="utf-8")
         self.assertIn("part/1.0.0.json belongs to no flow version", self.check())
 
     def test_a_flow_with_root_and_sub_flow_versions_runs_each_version_by_its_own_file(self):
@@ -501,7 +501,7 @@ impl ExactCall {
         """tamma (BrainCellFlowRegistry.IsOnlyForFlows): a coded root stays a root, whatever its file says; only a
         catalog flow's tamma:subflow, or a coded child, makes a version one that only other flows start."""
         coded = {"coder", "helper"}
-        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(sorted(coded)))
+        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(sorted(coded)), encoding="utf-8")
         sub = {"customProperties": {"tamma:subflow": {"inputs": [], "outputs": []}}}
         self.put(flow(**sub), id="coder")
         self.put(flow(text="Newer.", **sub), id="coder", version="1.1.0")
@@ -509,7 +509,7 @@ impl ExactCall {
         self.put(flow(**sub), id="part")  # a catalog flow: it still runs only in the flows that start it
         self.assertEqual(self.check(record=True, coded=coded), "")
         self.assertEqual(sorted(f.name for f in (self.expected / "coder").glob("*.json")), ["1.0.0.json", "1.1.0.json"])
-        self.assertIn("Newer.", (self.expected / "coder/1.1.0.json").read_text())
+        self.assertIn("Newer.", (self.expected / "coder/1.1.0.json").read_text(encoding="utf-8"))
         self.assertFalse((self.expected / "helper").exists(), "a coded child runs only in the flows that start it")
         self.assertFalse((self.expected / "part").exists())
         self.assertEqual(self.check(only=["coder@1.1.0", "helper@1.0.0", "part@1.0.0"], coded=coded), "")
@@ -517,7 +517,7 @@ impl ExactCall {
 
     def test_a_coded_flow_that_is_both_a_root_and_a_child_runs_alone(self):
         """tamma lists desktop-coding in RootWorkflows and in ChildWorkflows; IsCodedChildOnly leaves out a root."""
-        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(["both"]))
+        (Path(self.tmp.name) / "coded.json").write_text(json.dumps(["both"]), encoding="utf-8")
         self.put(flow(listed_child=True), id="both")
         self.put(flow(text="Newer.", listed_child=True, customProperties={"tamma:subflow": {"inputs": [], "outputs": []}}),
                  id="both", version="1.1.0")
@@ -546,26 +546,26 @@ impl ExactCall {
     def test_a_version_with_cases_of_its_own_runs_those_instead(self):
         self.put(flow(text="New."), version="1.1.0")
         (self.expected / "alpha/cases").mkdir(parents=True)
-        (self.expected / "alpha/cases.json").write_text(json.dumps({"build is stuck": {"build": {"receipt": {"status": "blocked"}}}}))
-        (self.expected / "alpha/cases/1.1.0.json").write_text(json.dumps({"build is late": {"build": [{"receipt": {"status": "failed"}}, {}]}}))
+        (self.expected / "alpha/cases.json").write_text(json.dumps({"build is stuck": {"build": {"receipt": {"status": "blocked"}}}}), encoding="utf-8")
+        (self.expected / "alpha/cases/1.1.0.json").write_text(json.dumps({"build is late": {"build": [{"receipt": {"status": "failed"}}, {}]}}), encoding="utf-8")
         self.check(record=True)
-        old = json.loads((self.expected / "alpha/1.0.0.json").read_text())["runs"]
-        new = json.loads((self.expected / "alpha/1.1.0.json").read_text())["runs"]
+        old = json.loads((self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))["runs"]
+        new = json.loads((self.expected / "alpha/1.1.0.json").read_text(encoding="utf-8"))["runs"]
         self.assertIn("v3, build is stuck", old)
         self.assertNotIn("v3, build is late", old)
         self.assertIn("v3, build is late", new)
         self.assertNotIn("v3, build is stuck", new)
         self.assertEqual(self.check(), "")
         self.assertEqual(self.check(only=["alpha@1.0.0"]), "", "the cases of a version belong to it, also when it does not run")
-        (self.expected / "alpha/cases/0.9.0.json").write_text("{}")
+        (self.expected / "alpha/cases/0.9.0.json").write_text("{}", encoding="utf-8")
         self.assertIn("alpha/cases/0.9.0.json belongs to no flow version", self.check(only=["alpha@1.0.0"]))
 
     def test_a_case_can_start_with_inputs(self):
         (self.expected / "alpha").mkdir(parents=True)
         (self.expected / "alpha/cases.json").write_text(json.dumps({"push only": {"$inputs": {"trigger": "agent-push"},
-                                                                                  "build": {"receipt": {"status": "blocked"}}}}))
+                                                                                  "build": {"receipt": {"status": "blocked"}}}}), encoding="utf-8")
         self.assertEqual(self.check(record=True), "")
-        got = json.loads((self.expected / "alpha/1.0.0.json").read_text())
+        got = json.loads((self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))
 
         def built(run: str) -> list[str]:
             """The text of each build step the runner handed out in `run`: what it was started with shows in it."""
@@ -587,7 +587,7 @@ impl ExactCall {
 
     def test_cases_that_are_not_json_are_wrong_without_their_text(self):
         (self.expected / "alpha/cases").mkdir(parents=True)
-        (self.expected / "alpha/cases/1.0.0.json").write_text('{"SECRET-MARKER": ')
+        (self.expected / "alpha/cases/1.0.0.json").write_text('{"SECRET-MARKER": ', encoding="utf-8")
         out = self.check()
         self.assertIn("alpha@1.0.0: its cases are not JSON", out)
         self.assertNotIn("SECRET-MARKER", out)
@@ -605,7 +605,7 @@ impl ExactCall {
 
     def test_results_of_no_version(self):
         self.check(record=True)
-        (self.expected / "alpha/0.9.0.json").write_text("{}")
+        (self.expected / "alpha/0.9.0.json").write_text("{}", encoding="utf-8")
         out = self.check()
         # Named from expected/, with forward slashes on every OS: the logs are public, so no absolute or temporary path.
         self.assertIn("alpha/0.9.0.json belongs to no flow version", out.splitlines())
