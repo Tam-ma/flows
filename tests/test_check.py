@@ -159,6 +159,32 @@ class CheckRepo(unittest.TestCase):
         self.assertEqual(cr.runs("a", "a"), [("main", "a")])
         self.assertEqual(cr.runs("a", "b"), [("released", "a"), ("main", "b")])
 
+    def test_a_main_older_than_the_released_pin_is_not_checked(self):
+        """A PR's main is the one the last run of main saw: when that is an ancestor of the released pin, it can tell
+        nothing the released run does not, so only the released run is made and it decides."""
+        self.assertEqual(cr.runs("a", "b", main_older=True), [("released", "a")])
+        self.assertEqual(cr.runs("a", "a", main_older=True), [("main", "a")])
+        self.assertEqual(cr.runs("a", "b", main_older=False), [("released", "a"), ("main", "b")])
+
+    def test_whether_main_is_older_than_the_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                   "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+            def commit(msg):
+                subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", msg], cwd=repo, check=True, env=env)
+                return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            old, pin = commit("old main"), commit("the pin")
+            subprocess.run(["git", "checkout", "-q", "-b", "side", old], cwd=repo, check=True)
+            side = commit("a main the pin does not contain")
+            self.assertTrue(cr.main_older(repo, old, pin))       # the cache is older than the pin
+            self.assertFalse(cr.main_older(repo, pin, old))      # main is newer: it is checked as before
+            self.assertFalse(cr.main_older(repo, pin, pin))      # the same commit has its one run
+            self.assertFalse(cr.main_older(repo, side, pin))     # main has work the pin lacks
+            self.assertFalse(cr.main_older(repo, "0" * 40, pin)) # a commit the clone does not have: checked as before
+
     def test_dry_runs_cover_every_new_version_or_the_newest_of_each_flow(self):
         a, b, c = (f"brain/alpha/1.{n}.0.json" for n in (0, 9, 10))
         tree = dict.fromkeys((a, b, c, "brain/beta/1.0.0.json", "lite/pack/1.0.0.json"), b"")
