@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "docs-drift-scan",
   "name": "Scheduled documentation drift scan",
-  "description": "Documentation drift scan: finds where the last scan stopped, gathers what the docs cover, lists the public changes merged since, finds each doc statement they made wrong, outdated or missing and checks it against the code at that commit, leaves out drift that already has an issue, prepares the issues and the scan's record for the person to approve, files the issues and confirms them before the record moves, records the scan, confirms it, and reports.",
+  "description": "Documentation drift scan: finds where the last scan stopped, gathers what the docs cover, lists the public changes merged since (with no record yet, checks every document in scope against the code, batch by batch, instead), finds each doc statement they made wrong, outdated or missing and checks it against the code at that commit, leaves out drift that already has an issue, prepares the issues and the scan's record for the person to approve, files the issues and confirms them before the record moves, records the scan, confirms it, and reports.",
   "version": 2,
   "requires": {
     "engine": ">=15",
@@ -26,6 +26,9 @@
         "drift_rounds": {
           "max": 2
         },
+        "batches": {
+          "max": 30
+        },
         "person": {}
       },
       "stages": [
@@ -44,9 +47,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Find the scan's record in the tracker and the commit the last scan reached; the window is from that commit to the default branch's head. Default: the scan's record is one open issue titled 'Docs drift scan record' with the label docs-drift; each scan adds a comment 'Scanned to <commit> on <date>' with the issues it filed. With no record, the window is the merges to the default branch of the last 30 days, and the record issue is created. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Report `record`: found when the record issue exists, none when it does not. Reply data: `record` (found | none): the reported result; always present; `record_issue` (object (number, url)): the record issue; empty object when record is none; `window` (object (from_commit, to_commit, from_date, reason)): the commits the scan covers and why it starts there; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the tracker or the repository history cannot be read.",
+          "brief": "Find the scan's record in the tracker and the commit the last scan reached; the window is from that commit to the default branch's head. Default: the scan's record is one open issue titled 'Docs drift scan record' with the label docs-drift; each scan adds a comment 'Scanned to <commit> on <date>' with the issues it filed. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). With no record there is no window: never start from a number of days or from the start of the history. Set from_commit empty and to_commit to the default branch's head; this run then checks every document in scope against the code at to_commit, and the record is written at that commit once every document is checked. Report `record`: found when the record issue exists, none when it does not. Reply data: `record` (found | none): the reported result; always present; `record_issue` (object (number, url)): the record issue; empty object when record is none; `window` (object (from_commit, to_commit, from_date, reason)): the commits the scan covers and why it starts there; from_commit and from_date are empty when record is none; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the tracker or the repository history cannot be read.",
           "acceptance_checks": [
-            "window names both commits and the reason it starts where it does",
+            "window names to_commit and the reason it starts where it does",
+            "from_commit is empty exactly when record is none",
             "policy_used names the record rule applied",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -73,16 +77,9 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -123,16 +120,9 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -229,14 +219,16 @@
             },
             "result_from": "found"
           },
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "found"
+              ]
+            }
+          ],
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -245,7 +237,6 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -255,6 +246,78 @@
             },
             "changes": "next",
             "none": {
+              "goto": "prepare_filing"
+            }
+          }
+        },
+        {
+          "stage_id": "plan_batch",
+          "title": "Choose the next documents to check",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "There is no scan record, so this run checks every document in scope against the code at to_commit, batch by batch. List every document in scope, from gather_repo_facts' docs folders and published docs, in path order. Copy detect_drift's checked_docs into `checked` and its findings into `findings_so_far`, unchanged; both are empty on the first pass. Put the next documents not in checked into `batch`, Default: at most 15 documents per batch. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). and the documents after them into `remaining`. Report `next`: batch when batch has a document; none_left when every document in scope is checked, or none is. Reads from `find_window`: `window`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `detect_drift`: `checked_docs`, `findings` (absent on the first pass). Open the files with read. Reply data: `scope` (list of string): every document in scope, by path; always present; `checked` (list of string): detect_drift's checked_docs, unchanged; empty on the first pass; `findings_so_far` (list of (id, doc: (path, line), says, code: (path, line), does, change: (pr, url, commit), severity: wrong | outdated | missing)): detect_drift's findings, unchanged; empty on the first pass; `batch` (list of string): the documents to check next; empty when none_left; `remaining` (list of string): the documents after this batch; empty when this is the last batch; `next` (batch | none_left): the reported result; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when find_window gave no to_commit.",
+          "acceptance_checks": [
+            "scope is checked, batch and remaining together, each document once",
+            "batch holds at most 15 documents unless the project sets another size",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_window",
+            "gather_repo_facts",
+            "detect_drift"
+          ],
+          "result": [
+            "batch",
+            "none_left"
+          ],
+          "output": {
+            "report": {
+              "next": {
+                "enum": [
+                  "batch",
+                  "none_left"
+                ]
+              }
+            },
+            "result_from": "next"
+          },
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "none"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "batch": "next",
+            "none_left": {
               "goto": "prepare_filing"
             }
           }
@@ -272,15 +335,17 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "For each change, find every statement in the docs about what it changed, and judge it: wrong (it contradicts the code), outdated (it describes the old behaviour) or missing (the change is not documented where a reader would look). Read the docs and the code in the run's checkout, which is at to_commit. Cite the doc's file and line and the code's. When a check sends the findings back, act on its issues and record each in changes_made. Reads from `gather_repo_facts`: `facts`, `open_questions` and its files; from `collect_changes`: `changes`, `unknowns`, `open_questions`; from `review_drift`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `findings` (list of (id, doc: (path, line), says, code: (path, line), does, change: (pr, url, commit), severity: wrong | outdated | missing)): every drift found, ids D1, D2, ...; empty when the docs match; `changes_made` (list of (issue_id, change)): one per issue of review_drift; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when collect_changes gave no change to check.",
+          "brief": "With a window (collect_changes ran): for each change, find every statement in the docs about what it changed, and judge it: wrong (it contradicts the code), outdated (it describes the old behaviour) or missing (the change is not documented where a reader would look). With no record (plan_batch ran): check every statement of each document in plan_batch's batch against the code; a finding's change is empty then. Set findings to plan_batch's findings_so_far followed by this batch's, and checked_docs to its checked followed by the batch. Read the docs and the code in the run's checkout, which is at to_commit. Cite the doc's file and line and the code's. When a check sends the findings back, act on each of its issues, in whichever finding it names, and record each in changes_made. Reads from `gather_repo_facts`: `facts`, `open_questions` and its files; from `collect_changes`: `changes`, `unknowns`, `open_questions` (absent when there is no record); from `plan_batch`: `batch`, `checked`, `findings_so_far` (absent with a window); from `review_drift`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `findings` (list of (id, doc: (path, line), says, code: (path, line), does, change: (pr, url, commit), severity: wrong | outdated | missing)): every drift found, ids D1, D2, ...; empty when the docs match; `checked_docs` (list of string): with no record, every document checked so far; empty with a window; `changes_made` (list of (issue_id, change)): one per issue of review_drift; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when neither collect_changes nor plan_batch gave anything to check.",
           "acceptance_checks": [
-            "Every finding cites the doc's file and line, the code's, and the change",
+            "Every finding cites the doc's file and line and the code's, and with a window the change",
+            "With no record, checked_docs is plan_batch's checked followed by its batch",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "gather_repo_facts",
             "collect_changes",
+            "plan_batch",
             "review_drift"
           ],
           "routes": {
@@ -290,7 +355,64 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "more_batches",
+          "title": "Decide whether documents are left to check",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report `batches`: more when plan_batch's remaining lists a document; done when it is empty. Change nothing. Reads from `plan_batch`: `remaining`, `scope`; from `detect_drift`: `checked_docs`. Reply data: `batches` (more | done): the reported result; always present; `left` (list of string): the documents not yet checked; empty when done; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: report what plan_batch gives. Return `failed` when plan_batch gave no result.",
+          "acceptance_checks": [
+            "batches is done only when left is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_batch",
+            "detect_drift"
+          ],
+          "result": [
+            "more",
+            "done"
+          ],
+          "output": {
+            "report": {
+              "batches": {
+                "enum": [
+                  "more",
+                  "done"
+                ]
+              }
+            },
+            "result_from": "batches"
+          },
+          "when": [
+            {
+              "stage": "find_window",
+              "in": [
+                "none"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -299,14 +421,36 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "abort": "escalate"
                 }
               }
-            }
+            },
+            "more": {
+              "goto": "plan_batch",
+              "loop": "batches",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "batches_limit",
+                  "choices": {
+                    "continue": {
+                      "goto": "plan_batch",
+                      "loop": "person",
+                      "reset": [
+                        "batches"
+                      ]
+                    },
+                    "file_so_far": {
+                      "goto": "review_drift"
+                    }
+                  }
+                }
+              }
+            },
+            "done": "next"
           }
         },
         {
@@ -322,7 +466,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Read the doc line and the code line of every finding, in the checkout at to_commit. Approve only when each finding holds as stated and no change of collect_changes was left unchecked. Each issue's owner is `detect_drift`. Reads from `collect_changes`: `changes`; from `detect_drift`: `findings`, `changes_made`, `open_questions`. Reply data: `approved` (true, false or null): true only when every finding holds and every change was checked; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is detect_drift; empty when approved is true; `checked` (list of (finding_id, verdict: holds | wrong)): one per finding; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a line that cannot be opened is an issue. Return `failed` when detect_drift gave no result; that is an execution failure, never the verdict.",
+          "brief": "Read the doc line and the code line of every finding, in the checkout at to_commit. Approve only when each finding holds as stated and, with a window, no change of collect_changes was left unchecked. Each issue's owner is `detect_drift`. Reads from `collect_changes`: `changes` (absent when there is no record); from `detect_drift`: `findings`, `changes_made`, `open_questions`. Reply data: `approved` (true, false or null): true only when every finding holds and, with a window, every change was checked; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is detect_drift; empty when approved is true; `checked` (list of (finding_id, verdict: holds | wrong)): one per finding; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a line that cannot be opened is an issue. Return `failed` when detect_drift gave no result; that is an execution failure, never the verdict.",
           "acceptance_checks": [
             "checked has one entry per finding",
             "approved is true only when every entry holds",
@@ -340,16 +484,9 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -426,16 +563,9 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -458,19 +588,36 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Prepare everything this scan writes to the tracker, for the person to approve as one. Copy dedupe's issues unchanged into `issues`. Write the record of this scan: 'Scanned to <commit> on <date>', the number of changes checked, and the titles of the issues to file and of those already open. The commit is to_commit, unless dedupe carried findings over: then it stays from_commit, so the next scan covers this window again, and the record says how many were carried over. When find_window found the record issue, write the record as a comment on it; otherwise as the record issue to create. Reads from `find_window`: `record`, `record_issue`, `window`; from `collect_changes`: `changes`, `found`; from `dedupe`: `issues`, `covered`, `carried_over` (absent when no change was found). Reply data: `issues` (list of (title, body, labels)): dedupe's issues, unchanged; empty when there is nothing to file; `comment` (list of (issue, body)): one item, the comment on record_issue; empty when record is none; `new_record` (list of (title, body, labels)): one item, the record issue to create; empty when record is found; `scanned_to` (string): the commit the record names; always present; `expected` (object (issue_titles: list of string, record_text)): what the tracker must show afterwards; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Drift filing' with the sections 'Issues to file', 'Already covered', 'Carried over', 'Record'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_window gave no window.",
+          "brief": "Prepare everything this scan writes to the tracker, for the person to approve as one. Copy dedupe's issues unchanged into `issues`. Write the record of this scan: 'Scanned to <commit> on <date>', the number of changes checked, and the titles of the issues to file and of those already open. The commit is to_commit, unless dedupe carried findings over: then it stays from_commit, so the next scan covers this window again, and the record says how many were carried over. When find_window found the record issue, write the record as a comment on it. With no record, write the record issue to create, at to_commit, only when every document in scope was checked (more_batches done, or plan_batch had none left) and nothing was carried over; otherwise write no record, so the next run checks every document again, and list in `not_recorded_because` why. Report `record_write`: record when a comment or a new record is prepared, no_record otherwise. Reads from `find_window`: `record`, `record_issue`, `window`; from `collect_changes`: `changes`, `found` (absent when there is no record); from `plan_batch`: `next`, `scope` (absent with a window); from `more_batches`: `batches`, `left` (absent with a window, or when no document was in scope); from `dedupe`: `issues`, `covered`, `carried_over` (absent when nothing was checked). Reply data: `issues` (list of (title, body, labels)): dedupe's issues, unchanged; empty when there is nothing to file; `comment` (list of (issue, body)): one item, the comment on record_issue; empty when record is none; `new_record` (list of (title, body, labels)): one item, the record issue to create; empty when record is found, or when no record is written; `record_write` (record | no_record): the reported result; always present; `not_recorded_because` (list of string): why no record is written, with the documents left; empty when record; `scanned_to` (string): the commit the record names; always present; `expected` (object (issue_titles: list of string, record_text)): what the tracker must show afterwards; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Drift filing' with the sections 'Issues to file', 'Already covered', 'Carried over', 'Record'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_window gave no window.",
           "acceptance_checks": [
             "issues equals dedupe's issues",
-            "Exactly one of comment and new_record has one item",
-            "scanned_to is from_commit when anything was carried over, to_commit otherwise",
+            "Exactly one of comment and new_record has one item when record_write is record, neither otherwise",
+            "With a window, scanned_to is from_commit when anything was carried over, to_commit otherwise",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "find_window",
             "collect_changes",
+            "plan_batch",
+            "more_batches",
             "dedupe"
           ],
+          "result": [
+            "record",
+            "no_record"
+          ],
+          "output": {
+            "report": {
+              "record_write": {
+                "enum": [
+                  "record",
+                  "no_record"
+                ]
+              }
+            },
+            "result_from": "record_write"
+          },
           "hash": {
             "lock": "filing"
           },
@@ -481,23 +628,18 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
                   "abort": "escalate"
                 }
               }
-            }
+            },
+            "record": "next",
+            "no_record": "next"
           }
         },
         {
@@ -553,12 +695,6 @@
             "failed": {
               "goto": "confirm_issues"
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "hash_changed": {
               "ask": {
                 "timeout": "none",
@@ -577,7 +713,6 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -647,16 +782,9 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -719,18 +847,20 @@
               "in": [
                 "found"
               ]
+            },
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record"
+              ]
             }
           ],
           "routes": {
-            "pass": "next",
-            "failed": {
+            "pass": {
               "goto": "confirm_record"
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
+            "failed": {
+              "goto": "confirm_record"
             },
             "hash_changed": {
               "ask": {
@@ -745,18 +875,7 @@
               }
             },
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             }
           },
           "hash": {
@@ -788,18 +907,18 @@
               "in": [
                 "none"
               ]
+            },
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record"
+              ]
             }
           ],
           "routes": {
             "pass": "next",
             "failed": {
               "goto": "confirm_record"
-            },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
             },
             "hash_changed": {
               "ask": {
@@ -814,18 +933,7 @@
               }
             },
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "action_denied",
-                "choices": {
-                  "retry": "retry",
-                  "stop": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             }
           },
           "hash": {
@@ -868,14 +976,16 @@
             },
             "result_from": "recorded"
           },
+          "when": [
+            {
+              "stage": "prepare_filing",
+              "in": [
+                "record"
+              ]
+            }
+          ],
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "timeout": "none",
                 "answers": "orchestrator"
@@ -884,7 +994,6 @@
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
@@ -918,7 +1027,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the scan from the earlier steps' results alone: the window, the changes checked, the drift filed with links, the drift already covered or carried over, and the record; or, when the person stopped it or filing did not finish, that the record did not move. Reads from `find_window`: `window`, `open_questions`; from `prepare_filing`: `expected`, `scanned_to`, `open_questions` (absent when the run stopped earlier); from `confirm_issues`: `filed`, `found`, `missing`, `open_questions` (absent when nothing was filed); from `confirm_record`: `recorded`, `record_url`, `open_questions` (absent when the record was not written). Reply data: `done` (list of string): what the scan did, each with its link; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Window', 'Filed', 'Already covered', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the scan from the earlier steps' results alone: the window, the changes checked, the drift filed with links, the drift already covered or carried over, and the record; or, when the person stopped it, filing did not finish, or the record write was refused, that the record did not move. When prepare_filing prepared a record and confirm_record is absent, the record was not written: say so. With no record, say how many documents were checked, list those left, and say the record is written only once every document is checked. Reads from `find_window`: `record`, `window`, `open_questions`; from `more_batches`: `batches`, `left` (absent with a window); from `prepare_filing`: `expected`, `scanned_to`, `record_write`, `not_recorded_because`, `open_questions` (absent when the run stopped earlier); from `confirm_issues`: `filed`, `found`, `missing`, `open_questions` (absent when nothing was filed); from `confirm_record`: `recorded`, `record_url`, `open_questions` (absent when the record was not written). Reply data: `done` (list of string): what the scan did, each with its link; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Window', 'Filed', 'Already covered', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every issue found is in done with its link",
             "Every unknown and open question of the steps it reads is in left or open_questions",
@@ -927,6 +1036,7 @@
           ],
           "reads_stages": [
             "find_window",
+            "more_batches",
             "prepare_filing",
             "confirm_issues",
             "confirm_record"
@@ -938,16 +1048,9 @@
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
-              "ask": {
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
             "denied": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
