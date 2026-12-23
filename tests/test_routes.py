@@ -1182,6 +1182,24 @@ class ASpecRoutedOnlyByNewerFieldsKeepsTheReadsRules(Base):
         child = S("c", ' "sub_flow": {"workflow_id": "child", "version": "1.0.0", "reads_stages": [["a"]]} ' + "," + self.CALL)
         self.assertEqual(self.found("", S("a"), child), ["routes: catalog spec JSON is invalid: stages.sub_flow.reads_stages"])
 
+    def test_stages_that_are_not_a_list_are_refused(self):
+        for stages in ("true", "1", '"x"', "{}"):
+            with self.subTest(stages):
+                spec = '{"loops": {"p": {}}, "stages": ' + stages + "}"
+                self.assertEqual(routes.later_fields(spec), [])
+                found = routes.findings({"definitionId": "x", "requires": {"engine": ">=15"},
+                                         "customProperties": {"tamma:flowVersion": "1.0.0", "tamma:catalogSpec": spec}})
+                self.assertEqual(found, ["routes: catalog spec JSON is invalid: stages"])
+
+    def test_a_call_of_the_wrong_shape_is_refused(self):
+        # CatalogCall's type and key are strings (CatalogCalls.cs): anything else does not deserialize.
+        for call in ('{"type": {"x": 1}, "key": "push"}', '{"type": "git_action", "key": ["push"]}', '"push"', "[]"):
+            for field in ("call", "after"):
+                with self.subTest(call=call, field=field):
+                    value = f"[{call}]" if field == "after" else call
+                    found = self.found("", S("a"), S("b", f' "{field}": {value} '))
+                    self.assertEqual(found, [f"routes: catalog spec JSON is invalid: stages.{field}"])
+
     def test_a_route_nested_past_the_json_depth_is_refused(self):
         # JsonSerializer's default MaxDepth is 64 (CatalogFlowPolicy.cs:516 deserializes with default options).
         route = '"next"'

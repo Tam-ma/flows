@@ -95,6 +95,12 @@ def _flow_text(v) -> bool:
     return v is None or isinstance(v, str) or (isinstance(v, dict) and set(v) == {"fill"} and isinstance(v["fill"], str))
 
 
+def _call_shape(v) -> bool:
+    """CatalogCall (CatalogCalls.cs): an object whose type, and key when given, are strings."""
+    return (isinstance(v, dict) and isinstance(v.get("type"), str) and _str(v.get("key"))
+            and (v.get("params") is None or isinstance(v["params"], dict)))
+
+
 STAGE_SHAPE = {
     **{k: _str for k in ("stage_id", "title", "role", "kind", "skill", "recommended_tier", "proof_kind",
                          "human_approval_action", "on_revise_stage", "output_schema", "action_key")},
@@ -107,6 +113,8 @@ STAGE_SHAPE = {
     "timeout_seconds": lambda v: v is None or _int(v),
     "routes": lambda v: v is None or isinstance(v, dict),
     "choices": lambda v: v is None or (isinstance(v, dict) and all(_str(x) for x in v.values())),
+    "call": lambda v: v is None or _call_shape(v),
+    "after": lambda v: v is None or (isinstance(v, list) and all(_call_shape(c) for c in v)),
 }
 
 
@@ -205,7 +213,7 @@ def later_fields(spec) -> list[str]:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
     except (ValueError, RecursionError):
         return []
-    if not isinstance(spec, dict) or too_deep(spec):
+    if not isinstance(spec, dict) or too_deep(spec) or not isinstance(spec.get("stages"), (list, type(None))):
         return []
     found = {k for k in LATER_SPEC if spec.get(k) is not None}
     if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
@@ -555,7 +563,7 @@ def _mixed_reads(raw: dict) -> list[str]:
             for n, s in enumerate(raw["stages"] or [], 1) if s.get("sub_flow") is not None and s.get("reads_stages") is not None]
 
 
-UNWALKABLE = ("depth", "stages.sub_flow.reads_stages")
+UNWALKABLE = ("depth", "stages.sub_flow.reads_stages", "stages.call", "stages.after")
 
 
 def reach_problems(spec) -> list[str]:
