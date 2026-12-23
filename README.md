@@ -502,6 +502,17 @@ code, and no check could compare it with what the code sends. It would also drif
 the pin. Desktop is the one that has to run the keys, so its file is the right place to say what each flow may
 use, and refusing until it is pinned is the safe default.
 
+### The tools a Brain step may list
+
+Desktop resolves a Brain step's `allowed_tools` before the step runs (tamma-desktop `brain_tools.rs`,
+`resolve_step_tools`): a harness tool or an action of its action matrix. A name it marks `no_tool_yet`, or one it
+does not know, stops the step. It exports what it accepts as `crates/tamma-workflows/flows/brain-allowed-tools.v1.json`.
+[`brain-tools.json`](brain-tools.json) pins that file at the Desktop release `flows.json` releases shared and local
+flows against (repository, path, commit, sha256), and [`brain-tools.desktop.json`](brain-tools.desktop.json) is its
+copy. Every Brain version added may list only names in the copy's `accepted_names`. Versions published before are left
+as they are. A change of the Desktop pin brings the new release's copy with it, and at the released commit the product
+check compares the copy with Desktop's file (`tools/brain_tools.py`).
+
 ## Calling other flows
 
 A flow names the flows it starts in `requires.flows`, by id and version range. An id means a flow of the
