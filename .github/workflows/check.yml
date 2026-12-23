@@ -173,7 +173,8 @@ jobs:
           path: weekly-${{ matrix.tier }}
           key: weekly-${{ matrix.tier }}-${{ matrix.main }}-${{ github.sha }}
 
-  # Brain, first: the runner of each tamma commit it checks at (released, main), built once and handed to its parts.
+  # Brain, first: the runner of each tamma commit it checks at (released, main, and next when it has a run), built once
+  # and handed to its parts.
   # A PR checks against the tamma main the last run of main that passed saw (brain-main), so that its runs are kept.
   # When that main is older than the released pin, check.py checks the pin in its place (every version, the results).
   brain-runners:
@@ -215,6 +216,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: product
+      # Brain's next (flows.json): a commit of tamma's main after the pin, where the versions that need a newer
+      # engine are checked. The checkout above has all of main; a next that is not on it fails here, and check.py
+      # says the same (next_newer). Nothing is fetched by a commit flows.json names.
+      - if: steps.scheduled.outputs.cache-hit != 'true'
+        run: |
+          NEXT=$(jq -r '.sources.brain.tooling.next // empty' flows/flows.json)
+          if [ -n "$NEXT" ]; then
+            if ! [[ "$NEXT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::flows.json: brain's next is not a full commit (40 lowercase hex digits)"; exit 1
+            fi
+            if ! git -C product merge-base --is-ancestor "$NEXT" refs/remotes/origin/main; then
+              echo "::error::flows.json: brain's next $NEXT is not on tamma's main"; exit 1
+            fi
+          fi
       # Saved by brain-main alone, which only a run of main runs: a PR never moves it.
       - if: env.PR == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -327,6 +342,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: product
+      # Brain's next (flows.json): a commit of tamma's main after the pin, where the versions that need a newer
+      # engine are checked. The checkout above has all of main; a next that is not on it fails here, and check.py
+      # says the same (next_newer). Nothing is fetched by a commit flows.json names.
+      - if: env.SKIP != 'true'
+        run: |
+          NEXT=$(jq -r '.sources.brain.tooling.next // empty' flows/flows.json)
+          if [ -n "$NEXT" ]; then
+            if ! [[ "$NEXT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::flows.json: brain's next is not a full commit (40 lowercase hex digits)"; exit 1
+            fi
+            if ! git -C product merge-base --is-ancestor "$NEXT" refs/remotes/origin/main; then
+              echo "::error::flows.json: brain's next $NEXT is not on tamma's main"; exit 1
+            fi
+          fi
       - if: env.SKIP != 'true' && env.SHARD == 'true'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
