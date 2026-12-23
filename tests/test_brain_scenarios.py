@@ -43,11 +43,12 @@ if flow.get("child") or ("tamma:subflow" in (flow.get("customProperties") or {})
     sys.exit(2)
 steps = json.loads(pathlib.Path(option("--stubs")).read_text())["steps"] if "--stubs" in sys.argv else {}
 seen = {}
-def answer(stage):
-    entry = steps.get(stage, steps.get("*", {"receipt": {}}))
+def answer(stage, by=None):  # like tamma's runner: "<flow>/<stage>" wins over the stage id
+    key = f"{by}/{stage}" if by and f"{by}/{stage}" in steps else stage
+    entry = steps.get(key, steps.get("*", {"receipt": {}}))
     entry = entry if isinstance(entry, list) else [entry]
-    seen[stage] = seen.get(stage, -1) + 1
-    return entry[min(seen[stage], len(entry) - 1)]
+    seen[key] = seen.get(key, -1) + 1
+    return entry[min(seen[key], len(entry) - 1)]
 def hand_out(kind, stage, **more):
     say(type="bridge.directive", root=True, decision={"kind": kind, "body": {"stage_id": stage, "run_id": uuid.uuid4().hex, **more}})
 say(type="run.started", protocol_version=option("--protocol", "v3"))
@@ -74,9 +75,13 @@ for _ in range(flow["limit"]):
         break
 wait_id, deadline = "wait-" + uuid.uuid4().hex[:11], flow["wait"]["timeoutSeconds"]["expression"]
 deadline = deadline["value"] if deadline["type"] == "Literal" else 0
-hand_out("await_human", "approve", options=[{"id": "yes"}, {"id": "no"}], wait_id=wait_id, expires_at_ms=deadline and now + deadline * 1000 + 70)
+asker = flow.get("asked_by")  # a sub-flow asks, as file-tracker-issues does for split-work
+ask = {"stage_id": "approve", "run_id": uuid.uuid4().hex, "options": [{"id": "yes"}, {"id": "no"}], "wait_id": wait_id,
+       "expires_at_ms": deadline and now + deadline * 1000 + 70}
+say(type="bridge.directive", root=not asker, **({"run_flow_id": asker, "run_flow_version": "1.0.0"} if asker else {}),
+    decision={"kind": "await_human", "body": ask})
 say(type="bridge.events", response={"events": [{"kind": "run.awaiting_human", "wait_id": wait_id, "at_ms": now}]})
-a = answer("approve")
+a = answer("approve", asker)
 expired = a.get("expired") and deadline
 say(type="client.reply", root=True, kind="answer", stage_id="approve", **({"expired": True} if expired else {"choice": a.get("choice", "yes")}))
 say(type="bridge.active", response={"runs": [{"run_id": "0123456789abcdef", "started_at_ms": now, "state": "done"}]})
@@ -622,6 +627,66 @@ impl ExactCall {
         self.assertEqual(b.with_answer(steps, "ask", 0, {"expired": True})["ask"][0], {**b.FAILED, "expired": True})
         self.assertEqual(b.with_answer(steps, "ask", 0, {"choice": "stop"})["ask"][0], {**b.FAILED, "choice": "stop"})
         self.assertEqual(steps["ask"][0]["choice"], "again", "the case itself is left as it was")
+
+    def test_an_answer_to_a_sub_flow_goes_where_the_runner_reads_it(self):
+        # tamma's runner: "<flow>/<stage>" wins over the stage id, so an answer under the stage id alone is never read.
+        steps = {"kid/ask": {"receipt": {"result": "some_missing"}}, "ask": b.FAILED}
+        got = b.with_answer(steps, "ask", 3, {"choice": "file_missing"}, "kid", 0)
+        self.assertEqual(got["kid/ask"][0], {"receipt": {"result": "some_missing"}, "choice": "file_missing"})
+        self.assertEqual(got["ask"], b.FAILED, "the stage id's own entry is for the other flows")
+        self.assertEqual(b.with_answer({"ask": b.FAILED}, "ask", 1, {"choice": "no"})["ask"][1], {**b.FAILED, "choice": "no"})
+        # The stage id's entry counts only the questions it answers: kid's goes to kid/ask, so the root's is its first.
+        events = [{"type": "bridge.directive", "run_flow_id": by, "decision": {"kind": "await_human", "body": {"stage_id": "ask",
+                   "options": [{"id": "yes"}, {"id": "no"}]}}} for by in ("kid", None)]
+        runs = {name: steps for name, _, steps, _ in b.follow_ups("v3, x", [], {"kid/ask": {"receipt": {}}}, events)}
+        self.assertEqual(runs["v3, x, ask (time 2) answered no"]["ask"][0]["choice"], "no")
+
+    def test_a_sub_flow_question_is_answered_as_its_run_is_named(self):
+        self.put(flow(asked_by="kid"))
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases/1.0.0.json").write_text(json.dumps({"kid is told": {"kid/approve": {"receipt": {}}}}), encoding="utf-8")
+        self.assertEqual(self.check(record=True), "")
+        runs = json.loads((self.expected / "alpha/1.0.0.json").read_text(encoding="utf-8"))["runs"]
+        self.assertEqual(runs["v3, kid is told, approve answered no"][-1], "finished: no")
+        self.assertEqual(runs["v3, pass, approve answered no"][-1], "finished: no")
+
+    def test_a_run_whose_answer_was_not_read_is_wrong(self):
+        self.put(flow(asked_by="kid"))
+        (self.expected / "alpha/cases").mkdir(parents=True)
+        (self.expected / "alpha/cases/1.0.0.json").write_text(json.dumps({"kid is told": {"kid/approve": {"receipt": {}}}}), encoding="utf-8")
+
+        def lost(steps, stage, n, answer, flow=None, m=None):  # the recorder before: always under the stage id
+            return {**steps, stage: [{"receipt": {}}] * n + [answer]}
+        with unittest.mock.patch.object(b, "with_answer", lost):
+            out = self.check(record=True)
+        self.assertIn("v3, kid is told, approve answered no: approve is answered under its stage id, which the runner "
+                      "does not read where it was asked (kid/approve is named)", out)
+        self.assertFalse((self.expected / "alpha/1.0.0.json").exists(), "a wrong run is never recorded")
+
+    def test_a_follow_up_is_held_to_the_answer_its_name_gives(self):
+        events = [{"type": "bridge.directive", "run_flow_id": "kid", "decision": {"kind": "await_human", "body": {"stage_id": "ask"}}},
+                  {"type": "client.reply", "kind": "answer", "choice": "leave"}]
+        self.assertIsNone(b.not_as_named(events, "ask", 0, "leave"))
+        self.assertEqual(b.not_as_named(events, "ask", 0, "file_missing"),
+                         "kid/ask (question 1) was to be answered file_missing, but the run answered leave")
+        self.assertEqual(b.not_as_named(events, "ask", 1, "leave"), "ask (question 2) was to be answered leave, but the run did not ask it")
+
+    def test_a_case_answer_the_run_did_not_give_is_named(self):
+        def ask(by, choice):
+            return [{"type": "bridge.directive", "run_flow_id": by, "decision": {"kind": "await_human", "body": {"stage_id": "ask"}}},
+                    {"type": "client.reply", "kind": "answer", "choice": choice}]
+        events = ask(None, "leave") + ask("kid", "leave")
+        self.assertEqual(b.unanswered({"ask": [{"choice": "leave"}, {"choice": "leave"}]}, events), [])
+        self.assertEqual(b.unanswered({"kid/ask": {"choice": "file_missing"}}, events),
+                         ["kid/ask (question 1) was to be answered file_missing, but the run answered leave"])
+        self.assertEqual(b.unanswered({"ask": [{}, {"choice": "again"}]}, events),
+                         ["ask (question 2) was to be answered again, but the run answered leave"])
+        hidden = {"kid/ask": {"receipt": {"result": "some_missing"}}, "ask": {"choice": "file_missing"}}
+        self.assertEqual(b.unanswered(hidden, ask("kid", "leave")),
+                         ["ask is answered under its stage id, which the runner does not read where it was asked "
+                          "(kid/ask is named)"])
+        self.assertEqual(b.unanswered({"ask": {"expired": True}, "*": {"choice": "x"}}, ask(None, None)),
+                         ["ask (question 1) was to be answered expired, but the run answered nothing"])
 
     def test_generated_ids_of_any_length_are_left_out(self):
         for wait in ("wait-e54720fb14b", "wait-e54720fb1"):
