@@ -609,7 +609,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "fast",
-    "brief": "Report the run from the earlier steps' results alone: for a deploy, the preview's address, the commit it runs, each smoke check, the preview id deploy_preview reported (so a person can remove it even when no comment was posted) and the comment's link; for a removal request, that the preview is still running, its id when known and how a person removes it by the recorded procedure, since this version removes none; or why nothing was done (a step failed or was refused, or the person stopped). The `ending` is done when the run deployed or removed a preview, find_existing found nothing to do, or the person stopped it before anything ran, and person_must_act when a person must still act on the preview or a step failed or was refused. Reads from `scope_preview`: `pr`, `mode`, `open_questions`; from `find_existing`: `next_step`, `preview`, `preview_environment_id`, `why`, `open_questions`; from `plan_preview`: `removal` (absent unless a deploy was planned); from `deploy_preview`: `preview_environment_id` (absent unless a preview was deployed); from `check_preview`: `serves`, `readings`, `open_questions` (absent unless a preview was deployed); from `confirm_comment`: `posted`, `comment_url`, `open_questions` (absent unless a comment was posted). Reply data: `ending` (done | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Preview', 'Checks', 'Comment or removal', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+    "brief": "Report the run from the earlier steps' results alone: for a deploy, the preview's address, the commit it runs, each smoke check, the preview id deploy_preview reported (so a person can remove it even when no comment was posted) and the comment's link. When posting the comment was blocked, because this Desktop cannot post it (tracker_action.unsupported), keep the comment exactly as compose_comment wrote it, with the pull request it is for, in the 'Comment draft' section, give that reason, say plainly that Tamma did not post it, and end person_must_act; for a removal request, that the preview is still running, its id when known and how a person removes it by the recorded procedure, since this version removes none; or why nothing was done (a step failed or was refused, or the person stopped). The `ending` is done when the run deployed or removed a preview, find_existing found nothing to do, or the person stopped it before anything ran, and person_must_act when a person must still act on the preview or a step failed or was refused. Reads from `scope_preview`: `pr`, `mode`, `open_questions`; from `find_existing`: `next_step`, `preview`, `preview_environment_id`, `why`, `open_questions`; from `plan_preview`: `removal` (absent unless a deploy was planned); from `deploy_preview`: `preview_environment_id` (absent unless a preview was deployed); from `compose_comment`: `comment` (absent unless a comment was written); from `check_preview`: `serves`, `readings`, `open_questions` (absent unless a preview was deployed); from `confirm_comment`: `posted`, `comment_url`, `open_questions` (absent unless a comment was posted). Reply data: `ending` (done | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Preview', 'Checks', 'Comment or removal', 'Comment draft', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
     "acceptance_checks": [
      "Every unknown and open question of the steps it reads is in left or open_questions",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -631,6 +631,7 @@
      "find_existing",
      "plan_preview",
      "deploy_preview",
+     "compose_comment",
      "check_preview",
      "confirm_comment"
     ],
@@ -1008,6 +1009,14 @@
     "message": "Stage 'deploy_preview' failed (stage_failed). Its undo steps succeeded."
    }
   },
+  "report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "person_must_act",
+    "message": "The run ended as 'person_must_act'."
+   }
+  },
   "confirm_comment #2": {
    "kind": "await_human",
    "body": {
@@ -1027,14 +1036,6 @@
      }
     ],
     "expires": "never"
-   }
-  },
-  "report #2": {
-   "kind": "escalate",
-   "body": {
-    "stage_id": "report",
-    "reason_code": "person_must_act",
-    "message": "The run ended as 'person_must_act'."
    }
   },
   "read_pr #2": {
@@ -3075,6 +3076,29 @@
    },
    "executed_role": "devops"
   },
+  "post_comment blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "comment": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "report succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the comment is kept as a draft, not posted"
+    }
+   ],
+   "report": {
+    "ending": "person_must_act"
+   },
+   "executed_role": "tech_writer"
+  },
   "confirm_comment succeeded #2": {
    "status": "succeeded",
    "documents": [
@@ -3105,7 +3129,7 @@
    },
    "executed_role": "devops"
   },
-  "report succeeded #2": {
+  "report succeeded #3": {
    "status": "succeeded",
    "documents": [
     {
@@ -7319,6 +7343,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: posting the comment is blocked, and the report keeps it as a draft": [
+   "started as v1",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_comment #1",
+   "  -> post_comment blocked #1",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v1, routing only: the comment is not on the pull request, and the person ends with the report": [
    "started as v1",
    "scope_preview #1",
@@ -7397,7 +7467,7 @@
    "find_existing #1",
    "  -> find_existing succeeded #3",
    "report #1",
-   "  -> report succeeded #2",
+   "  -> report succeeded #3",
    "report #2",
    "finished: escalate:person_must_act"
   ],
@@ -7607,6 +7677,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_comment #1",
+   "  -> post_comment blocked #1",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v3, routing only: the comment is not on the pull request, and the person ends with the report": [
    "started as v3",
    "scope_preview #1",
@@ -7685,7 +7801,7 @@
    "find_existing #1",
    "  -> find_existing succeeded #3",
    "report #1",
-   "  -> report succeeded #2",
+   "  -> report succeeded #3",
    "report #2",
    "finished: escalate:person_must_act"
   ],
@@ -7895,6 +8011,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows": [
+   "started as v1",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_comment #1",
+   "  -> post_comment blocked #1",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v1, routing only: the comment is not on the pull request, and the person ends with the report, sub-flows": [
    "started as v1",
    "scope_preview #1",
@@ -7973,7 +8135,7 @@
    "find_existing #1",
    "  -> find_existing succeeded #3",
    "report #1",
-   "  -> report succeeded #2",
+   "  -> report succeeded #3",
    "report #2",
    "finished: escalate:person_must_act"
   ],
@@ -8183,6 +8345,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v1, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows, docs": [
+   "started as v1",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_comment #1",
+   "  -> post_comment blocked #1",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v1, routing only: the comment is not on the pull request, and the person ends with the report, sub-flows, docs": [
    "started as v1",
    "scope_preview #1",
@@ -8261,7 +8469,7 @@
    "find_existing #1",
    "  -> find_existing succeeded #3",
    "report #1",
-   "  -> report succeeded #2",
+   "  -> report succeeded #3",
    "report #2",
    "finished: escalate:person_must_act"
   ],
@@ -8471,6 +8679,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_comment #1",
+   "  -> post_comment blocked #1",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v3, routing only: the comment is not on the pull request, and the person ends with the report, sub-flows": [
    "started as v3",
    "scope_preview #1",
@@ -8549,7 +8803,7 @@
    "find_existing #1",
    "  -> find_existing succeeded #3",
    "report #1",
-   "  -> report succeeded #2",
+   "  -> report succeeded #3",
    "report #2",
    "finished: escalate:person_must_act"
   ],
@@ -8759,6 +9013,52 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows, docs": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> post",
+   "post_comment #1",
+   "  -> post_comment blocked #1",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v3, routing only: the comment is not on the pull request, and the person ends with the report, sub-flows, docs": [
    "started as v3",
    "scope_preview #1",
@@ -8837,7 +9137,7 @@
    "find_existing #1",
    "  -> find_existing succeeded #3",
    "report #1",
-   "  -> report succeeded #2",
+   "  -> report succeeded #3",
    "report #2",
    "finished: escalate:person_must_act"
   ],
@@ -10575,6 +10875,86 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, approve_preview answered stop": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, approve_comment answered stop": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v3, routing only: the comment is not on the pull request, and the person ends with the report, approve_preview answered stop": [
    "started as v3",
    "scope_preview #1",
@@ -10991,6 +11371,86 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows, approve_preview answered stop": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows, approve_comment answered stop": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
   "v3, routing only: the comment is not on the pull request, and the person ends with the report, sub-flows, approve_preview answered stop": [
    "started as v3",
    "scope_preview #1",
@@ -11406,6 +11866,86 @@
    "  -> report succeeded #1",
    "complete #1",
    "finished: complete"
+  ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows, docs, approve_preview answered stop": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
+  ],
+  "v3, routing only: posting the comment is blocked, and the report keeps it as a draft, sub-flows, docs, approve_comment answered stop": [
+   "started as v3",
+   "scope_preview #1",
+   "  -> scope_preview succeeded #1",
+   "read_pr #1",
+   "  -> read_pr succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "find_existing #1",
+   "  -> find_existing succeeded #1",
+   "plan_preview #1",
+   "  -> plan_preview succeeded #1",
+   "approve_preview #1",
+   "  -> go",
+   "deploy_preview #1",
+   "  -> deploy_preview succeeded #1",
+   "check_preview #1",
+   "  -> check_preview succeeded #1",
+   "compose_comment #1",
+   "  -> compose_comment succeeded #1",
+   "approve_comment #1",
+   "  -> stop",
+   "report #1",
+   "  -> report succeeded #2",
+   "report #2",
+   "finished: escalate:person_must_act"
   ],
   "v3, routing only: the comment is not on the pull request, and the person ends with the report, sub-flows, docs, approve_preview answered stop": [
    "started as v3",
