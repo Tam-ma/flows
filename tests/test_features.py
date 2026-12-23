@@ -236,7 +236,7 @@ class Activation(unittest.TestCase):
         # tamma 5444175a) moved nothing: engine 12 activates the same versions and holds the same ones. A version
         # that names stored prompts is held at each, since it also waits for the Desktop release that sends them
         # (review/required-features.json).
-        self.assertEqual(registry["targets"]["brain"], {"engine": "15"})
+        self.assertEqual(registry["targets"]["brain"], {"engine": "16"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
         def held(t):
@@ -1001,7 +1001,7 @@ class TheReleasePublish(unittest.TestCase):
                          ["p: uses the catalog spec field git_action git-commit-push.push, from engine 15; its requires.engine is lower"])
 
     def test_a_new_version_that_sends_it_needs_engine_16_whatever_the_pinned_table_says(self):
-        """The released Brain pin's table (engine 15) has no entry for the call yet, so the engine floor is a fixed fact."""
+        """The floor is a fixed fact beside the key, so it holds whatever table the check reads (one before engine 16 has no entry)."""
         for where in ("call", "after"):
             with self.subTest(where=where):
                 head = {ft.REGISTRY: REAL_BYTES,

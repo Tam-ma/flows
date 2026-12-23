@@ -224,7 +224,7 @@ def reads_delivery(spec: dict) -> bool:
 
 RELEASE_KEY = "git.release.publish"
 RELEASE = "a stage's call or after sends git.release.publish"
-RELEASE_ENGINE = 16  # tamma BrainEngine.SpecReleasePublish; the released Brain pin's table may not list it yet
+RELEASE_ENGINE = 16  # tamma BrainEngine.SpecReleasePublish (f64987a); kept beside the key so an older table cannot lower it
 
 
 def stage_calls(stage: dict) -> list[dict]:
