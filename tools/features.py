@@ -222,6 +222,126 @@ def reads_delivery(spec: dict) -> bool:
                for s in stages)
 
 
+RELEASE_KEY = "git.release.publish"
+RELEASE = "a stage's call or after sends git.release.publish"
+
+
+RELEASE_FIELD = f"tracker_action {RELEASE_KEY}"
+
+
+def table_call_problems(catalog, reg: dict) -> list[str]:
+    """At the released Brain pin, tamma's engine table must still name each call a pin brings (TABLE_CALLS):
+    catalog_problems is then the only check of a version that sends it, and it checks only new versions, so a table
+    that renamed or grouped the entry, or one that named the key only after a version sending it merged, would let
+    that version pass at any engine."""
+    table = catalog_table("brain", catalog) or {}
+    return [f"brain: tamma's engine table names no {field}, so a version that sends it is checked against no "
+            "engine; update tools/features.py"
+            for feature, field, brought in TABLE_CALLS if brought(reg) and field not in table]
+
+
+def stage_calls(stage: dict) -> list[dict]:
+    """The calls a catalog spec stage makes, as tamma's CatalogFlowPolicy.CallsOf counts them: its `call`, and each
+    call in `after` (a work stage's calls once its turn is done)."""
+    after = stage.get("after") if isinstance(stage.get("after"), list) else []
+    return [c for c in [stage.get("call"), *after] if isinstance(c, dict)]
+
+
+def sends_call(spec: dict, kind: str, key: str) -> bool:
+    """A stage of `spec` makes a call of this type and key, as its `call` or in `after`."""
+    stages = spec.get("stages") if isinstance(spec.get("stages"), list) else []
+    return any(c.get("type") == kind and c.get("key") == key
+               for s in stages if isinstance(s, dict) for c in stage_calls(s))
+
+
+def sends_release(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that publishes a release (release-publish)."""
+    return sends_call(spec, "tracker_action", RELEASE_KEY)
+
+
+PR_DELIVERY_CALLS = (("git_action", "merge_pull_request"), ("tracker_action", "forge.pr.checks.wait"))
+PR_DELIVERY = "a stage's call or after sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+PR_DELIVERY_FIELDS = tuple(f"{kind} {key}" for kind, key in PR_DELIVERY_CALLS)
+PR_DELIVERY_ENGINE = 18
+
+
+def sends_pr_delivery(spec: dict) -> bool:
+    """A stage of `spec` merges the run's pull request on the code host or waits for its checks (pr-delivery)."""
+    return any(sends_call(spec, kind, key) for kind, key in PR_DELIVERY_CALLS)
+
+
+TEARDOWN_KEY = "preview.teardown"
+TEARDOWN = "a stage's call or after sends preview.teardown"
+
+
+def sends_teardown(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that removes a preview environment (preview-teardown)."""
+    return sends_call(spec, "tracker_action", TEARDOWN_KEY)
+
+
+TRACKER_READ = "a read_only stage's allowed_tools include tracker_read"
+
+
+def reads_tracker_read_only(spec: dict) -> bool:
+    """A read_only stage of `spec` may use tracker_read (read-only-tracker-read): Desktop 0.1.71 holds a read_only
+    step to reading, but its tracker_read reaches only GitHub issues there; the local tracker comes in 0.1.72."""
+    return any(isinstance(st, dict) and st.get("read_only") is True and isinstance(st.get("allowed_tools"), list)
+               and "tracker_read" in st["allowed_tools"]
+               for st in (spec.get("stages") if isinstance(spec.get("stages"), list) else []))
+
+
+TEARDOWN_FIELD = f"tracker_action {TEARDOWN_KEY}"
+TEARDOWN_ENGINE = 18
+
+
+def teardown_brought(reg: dict) -> bool:
+    """A pin brings preview.teardown: a Desktop release has it, or the pinned tamma is at its engine or later."""
+    e = reg["features"].get("preview-teardown") or {}
+    engine = (reg["targets"].get("brain") or {}).get("engine")
+    return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= TEARDOWN_ENGINE)
+
+
+def pr_delivery_brought(reg: dict) -> bool:
+    """A pin brings the pr-delivery calls: a Desktop release has them, or the pinned tamma is at engine 18 or later."""
+    e = reg["features"].get("pr-delivery") or {}
+    engine = (reg["targets"].get("brain") or {}).get("engine")
+    return e.get("desktop") is not None or (str(engine).isdigit() and int(engine) >= PR_DELIVERY_ENGINE)
+
+
+def pr_delivery_engine_problem(doc: dict) -> str | None:
+    """A version that sends a pr-delivery call needs engine 18, which brought both, whatever the pinned engine table
+    says: catalog_problems checks against the table only once it names the calls."""
+    r = doc.get("requires")
+    need = r.get("engine") if isinstance(r, dict) else None
+    if not isinstance(need, str):
+        need = ">=1"  # no requirement, or one that is not text, takes engine 1
+    if minimum(need) >= (PR_DELIVERY_ENGINE,):
+        return None
+    return f"uses pr-delivery ({PR_DELIVERY}), from engine {PR_DELIVERY_ENGINE}; its requires.engine is lower"
+
+
+# The call keys a Desktop feature brings: a version that declares the feature while the pinned Desktop lacks it is held
+# for the feature (held), so the approval check notes such a call instead of failing it (tools/approvals.py).
+CALL_FEATURES = {RELEASE_KEY: "release-publish", TEARDOWN_KEY: "preview-teardown"}
+
+
+def held_calls(doc: dict, reg: dict) -> dict[str, str]:
+    """{call key: feature} for the calls of CALL_FEATURES a Brain version sends (`call` or `after`) whose feature it
+    declares and the pinned Desktop does not have yet. A feature the version does not declare holds nothing: its
+    call still fails."""
+    mine, have = set(declared("brain", "", "", doc, {})), supported(reg, "brain")
+    sent = {c.get("key") for spec in catalog_specs(doc) if isinstance(spec.get("stages"), list)
+            for s in spec["stages"] if isinstance(s, dict) for c in stage_calls(s) if c.get("type") == "tracker_action"}
+    return {k: f for k, f in CALL_FEATURES.items()
+            if k in sent and f in mine and f in reg.get("features", {}) and f not in have}
+
+
+# (feature, the engine table's field, whether a pin brings it): release-publish is in every pinned table already.
+TABLE_CALLS = [("release-publish", RELEASE_FIELD, lambda reg: True),
+               ("preview-teardown", TEARDOWN_FIELD, teardown_brought),
+               *(("pr-delivery", field, pr_delivery_brought) for field in PR_DELIVERY_FIELDS)]
+
+
 def seen(shape: list[str], doc: dict) -> bool:
     """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
     stages of the catalog specs."""
@@ -248,6 +368,14 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["orchestrator-asks"] = ANSWERS
     if tier == "brain" and "delivery-result" in reg["features"] and any(reads_delivery(spec) for spec in catalog_specs(doc)):
         out["delivery-result"] = DELIVERY
+    if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
+        out["release-publish"] = RELEASE
+    if tier == "brain" and "pr-delivery" in reg["features"] and any(sends_pr_delivery(spec) for spec in catalog_specs(doc)):
+        out["pr-delivery"] = PR_DELIVERY
+    if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
+        out["preview-teardown"] = TEARDOWN
+    if tier == "brain" and "read-only-tracker-read" in reg["features"] and any(reads_tracker_read_only(spec) for spec in catalog_specs(doc)):
+        out["read-only-tracker-read"] = TRACKER_READ
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
@@ -344,7 +472,9 @@ def reads_allowed(s: dict) -> bool:
 
 def reads_stages_problems(spec: dict) -> list[str]:
     """Stages are named by their place (1 = first): a message never holds a value from the file. A version that uses
-    routes (engine 5) follows tools/routes.py instead: its graph decides which stage can run before which."""
+    routes (routes.uses_routes, which newer fields such as a call, a when or inputs also make one) follows
+    tools/routes.py instead: its graph decides which stage can run before which, and routes.findings applies these
+    rules to it, through reach_problems for a spec with later fields."""
     if routes.uses_routes(spec):
         return []
     stages = [s if isinstance(s, dict) else {} for s in (spec.get("stages") if isinstance(spec.get("stages"), list) else [])]
@@ -419,6 +549,10 @@ def problems(base, head, parts) -> list[str]:
         now = {(t, f) for t in ("brain", "desktop") for f in supported(reg, t)}
         out += [f"{REGISTRY}: {f} becomes supported only with a Desktop release: move Desktop's released in flows.json "
                 "in the same change, where the check reads the pins and the schema" for f in sorted({f for _, f in now - before_sup})]
+        # Taking support back would release a held version's calls unchecked when it comes back (tools/check.py
+        # approval_problems checks published versions again only when their feature is released).
+        out += [f"{REGISTRY}: {f} stops being supported only with a Desktop release: move Desktop's released in flows.json "
+                "back in the same change" for f in sorted({f for _, f in before_sup - now})]
 
     def ids_problem(got) -> str | None:
         if not isinstance(got, list) or not got or not all(isinstance(f, str) for f in got) or len(set(got)) != len(got):
@@ -492,9 +626,12 @@ def problems(base, head, parts) -> list[str]:
                     out += [f"{path}: {w}" for w in reads_stages_problems(spec)]
             have = set(declared(tier, flow, version, doc, needs))
             where = f"customProperties.{BRAIN_KEY}" if tier == "brain" else f"{NEEDS} under {tier}/{flow}@{version}"
-            for f, shown in sorted(used(tier, doc, reg, shared_ids).items()):
+            found = used(tier, doc, reg, shared_ids)
+            for f, shown in sorted(found.items()):
                 if f not in have:
                     out.append(f"{path}: uses {f} ({shown}) but does not declare it in {where}")
+            if "pr-delivery" in found and pr_delivery_engine_problem(doc):
+                out.append(f"{path}: {pr_delivery_engine_problem(doc)}")
         except (AttributeError, TypeError, ValueError):
             out.append(f"{path}: its shape is not one the engine-feature check can read")
     return out + required_problems(head, reg, ids_problem, shared_ids)
@@ -564,6 +701,19 @@ def spec_uses(node, path: list[str]) -> bool:
     return isinstance(node, dict) and path[0] in node and spec_uses(node[path[0]], path[1:])
 
 
+CALL_FIELD = re.compile(r"([a-z_]+) (\S+)")
+
+
+def spec_field_used(spec: dict, field: str) -> bool:
+    """A spec uses an entry of tamma's engines table: a field path ("stages.reads_stages"), or a call by its type and
+    key ("tracker_action git.release.publish", BrainEngine.SpecReleasePublish), sent as a `call` or in `after`. An
+    entry for a group of calls ("tracker_action data_calls") names no one key, so no spec matches it here."""
+    m = CALL_FIELD.fullmatch(field)
+    if m:
+        return sends_call(spec, m[1], m[2])
+    return spec_uses(spec, field.split("."))
+
+
 def lite_key_used(key: str, workflow: dict) -> bool:
     """Whether a Lite playbook uses a catalog feature key. Keys of the pack's own shape can be seen: field:WorkflowDef.*,
     field:StageDef.*, field:SpawnDef.*, template_var:*, role:* and stage_kind:*. The rest are not written in a playbook."""
@@ -599,7 +749,7 @@ def catalog_problems(tier: str, catalog: dict, versions: dict[str, bytes]) -> li
             if tier == "brain":
                 says = minimum((doc.get("requires") or {}).get("engine") or ">=1")
                 for field, since in sorted(brain_spec_fields(catalog).items()):
-                    if says < (since,) and any(spec_uses(spec, field.split(".")) for spec in catalog_specs(doc)):
+                    if says < (since,) and any(spec_field_used(spec, field) for spec in catalog_specs(doc)):
                         out.append(f"{path}: uses the catalog spec field {field}, from engine {since}; its requires.engine is lower")
             elif tier == "lite":
                 keys = catalog_table("lite", catalog) or {}
