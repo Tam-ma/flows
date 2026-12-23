@@ -556,9 +556,13 @@ def undo_routes(stages: list[dict], i: int) -> list[dict]:
 #       catalog call does (a procedure never stands in for a call: CALLED);
 #   (c) a separate later AI step checks the live result: it runs no procedure itself, has a tool beyond read, grep
 #       and glob, and reads the procedure step or a stage it reads, such as the approved plan (`reads_stages`; a check
-#       reached after the procedure step failed may not read that step); and that check's failed route goes on: a
-#       goto, "next", or an ask with a choice that is not halt, never an ending. An undo stage has no route of its own
-#       (#792), so an undo procedure is checked by a later stage of its own undo.
+#       reached after the procedure step failed may not read that step); it checks the live target, as verified()
+#       reads a check: a tool that reads the target, or a brief or acceptance check that names the action
+#       (checks_live); and that check's failed route goes on along every branch it can take: a goto whose else keeps
+#       on too, "next" with a normal stage after it, or an ask with a choice that keeps on, never an ending
+#       (_keeps_on). An undo stage has no route of its own (#792), so an undo procedure is checked by a later stage
+#       of its own undo.
+# A quoted or negated declaration runs nothing (runs_declared).
 # A step that only mentions the action, and a procedure step without such a check, do nothing.
 RUN_TOOLS = {"bash"}
 RUN_SENTENCE = re.compile(r"\bthis step runs `?([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)`? by the (?:project's )?recorded procedure\b")
@@ -582,16 +586,74 @@ def procedure_names(stage: dict, m: Matrix) -> set[str]:
     return {m.canon(k) for k in KEYISH.findall(stage["brief"].lower()) if m.canon(k) in m and m.acts(m.canon(k))}
 
 
-def _goes_on(stage: dict) -> bool:
-    """A stage whose failed route does not end the run (failure_kind): it goes on (next, a goto, a retry), or asks with
-    a choice that is not halt or an end."""
-    kind = failure_kind(stage)
-    if kind in ("next", "goto", "retry"):
+QUOTES = ('"', "\u201c", "\u201d")
+
+
+def runs_declared(brief) -> list[str]:
+    """The keys a brief says, in RUN_SENTENCE, that its step runs. A sentence that is quoted (inside straight or curly
+    double quotes) or that says never or not (NEGATED) declares nothing: it is text the step writes or is warned off."""
+    if not isinstance(brief, str):
+        return []
+    text, out = brief.lower(), []
+    for mt in RUN_SENTENCE.finditer(text):
+        before = text[:mt.start()]
+        if before.count('"') % 2 or before.count("\u201c") > before.count("\u201d"):
+            continue
+        start = max(before.rfind(". "), before.rfind("! "), before.rfind("? "), before.rfind("\n")) + 1
+        end = min([k for k in (text.find(". ", mt.end()), text.find("\n", mt.end())) if k >= 0] or [len(text)])
+        if NEGATED.search(text[start:mt.start()] + " " + text[mt.end():end]):
+            continue
+        out.append(mt.group(1))
+    return out
+
+
+ENDINGS = ("end", "halt", "escalate", "invalid")
+
+
+def _failed_route(stage: dict):
+    """A stage's failed route as tools/routes.py parses it (failure_kind's reading), or None."""
+    r = stage.get("routes")
+    failed = r.get("failed") if isinstance(r, dict) else None
+    if failed is None and isinstance(stage.get("on_fail"), dict):
+        failed = {"goto": stage["on_fail"].get("goto")}
+    return routes.parse(failed) if failed is not None else None
+
+
+def _keeps_on(stages: list[dict], j: int, r) -> bool:
+    """Route `r` of stage j never ends the run on any branch it can take: "next" with a normal stage after j, a goto
+    to a stage there is whose else (taken once its loop runs out) keeps on too, a retry, or an ask with a choice that
+    keeps on. A goto with a loop and no else ends once the loop runs out. An ask's other choices, such as a person's
+    stop, are the person's to take."""
+    if r is None or r.kind in ENDINGS:
+        return False
+    if r.kind == "next":
+        return any(s.get("only_on_fail") is not True for s in stages[j + 1:])
+    if r.kind == "goto":
+        if r.target not in [s.get("stage_id") for s in stages]:
+            return False
+        if r.other is not None:
+            return _keeps_on(stages, j, r.other)
+        return r.loop is None
+    if r.kind == "ask":
+        return any(_keeps_on(stages, j, c) for c in (r.choices or {}).values())
+    return r.kind == "retry"
+
+
+def _goes_on(stages: list[dict], j: int) -> bool:
+    """A stage whose failed route does not end the run on any branch (_keeps_on)."""
+    return _keeps_on(stages, j, _failed_route(stages[j]))
+
+
+def checks_live(stage: dict, key: str, m: Matrix) -> bool:
+    """`stage` checks the live target of `key`, as verified() reads a check after an action: a tool that reads that
+    target, or its brief or acceptance checks name the action it confirms."""
+    if any(reads_target(target(key, m), r, True) for r in reads(stage, m)):
         return True
-    if kind == "ask":
-        r = routes.parse((stage.get("routes") or {}).get("failed"))
-        return any(c.kind not in ("halt", "end", "escalate", "invalid") for c in (r.choices or {}).values())
-    return False
+    checks = stage.get("acceptance_checks") if isinstance(stage.get("acceptance_checks"), list) else []
+    brief = stage.get("brief")
+    brief = brief.get("fill") if isinstance(brief, dict) else brief
+    text = unicodedata.normalize("NFC", " ".join(x for x in [brief, *checks] if isinstance(x, str)).lower())
+    return whole_name(m.canon(key), text) or whole_name(key, text)
 
 
 def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None:
@@ -601,19 +663,22 @@ def procedure_gap(stages: list[dict], i: int, key: str, m: Matrix) -> str | None
         return "a catalog call does that action, never a procedure"
     if not RUN_TOOLS & set(st.get("allowed_tools") or []):
         return "has no tool that runs a command"
-    if m.canon(key) not in {m.canon(k) for k in RUN_SENTENCE.findall(st.get("brief", "").lower())}:
+    if m.canon(key) not in {m.canon(k) for k in runs_declared(st.get("brief"))}:
         return "does not say it runs it by the recorded procedure"
     sid, undo = st.get("stage_id"), st.get("only_on_fail") is True
     sources = {sid} | set(_reads(st))
     checks = [j for j in range(i + 1, len(stages)) if stages[j].get("kind") in AI
               and (stages[j].get("only_on_fail") is True) == undo
               and (not undo or undo_block(stages, j) == undo_block(stages, i))
-              and not RUN_SENTENCE.search(str(stages[j].get("brief", "")).lower())
+              and not runs_declared(stages[j].get("brief"))
               and set(stages[j].get("allowed_tools") or []) - READ_ONLY_TOOLS
               and sources & set(_reads(stages[j]))]
     if not checks:
         return "no later step reads it, or the plan it runs, to check the live result"
-    if not undo and not any(_goes_on(stages[j]) for j in checks):
+    checks = [j for j in checks if checks_live(stages[j], key, m)]
+    if not checks:
+        return f"no later step that reads it checks the live target: none reads it, nor names {m.canon(key)}"
+    if not undo and not any(_goes_on(stages, j) for j in checks):
         return "every later step that checks it ends the run when the check fails"
     return None
 
