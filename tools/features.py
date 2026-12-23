@@ -257,6 +257,15 @@ def sends_release(spec: dict) -> bool:
     return sends_call(spec, "tracker_action", RELEASE_KEY)
 
 
+TEARDOWN_KEY = "preview.teardown"
+TEARDOWN = "a stage's call or after sends preview.teardown"
+
+
+def sends_teardown(spec: dict) -> bool:
+    """A stage of `spec` sends the tracker_action call that removes a preview environment (preview-teardown)."""
+    return sends_call(spec, "tracker_action", TEARDOWN_KEY)
+
+
 def seen(shape: list[str], doc: dict) -> bool:
     """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
     stages of the catalog specs."""
@@ -285,6 +294,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["delivery-result"] = DELIVERY
     if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
         out["release-publish"] = RELEASE
+    if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
+        out["preview-teardown"] = TEARDOWN
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):

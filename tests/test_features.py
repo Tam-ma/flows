@@ -165,13 +165,13 @@ class Activation(unittest.TestCase):
         self.assertEqual([ft.supported(r, t) for t in ("desktop", "brain", "lite")], [set(), set(), set()])
         r = json.loads(reg(desktop="0.1.69"))
         self.assertEqual(sorted(r["features"]), ["calls-and-fill", "delivery-result", "file-issue", "for-each-flows", "for-each-target", "hash-lock", "on-fail-route",
-                                                 "open-wait", "orchestrator-asks", "plan-approval", "release-publish", "routes", "seats", "stage-prompts",
-                                                 "step-outputs", "step-report", "subflow-call"])
+                                                 "open-wait", "orchestrator-asks", "plan-approval", "preview-teardown", "release-publish", "routes", "seats",
+                                                 "stage-prompts", "step-outputs", "step-report", "subflow-call"])
         # Desktop 0.1.69 starts a sub-flow but passes it no inputs and gives the caller none of its output.
         self.assertIsNone(r["features"]["subflow-call"]["desktop"])
         released = set(r["features"]) - {"routes", "step-report", "hash-lock", "open-wait", "calls-and-fill", "seats", "for-each-flows", "file-issue",
                                          "stage-prompts", "subflow-call", "orchestrator-asks", "delivery-result",
-                                         "release-publish"}  # no Desktop release has these yet
+                                         "release-publish", "preview-teardown"}  # no Desktop release has these yet
         self.assertEqual(ft.supported(r, "brain"), released)  # Brain's steps run on Desktop
         # 0.1.69 handles reads_stages, for_each and on_fail in the Brain runs it drives, not in shared and local flows.
         self.assertEqual(ft.supported(r, "desktop"), released - {"step-outputs", "for-each-target", "on-fail-route"})
@@ -1013,6 +1013,50 @@ class TheReleasePublish(unittest.TestCase):
                 self.assertEqual(len(got), 1)
                 self.assertIn("names no tracker_action git.release.publish", got[0])
         self.assertEqual(len(ft.release_table_problems({"engine_version": 16})), 1, "no table at all names nothing")
+
+
+class ThePreviewTeardown(unittest.TestCase):
+    """Desktop will run a preview.teardown call (a tracker_action whose items each name one environment id a create step
+    reported; the client declares the capability preview_teardown). No release does yet: a version that sends one stays
+    held."""
+
+    TEARDOWN = {"type": "tracker_action", "key": "preview.teardown", "params": {"items": {"from": "a.preview_environment_id"}}}
+    USES = "a stage's call or after sends preview.teardown"
+
+    def sends(self, where):
+        """A version whose stage sends the call as its `call`, or after its work in `after`."""
+        st = {**stage("remove", "bookkeeping"), "call": self.TEARDOWN} if where == "call" else \
+            {**stage("remove"), "after": [{"type": "git_action", "key": "commit"}, self.TEARDOWN]}
+        return [stage("a"), st]
+
+    def test_the_registry_lists_it_with_no_release_yet(self):
+        self.assertIsNone(REAL["features"]["preview-teardown"]["desktop"])
+        self.assertEqual(REAL["features"]["preview-teardown"]["detect"], {"brain": [], "desktop": []})
+
+    def test_a_step_that_sends_the_call_uses_it(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                doc = json.loads(brain(stages=self.sends(where), needs=["preview-teardown"]))
+                self.assertEqual(ft.used("brain", doc, REAL).get("preview-teardown"), self.USES)
+        for other in ({"type": "tracker_action", "key": "git.release.publish"}, {"type": "git_action", "key": "preview.teardown"}, None):
+            with self.subTest(call=other):
+                st = {**stage("remove", "bookkeeping"), **({"call": other} if other else {})}
+                self.assertNotIn("preview-teardown", ft.used("brain", json.loads(brain(stages=[stage("a"), st])), REAL))
+
+    def test_a_version_that_sends_it_must_declare_it(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                head = {ft.REGISTRY: REAL_BYTES, "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=[])}
+                self.assertIn(f"brain/alpha/1.0.0.json: uses preview-teardown ({self.USES}) but does not declare it in "
+                              "customProperties.tamma:needsEngine", problems({}, head))
+                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["preview-teardown"])
+                self.assertFalse([p for p in problems({}, head) if "preview-teardown" in p])
+
+    def test_no_desktop_release_has_it_so_a_version_that_sends_it_is_held(self):
+        for where in ("call", "after"):
+            with self.subTest(where=where):
+                doc = json.loads(brain(stages=self.sends(where), needs=["preview-teardown"]))
+                self.assertEqual(ft.held("brain", "brain", "alpha", "1.0.0", doc, REAL, {})["waiting_for"], ["preview-teardown"])
 
 
 if __name__ == "__main__":
