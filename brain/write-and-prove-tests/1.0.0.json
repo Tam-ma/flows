@@ -45,7 +45,7 @@
       "workflow_id": "write-and-prove-tests",
       "max_steps": 200,
       "loops": {
-        "extra": {
+        "retries": {
           "max": 2
         },
         "rounds": {
@@ -53,7 +53,8 @@
         }
       },
       "outcomes": {
-        "nothing_to_test": "complete"
+        "nothing_to_test": "complete",
+        "stopped_by_person": "escalate"
       },
       "stages": [
         {
@@ -83,18 +84,44 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "receive_plan",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "receive_plan",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_tests"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_tests"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
@@ -152,29 +179,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "write_tests",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_tests",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_tests"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_tests"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -196,7 +249,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "For each target, seed its faults one at a time in the code under test, run its tests, and restore the file to its exact bytes before the next fault, even when the run errors; show each restored file's git blob id (git hash-object) matches the one before the fault. Then run the new tests clean once more. Default: seed 3 faults per target, each the smallest change to the code under test that breaks a behaviour one of its cases asserts (a flipped condition, a changed constant, a removed call, a dropped field); a fault the project's tests cannot reach at all is not seeded and is listed with the reason. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the Conventions and decisions facts of the caller's gather_repo_facts. Report `proof`: proven only when every target has its faults with at least one killed, every survivor has a reason and a disposition, and the clean control run passes; not_proven when any of these does not hold. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed test earns a new proof. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `prove_faults`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `base`, `open_questions`; from `write_tests`: `tests`, `defects`, `clean_run`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass). Reply data: `fault_proof` (string): proven when the new tests fail on every planted fault and pass once it is undone; not_proven when a planted fault survives the new tests; always present; `mutants` (list of (target, fault, path, line, command, failing_test, killed, restored)): each seeded fault; always present; `survivors` (list of (target, fault, reason, disposition: test_needed | equivalent | accepted)): faults no test caught; empty when every fault was killed; `control` (object (command, passed)): the clean run after every restore; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from base.commit, untracked files included; made_by is before_run for a file of base.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a seeded fault cannot be restored to the file's exact bytes.",
+          "brief": "For each target, seed its faults one at a time in the code under test, run its tests, and restore the file to its exact bytes before the next fault, even when the run errors; show each restored file's git blob id (git hash-object) matches the one before the fault. Then run the new tests clean once more. Default: seed 3 faults per target, each the smallest change to the code under test that breaks a behaviour one of its cases asserts (a flipped condition, a changed constant, a removed call, a dropped field); a fault the project's tests cannot reach at all is not seeded and is listed with the reason. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the Conventions and decisions facts of the caller's gather_repo_facts. Report `proof`: proven only when every target has its faults with at least one killed, every survivor has a reason and a disposition, and the clean control run passes; not_proven when any of these does not hold. Keep every failing run in the reply. This step is not retried: a measured failure stands, and only a changed test earns a new proof. Change only the managed worktree; make no commit and leave the remote untouched. Act on the issues of `review_tests` whose owner is `prove_faults`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `receive_plan`: `test_plan`, `environment`, `base`, `open_questions`; from `write_tests`: `tests`, `defects`, `clean_run`, `open_questions`; from `review_tests`: `issues`, `open_questions` (absent on the first pass). Reply data: `fault_proof` (string): proven when the new tests fail on every planted fault and pass once it is undone; not_proven when a planted fault survives the new tests; unknown when a source could not be read or a check could not run, so nothing is confirmed either way; always present; `mutants` (list of (target, fault, path, line, command, failing_test, killed, restored)): each seeded fault; always present; `survivors` (list of (target, fault, reason, disposition: test_needed | equivalent | accepted)): faults no test caught; empty when every fault was killed; `control` (object (command, passed)): the clean run after every restore; always present; `manifest` (list of (path, status: added | modified | deleted | untracked, made_by: this_run | before_run | both)): every file that differs from base.commit, untracked files included; made_by is before_run for a file of base.worktree_before the run did not touch, both for one it changed again, this_run for any other; empty when nothing differs; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established, including each the review found unsupported; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a seeded fault cannot be restored to the file's exact bytes.",
           "acceptance_checks": [
             "Every review issue owned by prove_faults is answered in changes_made",
             "Every mutant has restored true",
@@ -211,7 +264,8 @@
           ],
           "result": [
             "proven",
-            "not_proven"
+            "not_proven",
+            "unknown"
           ],
           "routes": {
             "failed": {
@@ -219,29 +273,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "prove_faults",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "prove_faults",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_tests"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_tests"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             },
@@ -251,14 +331,32 @@
               "loop": "rounds",
               "else": {
                 "ask": {
-                  "answers": "orchestrator",
                   "timeout": "none",
                   "choices": {
-                    "rework": {
+                    "retry": {
                       "goto": "write_tests",
-                      "loop": "extra"
+                      "loop": "rounds",
+                      "reset": [
+                        "rounds"
+                      ]
                     },
-                    "stop": "halt"
+                    "report": {
+                      "goto": "return_tests"
+                    },
+                    "abort": {
+                      "end": "stopped_by_person"
+                    }
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "return_tests"
                   }
                 }
               }
@@ -269,7 +367,8 @@
               "fault_proof": {
                 "enum": [
                   "proven",
-                  "not_proven"
+                  "not_proven",
+                  "unknown"
                 ]
               }
             },
@@ -310,14 +409,21 @@
               "loop": "rounds",
               "else": {
                 "ask": {
-                  "answers": "orchestrator",
                   "timeout": "none",
                   "choices": {
-                    "rework": {
+                    "retry": {
                       "goto": "write_tests",
-                      "loop": "extra"
+                      "loop": "rounds",
+                      "reset": [
+                        "rounds"
+                      ]
                     },
-                    "stop": "halt"
+                    "report": {
+                      "goto": "return_tests"
+                    },
+                    "abort": {
+                      "end": "stopped_by_person"
+                    }
                   }
                 }
               }
@@ -327,29 +433,55 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "review_tests",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_tests",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_tests"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_tests"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
             "denied": {
               "ask": {
-                "answers": "orchestrator",
                 "timeout": "none",
-                "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "stop": "halt"
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
                 }
               }
             }
@@ -388,18 +520,38 @@
                 "answers": "orchestrator",
                 "timeout": "none",
                 "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
-                }
-              }
-            },
-            "blocked": {
-              "ask": {
-                "answers": "orchestrator",
-                "timeout": "none",
-                "choices": {
-                  "retry": "retry",
-                  "stop": "halt"
+                  "retry": {
+                    "goto": "return_tests",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "return_tests",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },
