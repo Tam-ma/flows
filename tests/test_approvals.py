@@ -452,17 +452,20 @@ class Procedures(unittest.TestCase):
                 self.assertEqual(self.gap(step, check_live("health", ["deploy"]), back("undo")), why)
 
     def test_only_an_action_flagged_by_procedure_may_be_done_by_one(self):
-        """procedures.json: on for deploy.production, deploy.staging, secret.rotate, pkg.publish.private and the
-        rollbacks; every other action, and a new one, is off."""
+        """procedures.json: on for deploy.dev, deploy.staging, deploy.production, the rollbacks, dns.apply, infra.apply,
+        infra.apply.production, secret.rotate and pkg.publish.private; every other action (infra.destroy among them),
+        and a new one, is off."""
         fail, _ = brain(gate("approve", "pkg.publish.public"), run("publish", key="pkg.publish.public"),
                         check_live("check", ["publish"], of="publish"), back("undo"))
         self.assertIn("approve: approves pkg.publish.public, and no later step does it: stage 2 names it but it is "
                       "not an action done by a recorded procedure (procedures.json)", fail)
         flags = json.loads((Path(__file__).resolve().parent.parent / "procedures.json").read_text("utf-8"))
         self.assertEqual(sorted(k for k, on in flags["by_procedure"].items() if on),
-                         ["deploy.production", "deploy.rollback.nonprod", "deploy.rollback.production",
-                          "deploy.staging", "pkg.publish.private", "secret.rotate"])
-        for key in ("git.push.force.shared", "git.history.rewrite", "pkg.publish.public", "message.send.outside"):
+                         ["deploy.dev", "deploy.production", "deploy.rollback.nonprod", "deploy.rollback.production",
+                          "deploy.staging", "dns.apply", "infra.apply", "infra.apply.production", "pkg.publish.private",
+                          "secret.rotate"])
+        for key in ("git.push.force.shared", "git.history.rewrite", "pkg.publish.public", "message.send.outside",
+                    "infra.destroy"):
             self.assertFalse(flags["by_procedure"].get(key, False), key)
 
     def test_a_procedure_step_needs_a_later_step_that_confirms_it(self):
