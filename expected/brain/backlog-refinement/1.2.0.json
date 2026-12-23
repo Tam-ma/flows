@@ -393,7 +393,7 @@
     "stage_id": "write_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, the plan stays the same and comments and labels hold only what it lists as missing. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Write the run's planned updates: one comment per refined or to-split item with its refined story, criteria, estimate and readiness, and one label change per ready item that adds the ready label. A comment body is at most 20,000 characters: when one is longer, keep the outcome, the criteria and the estimate, shorten the rest, and end with a line saying what was left out. On the first pass, comments and labels hold the whole plan. On a pass after verify_updates, the plan stays the same and comments and labels hold only what it lists as missing: a missing label is always added again, even when its comment was posted. This step writes the text only; the calls after the approval make the changes. Reads from `verify_updates`: `missing`, `open_questions` (absent on the first pass); from `select_items`: `rules`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`. The app locks this step's saved reply as `updates` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `updates_result` (string): with_labels when comments and labels both hold items; comments_only when comments hold items and labels is empty; labels_only when labels hold items and comments is empty; nothing_to_post when both are empty; always present; `planned` (object (comments: list of (issue, body), labels: list of (issue, add, remove))): every comment and label change of this run, the same on every pass; always present; `comments` (list of (issue, body)): tracker.issue.comment's item fields, the comments to post on this pass; empty when none is to be posted; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, the label changes to make on this pass, add holding the ready label; empty when none is; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Refinement updates' with the sections 'Comments', 'Ready labels'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "planned has one comment per refined or to-split item, and a label change only for an item check_ready found ready",
      "comments and labels hold only items of planned, and on a pass after verify_updates only its missing ones",
@@ -512,7 +512,7 @@
     "stage_id": "verify_updates",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read each item in the tracker and check, on every pass, every comment and label change of write_updates' planned list, not only those of the latest pass: that each comment was posted with the planned body and that every ready item has the ready label. Comments posted on an earlier pass are found again, so their links carry forward into posted. Post nothing here: when something is missing, the person can have only the missing comments and labels posted again, after approving them. Reads from `write_updates`: `planned`, `comments`, `labels`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every planned comment and label was found; some_missing when at least one planned comment or label was not found; always present; `posted` (list of (issue, link)): each planned comment found; empty when none was; `labelled` (list of string): each planned item found with the ready label; empty when none was; `missing` (list of (issue, what: comment | label)): each planned comment or label not found; empty when all were; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every comment and label of planned is in posted, labelled or missing",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -552,7 +552,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report per item: refined or not, its estimate, ready or not with the unmet criteria, and the link of what was posted; each comment or label that verify_updates did not find, for a person to add; and the stale and duplicate items left out. When verify_updates did not run, say that nothing was posted. Add nothing the steps read do not say. Reads from `select_items`: `items`, `stale`, `duplicates`, `rules`, `policy_used`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`; from `verify_updates`: `posted`, `labelled`, `missing`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report per item: refined or not, its estimate, ready or not with the unmet criteria, and the link of what was posted; each comment or label that verify_updates did not find, for a person to add; and the stale and duplicate items left out. When verify_updates did not run, say that nothing was posted. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `select_items`: `items`, `stale`, `duplicates`, `rules`, `policy_used`, `open_questions`; from `refine_items`: `refined`, `to_split`, `open_questions`; from `estimate_items`: `estimates`, `open_questions`; from `check_ready`: `verdicts`, `open_questions`; from `verify_updates`: `posted`, `labelled`, `missing`, `open_questions`. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -619,37 +619,30 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "select_items #4": {
-   "kind": "await_human",
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-select_items-1",
     "stage_id": "select_items",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Select the items to refine' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'select_items'."
+   }
+  },
+  "report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "blocked",
+    "message": "The action of stage 'report' was refused."
    }
   },
   "compile_repo_facts #2": {
@@ -1137,7 +1130,7 @@
     "message": "A person stopped the run at stage 'verify_updates'."
    }
   },
-  "report #2": {
+  "report #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1333,40 +1326,24 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #10": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'select_items' was not answered in time."
    }
   },
   "select_items #8": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-select_items-2",
-    "stage_id": "select_items",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Select the items to refine' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "select_items #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-select_items-2",
@@ -1564,7 +1541,7 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-3",
@@ -1848,6 +1825,29 @@
     "untested": 0
    },
    "executed_role": "scrum_master"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
   },
   "select_items needs_revision #1": {
    "status": "needs_revision",
@@ -2388,7 +2388,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #1": {
+  "report failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -3290,18 +3290,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "select_items #1",
    "  -> select_items failed #2",
-   "select_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v1, recover": [
    "started as v1",
@@ -3401,7 +3401,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4121,18 +4121,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "select_items #1",
    "  -> select_items failed #2",
-   "select_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v2, recover": [
    "started as v2",
@@ -4232,7 +4232,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4952,18 +4952,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "select_items #1",
    "  -> select_items failed #2",
-   "select_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover": [
    "started as v3",
@@ -5063,7 +5063,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5783,18 +5783,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "select_items #1",
    "  -> select_items failed #2",
-   "select_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -5894,7 +5894,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5962,18 +5962,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "select_items #1",
    "  -> select_items failed #2",
-   "select_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -6073,7 +6073,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -7748,12 +7748,12 @@
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -7970,22 +7970,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, select_items answered retry": [
+  "v3, blocked, select_items expired": [
    "started as v3",
    "select_items #1",
-   "  -> select_items failed #2",
-   "select_items #4",
-   "  -> retry",
-   "select_items #1",
-   "  -> select_items failed #2",
-   "select_items #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> select_items blocked #1",
+   "select_items #3",
+   "  -> expired",
+   "halt #10",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, approve_labels answered change": [
    "started as v3",
@@ -8097,7 +8093,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8193,7 +8189,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8325,22 +8321,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, select_items answered retry": [
+  "v3, blocked, sub-flows, select_items expired": [
    "started as v3",
    "select_items #1",
-   "  -> select_items failed #2",
-   "select_items #4",
-   "  -> retry",
-   "select_items #1",
-   "  -> select_items failed #2",
-   "select_items #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> select_items blocked #1",
+   "select_items #3",
+   "  -> expired",
+   "halt #10",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, approve_labels answered change": [
    "started as v3",
@@ -8452,7 +8444,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8548,7 +8540,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8680,22 +8672,18 @@
    "select_items #1",
    "  -> select_items blocked #1",
    "select_items #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "select_items #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, docs, select_items answered retry": [
+  "v3, blocked, sub-flows, docs, select_items expired": [
    "started as v3",
    "select_items #1",
-   "  -> select_items failed #2",
-   "select_items #4",
-   "  -> retry",
-   "select_items #1",
-   "  -> select_items failed #2",
-   "select_items #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> select_items blocked #1",
+   "select_items #3",
+   "  -> expired",
+   "halt #10",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, docs, approve_labels answered change": [
    "started as v3",
@@ -8807,7 +8795,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8903,7 +8891,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8925,7 +8913,7 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #9",
+   "select_items #8",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -9306,7 +9294,7 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #9",
+   "select_items #8",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -9687,7 +9675,7 @@
    "  -> select_items succeeded #2",
    "select_items #1",
    "  -> select_items succeeded #2",
-   "select_items #9",
+   "select_items #8",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -10852,12 +10840,12 @@
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "  -> report failed #2",
+   "report #4",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -10898,12 +10886,12 @@
    "approve_labels #1",
    "  -> none",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -10948,20 +10936,20 @@
    "verify_updates #1",
    "  -> verify_updates succeeded #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "  -> report failed #2",
+   "report #4",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"

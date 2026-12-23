@@ -259,7 +259,7 @@
     "stage_id": "draft_children",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Split the work into ordered stories, as many as the size rule in read_parent's policy_used allows. For a requirements document with no epic yet, the first draft is the epic (ref E1: the document's title, its summary, its criteria and its out-of-scope list in the body), and every story names E1 as parent; when an epic made from it already exists, draft no epic, every story names that epic as parent, and no story repeats one of its children; for an issue, every story names the issue as parent. Each story has a title, a body that states its outcome, its own acceptance criteria and the parent criteria it serves, and blocked_by naming the refs of the stories it waits for; no story repeats an existing child's work or covers something out of scope. Map every parent criterion to the stories that cover it; a criterion no story covers is listed in uncovered with the reason, and each uncovered criterion is a line of filing_notes, so the person sees it when approving. Order the stories so each comes after what it is blocked by. Act on the issues of `review_split` whose owner is `draft_children`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `read_parent`: `source`, `parent`, `out_of_scope`, `assumptions`, `existing_children`, `size`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_split`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; ref is E1 for an epic, then S1, S2, ...; parent is E1 or the issue of read_parent; source names this split and this draft, so no other run files the same line: 'split of ' then read_parent's source ref, then gather_repo_facts' commit (its first 12 characters), then the draft's ref (for example 'split of #412 at 3f2a9c1b7d04 S2'); `coverage` (list of (criterion_id, refs)): one per parent criterion; refs is empty when no story covers it; always present; `uncovered` (list of (criterion_id, why)): each criterion no story covers; empty when every one is covered; `order` (list of string): the story refs in the order they can be done; always present; `filing_notes` (list of string): what the person should know when approving the filing: one line per uncovered criterion; empty when every one is covered; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Split plan' with the sections 'Epic', 'Stories', 'Coverage', 'Uncovered criteria', 'Order', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Split the work into ordered stories, as many as the size rule in read_parent's policy_used allows. For a requirements document with no epic yet, the first draft is the epic (ref E1: the document's title, its summary, its criteria and its out-of-scope list in the body), and every story names E1 as parent; when an epic made from it already exists, draft no epic, every story names that epic as parent, and no story repeats one of its children; for an issue, every story names the issue as parent. Each story has a title, a body that states its outcome, its own acceptance criteria and the parent criteria it serves, and blocked_by naming the refs of the stories it waits for; no story repeats an existing child's work or covers something out of scope. Map every parent criterion to the stories that cover it; a criterion no story covers is listed in uncovered with the reason, and each uncovered criterion is a line of filing_notes, so the person sees it when approving. Order the stories so each comes after what it is blocked by. Act on the issues of `review_split` whose owner is `draft_children`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `read_parent`: `source`, `parent`, `out_of_scope`, `assumptions`, `existing_children`, `size`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_split`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; ref is E1 for an epic, then S1, S2, ...; parent is E1 or the issue of read_parent; source names what the draft came from, the same on every run: read_parent's source ref (the issue's or the document's own id), then 'epic' for the epic, or for a story the ids of the parent criteria it serves (for example '#412 AC1 AC3'); two stories never serve the same set; `coverage` (list of (criterion_id, refs)): one per parent criterion; refs is empty when no story covers it; always present; `uncovered` (list of (criterion_id, why)): each criterion no story covers; empty when every one is covered; `order` (list of string): the story refs in the order they can be done; always present; `filing_notes` (list of string): what the person should know when approving the filing: one line per uncovered criterion; empty when every one is covered; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Split plan' with the sections 'Epic', 'Stories', 'Coverage', 'Uncovered criteria', 'Order', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The number of stories is within the size rule in read_parent's policy_used, each with acceptance criteria and the parent criteria it serves",
      "Every parent criterion is in coverage, and every one with no ref is in uncovered with a reason",
@@ -339,7 +339,7 @@
        "stage_id": "receive_drafts",
        "role": "orchestrator",
        "recommended_tier": "balanced",
-       "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source must name this run's own work, so that no other run files the same 'Filed from' line: for example the meeting with its date and the item, or the scan's commit and the rank. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Then read the tracker once and record the newest issue there now, with its creation time, as the baseline: the read-back counts only issues created after it, which are this run's. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `baseline` (object (issue, link, created_at)): the newest issue in the tracker when this step read it, created_at in ISO 8601 as the tracker gives it; all empty when the tracker has no issue yet; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+       "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
        "acceptance_checks": [
         "Every draft received is in drafts or in invalid, none in both",
         "No two drafts share a source and ref",
@@ -352,8 +352,7 @@
          "role": "orchestrator",
          "tier": "balanced",
          "allowed_tools": [
-          "read",
-          "tracker_read"
+          "read"
          ]
         }
        ],
@@ -394,7 +393,7 @@
     "stage_id": "receive_drafts",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source must name this run's own work, so that no other run files the same 'Filed from' line: for example the meeting with its date and the item, or the scan's commit and the rank. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Then read the tracker once and record the newest issue there now, with its creation time, as the baseline: the read-back counts only issues created after it, which are this run's. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `baseline` (object (issue, link, created_at)): the newest issue in the tracker when this step read it, created_at in ISO 8601 as the tracker gives it; all empty when the tracker has no issue yet; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+    "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
     "acceptance_checks": [
      "Every draft received is in drafts or in invalid, none in both",
      "No two drafts share a source and ref",
@@ -407,8 +406,7 @@
       "role": "orchestrator",
       "tier": "balanced",
       "allowed_tools": [
-       "read",
-       "tracker_read"
+       "read"
       ]
      }
     ],
@@ -432,7 +430,7 @@
     "stage_id": "find_duplicates",
     "role": "researcher",
     "recommended_tier": "balanced",
-    "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again; an issue that already carries that line, from an earlier run, is a duplicate. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `baseline`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): on a pass after verify_issues, the refs it found created or mismatched; empty otherwise; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again. An issue that already carries that line was filed from the same item by an earlier run: list it in already_filed (created, or mismatched when its fields differ from the draft) and never file it again. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): the refs an issue already carries the 'Filed from' line of, from an earlier run or from verify_issues on an earlier pass; empty when there are none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every duplicate names an existing issue with a link",
      "issues holds only tracker.issue.create's item fields, and every body ends with its 'Filed from' line",
@@ -549,7 +547,7 @@
     "stage_id": "verify_issues",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, counting only issues created after receive_drafts' baseline issue: an older issue with the line was not made by this run. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `baseline`, `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every issue of the list is in exactly one of created, mismatched and missing",
      "Every created or mismatched issue has a link read from the tracker",
@@ -591,7 +589,7 @@
     "stage_id": "return_issues",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix), the issue it duplicates, or why it was not filed. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created or found mismatched; nothing_filed when no issue was created; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
+    "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, or why it was not filed. A step that gave no result had its action refused: say which, and that nothing of it was done. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created as approved; a mismatched issue is not counted; nothing_filed when no issue was created as approved; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
     "acceptance_checks": [
      "Every draft received appears once: created, mismatched, duplicate or not filed",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -632,7 +630,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report the split: the epic and each story with its link, the issue it became with fields that differ from the approved list (mismatched, with each field, for a person to fix), or why it was not filed, each parent criterion with the filed issues that cover it, every criterion no story covers with the reason, every criterion covered only by stories that were not filed, and the order. When read_parent found the issue small enough, say so with the size signals and the rule used. Add nothing the steps read do not say. Reads from `read_parent`: `source`, `parent`, `size`, `policy_used`, `open_questions`; from `draft_children`: `drafts`, `coverage`, `uncovered`, `order`, `open_questions`; from `file_children`: `created`, `mismatched`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `children` (list of (ref, issue, link, serves, state: filed | mismatched)): the epic and each story filed; empty when none was filed; `coverage` (list of (criterion_id, issues)): each parent criterion with the filed issues that cover it; always present; `uncovered` (list of (criterion_id, why)): as draft_children gave them; empty when every criterion is covered; `unfiled_coverage` (list of (criterion_id, refs)): criteria whose covering stories were none of them filed; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report the split: the epic and each story with its link, the issue it became with fields that differ from the approved list (mismatched, with each field, for a person to fix; never counted as filed), or why it was not filed, each parent criterion with the filed issues that cover it, every criterion no story covers with the reason, every criterion covered only by stories that were not filed, and the order. When read_parent found the issue small enough, say so with the size signals and the rule used. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `read_parent`: `source`, `parent`, `size`, `policy_used`, `open_questions`; from `draft_children`: `drafts`, `coverage`, `uncovered`, `order`, `open_questions`; from `file_children`: `created`, `mismatched`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `children` (list of (ref, issue, link, serves, state: filed | mismatched)): the epic and each story created, filed when it matches the approved list; empty when none was created; `coverage` (list of (criterion_id, issues)): each parent criterion with the filed issues that cover it; a mismatched issue does not count; always present; `uncovered` (list of (criterion_id, why)): as draft_children gave them; empty when every criterion is covered; `unfiled_coverage` (list of (criterion_id, refs)): criteria whose covering stories were none of them filed; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -697,37 +695,30 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "read_parent #4": {
-   "kind": "await_human",
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-read_parent-1",
     "stage_id": "read_parent",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Read what to split' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'read_parent'."
+   }
+  },
+  "report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "blocked",
+    "message": "The action of stage 'report' was refused."
    }
   },
   "compile_repo_facts #2": {
@@ -834,7 +825,7 @@
     "stage_id": "draft_children",
     "role": "developer",
     "recommended_tier": "balanced",
-    "brief": "Split the work into ordered stories, as many as the size rule in read_parent's policy_used allows. For a requirements document with no epic yet, the first draft is the epic (ref E1: the document's title, its summary, its criteria and its out-of-scope list in the body), and every story names E1 as parent; when an epic made from it already exists, draft no epic, every story names that epic as parent, and no story repeats one of its children; for an issue, every story names the issue as parent. Each story has a title, a body that states its outcome, its own acceptance criteria and the parent criteria it serves, and blocked_by naming the refs of the stories it waits for; no story repeats an existing child's work or covers something out of scope. Map every parent criterion to the stories that cover it; a criterion no story covers is listed in uncovered with the reason, and each uncovered criterion is a line of filing_notes, so the person sees it when approving. Order the stories so each comes after what it is blocked by. Act on the issues of `review_split` whose owner is `draft_children`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `read_parent`: `source`, `parent`, `out_of_scope`, `assumptions`, `existing_children`, `size`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_split`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; ref is E1 for an epic, then S1, S2, ...; parent is E1 or the issue of read_parent; source names this split and this draft, so no other run files the same line: 'split of ' then read_parent's source ref, then gather_repo_facts' commit (its first 12 characters), then the draft's ref (for example 'split of #412 at 3f2a9c1b7d04 S2'); `coverage` (list of (criterion_id, refs)): one per parent criterion; refs is empty when no story covers it; always present; `uncovered` (list of (criterion_id, why)): each criterion no story covers; empty when every one is covered; `order` (list of string): the story refs in the order they can be done; always present; `filing_notes` (list of string): what the person should know when approving the filing: one line per uncovered criterion; empty when every one is covered; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Split plan' with the sections 'Epic', 'Stories', 'Coverage', 'Uncovered criteria', 'Order', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Split the work into ordered stories, as many as the size rule in read_parent's policy_used allows. For a requirements document with no epic yet, the first draft is the epic (ref E1: the document's title, its summary, its criteria and its out-of-scope list in the body), and every story names E1 as parent; when an epic made from it already exists, draft no epic, every story names that epic as parent, and no story repeats one of its children; for an issue, every story names the issue as parent. Each story has a title, a body that states its outcome, its own acceptance criteria and the parent criteria it serves, and blocked_by naming the refs of the stories it waits for; no story repeats an existing child's work or covers something out of scope. Map every parent criterion to the stories that cover it; a criterion no story covers is listed in uncovered with the reason, and each uncovered criterion is a line of filing_notes, so the person sees it when approving. Order the stories so each comes after what it is blocked by. Act on the issues of `review_split` whose owner is `draft_children`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `read_parent`: `source`, `parent`, `out_of_scope`, `assumptions`, `existing_children`, `size`, `policy_used`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_split`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; ref is E1 for an epic, then S1, S2, ...; parent is E1 or the issue of read_parent; source names what the draft came from, the same on every run: read_parent's source ref (the issue's or the document's own id), then 'epic' for the epic, or for a story the ids of the parent criteria it serves (for example '#412 AC1 AC3'); two stories never serve the same set; `coverage` (list of (criterion_id, refs)): one per parent criterion; refs is empty when no story covers it; always present; `uncovered` (list of (criterion_id, why)): each criterion no story covers; empty when every one is covered; `order` (list of string): the story refs in the order they can be done; always present; `filing_notes` (list of string): what the person should know when approving the filing: one line per uncovered criterion; empty when every one is covered; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Split plan' with the sections 'Epic', 'Stories', 'Coverage', 'Uncovered criteria', 'Order', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "The number of stories is within the size rule in read_parent's policy_used, each with acceptance criteria and the parent criteria it serves",
      "Every parent criterion is in coverage, and every one with no ref is in uncovered with a reason",
@@ -1201,7 +1192,7 @@
     "message": "A person stopped the run at stage 'return_issues'."
    }
   },
-  "report #2": {
+  "report #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-1",
@@ -1397,40 +1388,24 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #11": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'read_parent' was not answered in time."
    }
   },
   "read_parent #8": {
-   "kind": "await_human",
-   "body": {
-    "wait_id": "ask-read_parent-2",
-    "stage_id": "read_parent",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Read what to split' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
-   }
-  },
-  "read_parent #9": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-read_parent-2",
@@ -1628,7 +1603,7 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1918,6 +1893,29 @@
     "untested": 0
    },
    "executed_role": "product_owner"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
   },
   "read_parent needs_revision #1": {
    "status": "needs_revision",
@@ -2470,7 +2468,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #1": {
+  "report failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -3462,18 +3460,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "read_parent #1",
    "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v1, recover": [
    "started as v1",
@@ -3578,7 +3576,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4426,18 +4424,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "read_parent #1",
    "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v2, recover": [
    "started as v2",
@@ -4542,7 +4540,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5390,18 +5388,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "read_parent #1",
    "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover": [
    "started as v3",
@@ -5506,7 +5504,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6354,18 +6352,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "read_parent #1",
    "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -6470,7 +6468,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -6547,18 +6545,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "read_parent #1",
    "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -6663,7 +6661,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -8810,12 +8808,12 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"
@@ -9030,22 +9028,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, read_parent answered retry": [
+  "v3, blocked, read_parent expired": [
    "started as v3",
    "read_parent #1",
-   "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> retry",
-   "read_parent #1",
-   "  -> read_parent failed #2",
-   "read_parent #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> read_parent blocked #1",
+   "read_parent #3",
+   "  -> expired",
+   "halt #11",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, approve_issues answered change": [
    "started as v3",
@@ -9154,7 +9148,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9255,7 +9249,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9397,22 +9391,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, read_parent answered retry": [
+  "v3, blocked, sub-flows, read_parent expired": [
    "started as v3",
    "read_parent #1",
-   "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> retry",
-   "read_parent #1",
-   "  -> read_parent failed #2",
-   "read_parent #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> read_parent blocked #1",
+   "read_parent #3",
+   "  -> expired",
+   "halt #11",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, approve_issues answered change": [
    "started as v3",
@@ -9521,7 +9511,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9622,7 +9612,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9764,22 +9754,18 @@
    "read_parent #1",
    "  -> read_parent blocked #1",
    "read_parent #7",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "read_parent #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, docs, read_parent answered retry": [
+  "v3, blocked, sub-flows, docs, read_parent expired": [
    "started as v3",
    "read_parent #1",
-   "  -> read_parent failed #2",
-   "read_parent #4",
-   "  -> retry",
-   "read_parent #1",
-   "  -> read_parent failed #2",
-   "read_parent #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> read_parent blocked #1",
+   "read_parent #3",
+   "  -> expired",
+   "halt #11",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, docs, approve_issues answered change": [
    "started as v3",
@@ -9888,7 +9874,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -9989,7 +9975,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -10011,7 +9997,7 @@
    "  -> read_parent succeeded #2",
    "read_parent #1",
    "  -> read_parent succeeded #2",
-   "read_parent #9",
+   "read_parent #8",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -10452,7 +10438,7 @@
    "  -> read_parent succeeded #2",
    "read_parent #1",
    "  -> read_parent succeeded #2",
-   "read_parent #9",
+   "read_parent #8",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -10893,7 +10879,7 @@
    "  -> read_parent succeeded #2",
    "read_parent #1",
    "  -> read_parent succeeded #2",
-   "read_parent #9",
+   "read_parent #8",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -12291,12 +12277,12 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"
@@ -12346,12 +12332,12 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"
@@ -12405,20 +12391,20 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "  -> report failed #2",
+   "report #4",
    "  -> stop",
    "halt #10",
    "finished: halt:cancelled"

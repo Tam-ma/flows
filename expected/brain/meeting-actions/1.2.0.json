@@ -46,7 +46,7 @@
     "stage_id": "match_backlog",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "For each action item, find an open issue that already covers it, map its owner to a tracker user, and find the epic or parent it belongs to. Draft an issue for each action no issue covers: the action as the title, the quote, the meeting and its date in the body, at most 20,000 characters. Default: an action item with no named owner is filed unassigned and listed as unowned; a named owner who matches no tracker user is filed unassigned and listed as unmapped, with the name in the body; a due date is written in the body only when the notes state one, since an issue has no due-date field here; an action that repeats one from an earlier meeting is covered by its open issue, and when that issue is closed a new issue links it. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Act on the issues of `review_items` whose owner is `match_backlog`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `extract_items`: `source`, `items`, `unowned`, `open_questions`; from `review_items`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source names this meeting and this item, so no other run files the same line: the meeting's title and date as extract_items' source gives them, then the item id (for example 'Planning 2026-12-21 M3'); when the notes give no date, the date the notes were read; `covered` (list of (item, issue, link)): actions an open issue already covers; empty when none is; `owners` (list of (item, named, tracker_user)): tracker_user is empty when no user matches; always present; `unmapped` (list of (item, named)): owners named in the notes that match no tracker user; empty when every one matches; `filing_notes` (list of string): one line per unowned or unmapped action; empty when there is none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "For each action item, find an open issue that already covers it, map its owner to a tracker user, and find the epic or parent it belongs to. Draft an issue for each action no issue covers: the action as the title, the quote, the meeting and its date in the body, at most 20,000 characters. Default: an action item with no named owner is filed unassigned and listed as unowned; a named owner who matches no tracker user is filed unassigned and listed as unmapped, with the name in the body; a due date is written in the body only when the notes state one, since an issue has no due-date field here; an action that repeats one from an earlier meeting is covered by its open issue, and when that issue is closed a new issue links it. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Act on the issues of `review_items` whose owner is `match_backlog`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `extract_items`: `source`, `items`, `unowned`, `open_questions`; from `review_items`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source names the notes and the item, the same on every run: the notes' own id (the tracker document's id, or the file's path; for text given in the request, the meeting's title and date as the notes state them), then the item id (for example 'DOC-88 M3'); `covered` (list of (item, issue, link)): actions an open issue already covers; empty when none is; `owners` (list of (item, named, tracker_user)): tracker_user is empty when no user matches; always present; `unmapped` (list of (item, named)): owners named in the notes that match no tracker user; empty when every one matches; `filing_notes` (list of string): one line per unowned or unmapped action; empty when there is none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every action item is in drafts or covered",
      "No assignee that the notes do not name",
@@ -120,7 +120,7 @@
        "stage_id": "receive_drafts",
        "role": "orchestrator",
        "recommended_tier": "balanced",
-       "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source must name this run's own work, so that no other run files the same 'Filed from' line: for example the meeting with its date and the item, or the scan's commit and the rank. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Then read the tracker once and record the newest issue there now, with its creation time, as the baseline: the read-back counts only issues created after it, which are this run's. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `baseline` (object (issue, link, created_at)): the newest issue in the tracker when this step read it, created_at in ISO 8601 as the tracker gives it; all empty when the tracker has no issue yet; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+       "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
        "acceptance_checks": [
         "Every draft received is in drafts or in invalid, none in both",
         "No two drafts share a source and ref",
@@ -133,8 +133,7 @@
          "role": "orchestrator",
          "tier": "balanced",
          "allowed_tools": [
-          "read",
-          "tracker_read"
+          "read"
          ]
         }
        ],
@@ -176,7 +175,7 @@
     "stage_id": "receive_drafts",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source must name this run's own work, so that no other run files the same 'Filed from' line: for example the meeting with its date and the item, or the scan's commit and the rank. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Then read the tracker once and record the newest issue there now, with its creation time, as the baseline: the read-back counts only issues created after it, which are this run's. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `baseline` (object (issue, link, created_at)): the newest issue in the tracker when this step read it, created_at in ISO 8601 as the tracker gives it; all empty when the tracker has no issue yet; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+    "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source, or with the same source and ref as another draft, is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
     "acceptance_checks": [
      "Every draft received is in drafts or in invalid, none in both",
      "No two drafts share a source and ref",
@@ -189,8 +188,7 @@
       "role": "orchestrator",
       "tier": "balanced",
       "allowed_tools": [
-       "read",
-       "tracker_read"
+       "read"
       ]
      }
     ],
@@ -214,7 +212,7 @@
     "stage_id": "find_duplicates",
     "role": "researcher",
     "recommended_tier": "balanced",
-    "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again; an issue that already carries that line, from an earlier run, is a duplicate. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `baseline`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): on a pass after verify_issues, the refs it found created or mismatched; empty otherwise; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again. An issue that already carries that line was filed from the same item by an earlier run: list it in already_filed (created, or mismatched when its fields differ from the draft) and never file it again. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): the refs an issue already carries the 'Filed from' line of, from an earlier run or from verify_issues on an earlier pass; empty when there are none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every duplicate names an existing issue with a link",
      "issues holds only tracker.issue.create's item fields, and every body ends with its 'Filed from' line",
@@ -331,7 +329,7 @@
     "stage_id": "verify_issues",
     "role": "orchestrator",
     "recommended_tier": "balanced",
-    "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, counting only issues created after receive_drafts' baseline issue: an older issue with the line was not made by this run. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `baseline`, `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every issue of the list is in exactly one of created, mismatched and missing",
      "Every created or mismatched issue has a link read from the tracker",
@@ -373,7 +371,7 @@
     "stage_id": "return_issues",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix), the issue it duplicates, or why it was not filed. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created or found mismatched; nothing_filed when no issue was created; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
+    "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, or why it was not filed. A step that gave no result had its action refused: say which, and that nothing of it was done. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions`. Reply data: `filing_result` (string): filed when at least one issue was created as approved; a mismatched issue is not counted; nothing_filed when no issue was created as approved; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined or none to create); empty when every draft was filed or is a duplicate; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Duplicates', 'Not filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when receive_drafts gave no result.",
     "acceptance_checks": [
      "Every draft received appears once: created, mismatched, duplicate or not filed",
      "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -417,7 +415,7 @@
     "stage_id": "report",
     "role": "tech_writer",
     "recommended_tier": "balanced",
-    "brief": "Report per item: the issue it became or already had (with its link), the issue it became with fields that differ from the approved list (mismatched, with each field, for a person to fix), or why it was not filed; then the decisions and open questions, the unowned actions, and the owners named who match no tracker user. Add nothing the steps read do not say. Reads from `extract_items`: `source`, `items`, `unowned`, `open_questions`; from `match_backlog`: `drafts`, `covered`, `owners`, `unmapped`, `policy_used`, `open_questions`; from `file_actions`: `created`, `mismatched`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `per_item` (list of (item, issue, link, state: filed | mismatched | covered | duplicate | not_filed, why)): one per action item; always present; `unmapped` (list of (item, named)): as match_backlog gave them; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "brief": "Report per item: the issue it became or already had (with its link), the issue it became with fields that differ from the approved list (mismatched, with each field, for a person to fix; never counted as filed), or why it was not filed; then the decisions and open questions, the unowned actions, and the owners named who match no tracker user. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `extract_items`: `source`, `items`, `unowned`, `open_questions`; from `match_backlog`: `drafts`, `covered`, `owners`, `unmapped`, `policy_used`, `open_questions`; from `file_actions`: `created`, `mismatched`, `duplicates`, `not_filed`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `per_item` (list of (item, issue, link, state: filed | mismatched | covered | duplicate | not_filed, why)): one per action item; always present; `unmapped` (list of (item, named)): as match_backlog gave them; empty when there are none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
     "acceptance_checks": [
      "Every item of not_done says why",
      "Every open question of the steps read is in left or open_questions",
@@ -482,37 +480,30 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
    }
   },
   "extract_items #4": {
-   "kind": "await_human",
+   "kind": "escalate",
    "body": {
-    "wait_id": "ask-extract_items-1",
     "stage_id": "extract_items",
-    "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Extract the action items' needs a decision (action_denied). What should happen next?",
-    "options": [
-     {
-      "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
-     },
-     {
-      "id": "stop",
-      "label": "Stop"
-     }
-    ],
-    "expires": "never"
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'extract_items'."
+   }
+  },
+  "report #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "blocked",
+    "message": "The action of stage 'report' was refused."
    }
   },
   "extract_items #5": {
@@ -564,7 +555,7 @@
     "stage_id": "match_backlog",
     "role": "product_owner",
     "recommended_tier": "balanced",
-    "brief": "For each action item, find an open issue that already covers it, map its owner to a tracker user, and find the epic or parent it belongs to. Draft an issue for each action no issue covers: the action as the title, the quote, the meeting and its date in the body, at most 20,000 characters. Default: an action item with no named owner is filed unassigned and listed as unowned; a named owner who matches no tracker user is filed unassigned and listed as unmapped, with the name in the body; a due date is written in the body only when the notes state one, since an issue has no due-date field here; an action that repeats one from an earlier meeting is covered by its open issue, and when that issue is closed a new issue links it. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Act on the issues of `review_items` whose owner is `match_backlog`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `extract_items`: `source`, `items`, `unowned`, `open_questions`; from `review_items`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source names this meeting and this item, so no other run files the same line: the meeting's title and date as extract_items' source gives them, then the item id (for example 'Planning 2026-12-21 M3'); when the notes give no date, the date the notes were read; `covered` (list of (item, issue, link)): actions an open issue already covers; empty when none is; `owners` (list of (item, named, tracker_user)): tracker_user is empty when no user matches; always present; `unmapped` (list of (item, named)): owners named in the notes that match no tracker user; empty when every one matches; `filing_notes` (list of string): one line per unowned or unmapped action; empty when there is none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+    "brief": "For each action item, find an open issue that already covers it, map its owner to a tracker user, and find the epic or parent it belongs to. Draft an issue for each action no issue covers: the action as the title, the quote, the meeting and its date in the body, at most 20,000 characters. Default: an action item with no named owner is filed unassigned and listed as unowned; a named owner who matches no tracker user is filed unassigned and listed as unmapped, with the name in the body; a due date is written in the body only when the notes state one, since an issue has no due-date field here; an action that repeats one from an earlier meeting is covered by its open issue, and when that issue is closed a new issue links it. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Act on the issues of `review_items` whose owner is `match_backlog`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `extract_items`: `source`, `items`, `unowned`, `open_questions`; from `review_items`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source names the notes and the item, the same on every run: the notes' own id (the tracker document's id, or the file's path; for text given in the request, the meeting's title and date as the notes state them), then the item id (for example 'DOC-88 M3'); `covered` (list of (item, issue, link)): actions an open issue already covers; empty when none is; `owners` (list of (item, named, tracker_user)): tracker_user is empty when no user matches; always present; `unmapped` (list of (item, named)): owners named in the notes that match no tracker user; empty when every one matches; `filing_notes` (list of string): one line per unowned or unmapped action; empty when there is none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
     "acceptance_checks": [
      "Every action item is in drafts or covered",
      "No assignee that the notes do not name",
@@ -647,6 +638,35 @@
     "message": "A person stopped the flow of stage 'file_actions'."
    }
   },
+  "return_issues #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-return_issues-2",
+    "stage_id": "return_issues",
+    "kind": "escalation",
+    "reason_code": "output_invalid",
+    "question": "'Return the issues' needs a decision (output_invalid). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #4": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'return_issues'."
+   }
+  },
   "match_backlog #3": {
    "kind": "await_human",
    "body": {
@@ -669,7 +689,7 @@
     "expires": "never"
    }
   },
-  "halt #4": {
+  "halt #5": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -698,7 +718,7 @@
     "expires": "never"
    }
   },
-  "halt #5": {
+  "halt #6": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -727,7 +747,7 @@
     "expires": "never"
    }
   },
-  "halt #6": {
+  "halt #7": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -778,14 +798,14 @@
     "expires": "never"
    }
   },
-  "halt #7": {
+  "halt #8": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
     "message": "A person stopped the run at stage 'verify_issues'."
    }
   },
-  "return_issues #2": {
+  "return_issues #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_issues-2",
@@ -807,14 +827,7 @@
     "expires": "never"
    }
   },
-  "halt #8": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'return_issues'."
-   }
-  },
-  "report #2": {
+  "report #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-1",
@@ -933,15 +946,21 @@
     "options": [
      {
       "id": "retry",
-      "label": "Try again",
-      "orchestrator": true
+      "label": "Try again"
      },
      {
-      "id": "stop",
-      "label": "Stop"
+      "id": "abort",
+      "label": "Stop the run"
      }
     ],
-    "expires": "never"
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #10": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'extract_items' was not answered in time."
    }
   },
   "extract_items #9": {
@@ -950,8 +969,8 @@
     "wait_id": "ask-extract_items-2",
     "stage_id": "extract_items",
     "kind": "escalation",
-    "reason_code": "action_denied",
-    "question": "'Extract the action items' needs a decision (action_denied). What should happen next?",
+    "reason_code": "output_invalid",
+    "question": "'Extract the action items' needs a decision (output_invalid). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -966,14 +985,14 @@
     "expires": "never"
    }
   },
-  "extract_items #10": {
+  "return_issues #4": {
    "kind": "await_human",
    "body": {
-    "wait_id": "ask-extract_items-2",
-    "stage_id": "extract_items",
+    "wait_id": "ask-return_issues-3",
+    "stage_id": "return_issues",
     "kind": "escalation",
     "reason_code": "output_invalid",
-    "question": "'Extract the action items' needs a decision (output_invalid). What should happen next?",
+    "question": "'Return the issues' needs a decision (output_invalid). What should happen next?",
     "options": [
      {
       "id": "retry",
@@ -1098,7 +1117,7 @@
     "expires": "never"
    }
   },
-  "return_issues #3": {
+  "return_issues #5": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-return_issues-3",
@@ -1120,7 +1139,7 @@
     "expires": "never"
    }
   },
-  "report #3": {
+  "report #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-report-2",
@@ -1349,6 +1368,29 @@
    "report": {
     "extract_result": "some"
    },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
    "acceptance": {
     "criteria": 2,
     "met": 1,
@@ -1702,7 +1744,7 @@
    },
    "executed_role": "tech_writer"
   },
-  "report failed #1": {
+  "report failed #2": {
    "status": "failed",
    "documents": [
     {
@@ -1758,6 +1800,41 @@
     "issues": "0000000000000000000000000000000000000000000000000000000000000000"
    },
    "executed_role": "researcher"
+  },
+  "find_duplicates succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "every action already has an issue with its Filed from line"
+    }
+   ],
+   "result": "none",
+   "report": {
+    "issues_result": "some"
+   },
+   "hashes": {
+    "issues": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "researcher"
+  },
+  "return_issues succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the one issue found is mismatched, so nothing counts as filed"
+    }
+   ],
+   "result": "nothing_filed",
+   "report": {
+    "filing_result": "filed"
+   },
+   "executed_role": "tech_writer"
   },
   "review_items succeeded #2": {
    "status": "succeeded",
@@ -2341,18 +2418,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v1, denied": [
    "started as v1",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v1, recover": [
    "started as v1",
@@ -2418,7 +2495,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -2967,18 +3044,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v2, denied": [
    "started as v2",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v2, recover": [
    "started as v2",
@@ -3044,7 +3121,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -3593,18 +3670,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover": [
    "started as v3",
@@ -3670,7 +3747,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4219,18 +4296,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows": [
    "started as v3",
@@ -4296,7 +4373,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4354,18 +4431,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #3",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
   "v3, denied, sub-flows, docs": [
    "started as v3",
    "extract_items #1",
    "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "finished: escalate:blocked"
   ],
   "v3, recover, sub-flows, docs": [
    "started as v3",
@@ -4431,7 +4508,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -4469,6 +4546,74 @@
    "file-tracker-issues@1.1.0: find_duplicates #2",
    "  -> stop",
    "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, a rerun of the same notes finds the issues it filed before": [
+   "started as v1",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, the only issue created differs from the approved list": [
+   "started as v1",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -4563,6 +4708,74 @@
    "halt #3",
    "finished: halt:cancelled"
   ],
+  "v3, a rerun of the same notes finds the issues it filed before": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the item review asks for changes once": [
    "started as v3",
    "extract_items #1",
@@ -4635,6 +4848,74 @@
    "file-tracker-issues@1.1.0: find_duplicates #2",
    "  -> stop",
    "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, a rerun of the same notes finds the issues it filed before, sub-flows": [
+   "started as v1",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, the only issue created differs from the approved list, sub-flows": [
+   "started as v1",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -4729,6 +5010,74 @@
    "halt #3",
    "finished: halt:cancelled"
   ],
+  "v1, a rerun of the same notes finds the issues it filed before, sub-flows, docs": [
+   "started as v1",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, the only issue created differs from the approved list, sub-flows, docs": [
+   "started as v1",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
   "v1, routing only: the item review asks for changes once, sub-flows, docs": [
    "started as v1",
    "extract_items #1",
@@ -4801,6 +5150,74 @@
    "file-tracker-issues@1.1.0: find_duplicates #2",
    "  -> stop",
    "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -4895,6 +5312,74 @@
    "halt #3",
    "finished: halt:cancelled"
   ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, docs": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, docs": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the item review asks for changes once, sub-flows, docs": [
    "started as v3",
    "extract_items #1",
@@ -4960,7 +5445,7 @@
    "  -> match_backlog failed #1",
    "match_backlog #3",
    "  -> stop",
-   "halt #4",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, review_items fails": [
@@ -4977,7 +5462,7 @@
    "  -> review_items failed #1",
    "review_items #2",
    "  -> stop",
-   "halt #5",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, receive_drafts fails": [
@@ -4996,7 +5481,7 @@
    "  -> receive_drafts failed #1",
    "file-tracker-issues@1.1.0: receive_drafts #2",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #6",
+   "file-tracker-issues@1.1.0: halt #7",
    {
     "sub-flows ended": [
      {
@@ -5096,7 +5581,7 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #2",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #7",
+   "file-tracker-issues@1.1.0: halt #8",
    {
     "sub-flows ended": [
      {
@@ -5132,9 +5617,9 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #2",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -5176,12 +5661,12 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -5208,7 +5693,7 @@
    "  -> review_items succeeded #3",
    "review_items #3",
    "  -> stop",
-   "halt #5",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, pass, approve_issues answered change": [
@@ -5309,22 +5794,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, extract_items answered retry": [
+  "v3, blocked, extract_items expired": [
    "started as v3",
    "extract_items #1",
-   "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> retry",
-   "extract_items #1",
-   "  -> extract_items failed #2",
-   "extract_items #9",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> extract_items blocked #1",
+   "extract_items #3",
+   "  -> expired",
+   "halt #10",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, approve_issues answered change": [
    "started as v3",
@@ -5394,7 +5875,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5456,7 +5937,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5560,22 +6041,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, extract_items answered retry": [
+  "v3, blocked, sub-flows, extract_items expired": [
    "started as v3",
    "extract_items #1",
-   "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> retry",
-   "extract_items #1",
-   "  -> extract_items failed #2",
-   "extract_items #9",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> extract_items blocked #1",
+   "extract_items #3",
+   "  -> expired",
+   "halt #10",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, approve_issues answered change": [
    "started as v3",
@@ -5645,7 +6122,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5707,7 +6184,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5811,22 +6288,18 @@
    "extract_items #1",
    "  -> extract_items blocked #1",
    "extract_items #8",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> abort",
+   "extract_items #4",
+   "finished: escalate:aborted_by_person"
   ],
-  "v3, denied, sub-flows, docs, extract_items answered retry": [
+  "v3, blocked, sub-flows, docs, extract_items expired": [
    "started as v3",
    "extract_items #1",
-   "  -> extract_items failed #2",
-   "extract_items #4",
-   "  -> retry",
-   "extract_items #1",
-   "  -> extract_items failed #2",
-   "extract_items #9",
-   "  -> stop",
-   "halt #1",
-   "finished: halt:cancelled"
+   "  -> extract_items blocked #1",
+   "extract_items #3",
+   "  -> expired",
+   "halt #10",
+   "finished: halt:wait_expired"
   ],
   "v3, recover, sub-flows, docs, approve_issues answered change": [
    "started as v3",
@@ -5896,7 +6369,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5958,7 +6431,7 @@
    "report #1",
    "  -> report needs_revision #1",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
    "  -> report succeeded #1",
    "complete #1",
@@ -5980,7 +6453,7 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #10",
+   "extract_items #9",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -6004,6 +6477,150 @@
    "file-tracker-issues@1.1.0: find_duplicates #2",
    "  -> stop",
    "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, find_duplicates answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, approve_issues answered change": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, approve_issues answered none": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, return_issues answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -6111,7 +6728,7 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #10",
+   "extract_items #9",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -6135,6 +6752,150 @@
    "file-tracker-issues@1.1.0: find_duplicates #2",
    "  -> stop",
    "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, find_duplicates answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, approve_issues answered change": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, approve_issues answered none": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, return_issues answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -6242,7 +7003,7 @@
    "  -> extract_items succeeded #2",
    "extract_items #1",
    "  -> extract_items succeeded #2",
-   "extract_items #10",
+   "extract_items #9",
    "  -> stop",
    "halt #1",
    "finished: halt:cancelled"
@@ -6266,6 +7027,150 @@
    "file-tracker-issues@1.1.0: find_duplicates #2",
    "  -> stop",
    "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, a rerun of the same notes finds the issues it filed before, sub-flows, docs, find_duplicates answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #3",
+   "file-tracker-issues@1.1.0: find_duplicates #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #2",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, docs, approve_issues answered change": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> change",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #2",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #4",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, docs, approve_issues answered none": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> none",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "halted"
+     }
+    ]
+   },
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, the only issue created differs from the approved list, sub-flows, docs, return_issues answered retry": [
+   "started as v3",
+   "extract_items #1",
+   "  -> extract_items succeeded #1",
+   "match_backlog #1",
+   "  -> match_backlog succeeded #1",
+   "review_items #1",
+   "  -> review_items succeeded #1",
+   "file_actions #1",
+   "  -> receive_drafts succeeded #1",
+   "file-tracker-issues@1.1.0: find_duplicates #1",
+   "  -> find_duplicates succeeded #1",
+   "file-tracker-issues@1.1.0: approve_issues #1",
+   "  -> create",
+   "file-tracker-issues@1.1.0: create_issues #1",
+   "  -> create_issues succeeded #1",
+   "file-tracker-issues@1.1.0: verify_issues #1",
+   "  -> verify_issues succeeded #1",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #1",
+   "  -> return_issues succeeded #2",
+   "file-tracker-issues@1.1.0: return_issues #2",
+   "  -> stop",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -6398,7 +7303,7 @@
    "  -> match_backlog failed #1",
    "match_backlog #4",
    "  -> stop",
-   "halt #4",
+   "halt #5",
    "finished: halt:cancelled"
   ],
   "v3, review_items fails, review_items answered retry": [
@@ -6423,7 +7328,7 @@
    "  -> review_items failed #1",
    "review_items #4",
    "  -> stop",
-   "halt #5",
+   "halt #6",
    "finished: halt:cancelled"
   ],
   "v3, receive_drafts fails, receive_drafts answered retry": [
@@ -6450,7 +7355,7 @@
    "  -> receive_drafts failed #1",
    "file-tracker-issues@1.1.0: receive_drafts #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #6",
+   "file-tracker-issues@1.1.0: halt #7",
    {
     "sub-flows ended": [
      {
@@ -6596,7 +7501,7 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #7",
+   "file-tracker-issues@1.1.0: halt #8",
    {
     "sub-flows ended": [
      {
@@ -6670,7 +7575,7 @@
    "  -> verify_issues failed #1",
    "file-tracker-issues@1.1.0: verify_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #7",
+   "file-tracker-issues@1.1.0: halt #8",
    {
     "sub-flows ended": [
      {
@@ -6710,9 +7615,9 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #3",
+   "file-tracker-issues@1.1.0: return_issues #5",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -6744,9 +7649,9 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #2",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -6782,7 +7687,7 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #2",
+   "file-tracker-issues@1.1.0: return_issues #3",
    "  -> retry",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
@@ -6790,9 +7695,9 @@
    "  -> return_issues failed #1",
    "file-tracker-issues@1.1.0: return_issues #1",
    "  -> return_issues failed #1",
-   "file-tracker-issues@1.1.0: return_issues #3",
+   "file-tracker-issues@1.1.0: return_issues #5",
    "  -> stop",
-   "file-tracker-issues@1.1.0: halt #8",
+   "file-tracker-issues@1.1.0: halt #4",
    {
     "sub-flows ended": [
      {
@@ -6838,12 +7743,12 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -6874,12 +7779,12 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -6914,20 +7819,20 @@
     ]
    },
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #2",
+   "  -> report failed #2",
+   "report #3",
    "  -> retry",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
+   "  -> report failed #2",
    "report #1",
-   "  -> report failed #1",
-   "report #3",
+   "  -> report failed #2",
+   "report #4",
    "  -> stop",
    "halt #9",
    "finished: halt:cancelled"
@@ -6962,7 +7867,7 @@
    "  -> review_items succeeded #3",
    "review_items #5",
    "  -> stop",
-   "halt #5",
+   "halt #6",
    "finished: halt:cancelled"
   ]
  }
