@@ -794,7 +794,8 @@ class DeliveryCalls(unittest.TestCase):
                                     reader("confirm", ["ship"], self.PUSHED))[0], "verify"), merged, "a merge is checked by merged")
         # Only the whole field name counts.
         for text in ("Check commit and mergedAt.", "Check commit and merged_at.", "Check commit and merged2.", "Check commit and Merged.",
-                     "Check commit and merged\u00c9.", "Check commit and \u00e9merged."):
+                     "Check commit and merged\u00c9.", "Check commit and \u00e9merged.",
+                     "Check commit and merged\u0307.", "Check commit and \u0301merged.", "Check commit and merged\u20d7."):
             with self.subTest(text=text):
                 self.assertEqual(rule(brain(gate("ok", "forge.pr.merge.default"), deliver("ship", "merge"),
                                             reader("confirm", ["ship"], text))[0], "verify"), merged)

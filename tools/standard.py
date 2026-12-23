@@ -73,6 +73,7 @@ wrote there.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from approvals import DIAL, Matrix, call_actions, called, does, name, said
 import routes
@@ -421,7 +422,17 @@ def reads_delivery_result(reader: dict, stage: dict | None) -> bool:
     brief = reader.get("brief")
     brief = brief.get("fill") if isinstance(brief, dict) else brief  # a filled brief: its template
     text = " ".join(x for x in [brief, *checks] if isinstance(x, str))
-    return all(re.search(rf"(?<!\w){f}(?!\w)", text) for f in DELIVERY[key])  # whole names only (Unicode \w)
+    text = unicodedata.normalize("NFC", text)
+    return all(whole_name(f, text) for f in DELIVERY[key])
+
+
+def whole_name(name: str, text: str) -> bool:
+    """`name` appears in `text` as a whole name: no letter, digit, underscore or combining mark touches either end."""
+    for m in re.finditer(re.escape(name), text):
+        before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
+        if not any(c and (re.match(r"\w", c) or unicodedata.category(c).startswith("M")) for c in (before, after)):
+            return True
+    return False
 
 
 def failure_kind(stage: dict) -> str | None:
