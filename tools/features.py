@@ -257,6 +257,15 @@ def sends_release(spec: dict) -> bool:
     return sends_call(spec, "tracker_action", RELEASE_KEY)
 
 
+PR_DELIVERY_CALLS = (("git_action", "merge_pull_request"), ("tracker_action", "forge.pr.checks.wait"))
+PR_DELIVERY = "a stage's call sends git_action merge_pull_request or tracker_action forge.pr.checks.wait"
+
+
+def sends_pr_delivery(spec: dict) -> bool:
+    """A stage of `spec` merges the run's pull request on the code host or waits for its checks (pr-delivery)."""
+    return any(sends_call(spec, kind, key) for kind, key in PR_DELIVERY_CALLS)
+
+
 def seen(shape: list[str], doc: dict) -> bool:
     """One object in `doc` has every path of `shape`. A shape of `stages.` paths is looked for only on the
     stages of the catalog specs."""
@@ -285,6 +294,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["delivery-result"] = DELIVERY
     if tier == "brain" and "release-publish" in reg["features"] and any(sends_release(spec) for spec in catalog_specs(doc)):
         out["release-publish"] = RELEASE
+    if tier == "brain" and "pr-delivery" in reg["features"] and any(sends_pr_delivery(spec) for spec in catalog_specs(doc)):
+        out["pr-delivery"] = PR_DELIVERY
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):
