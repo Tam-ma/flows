@@ -75,7 +75,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -92,7 +92,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -124,7 +124,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -137,7 +137,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -150,7 +150,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -215,7 +215,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -232,7 +232,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -248,9 +248,7 @@
                     "goto": "check_worktree",
                     "loop": "person"
                   },
-                  "stop": {
-                    "goto": "report"
-                  }
+                  "stop": "halt"
                 }
               }
             }
@@ -318,7 +316,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -335,7 +333,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -343,7 +341,7 @@
             },
             "instrument": "next",
             "already_logged": {
-              "goto": "report"
+              "end": "nothing_to_do"
             }
           }
         },
@@ -401,7 +399,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -418,7 +416,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -1191,6 +1189,32 @@
           }
         },
         {
+          "stage_id": "report_stopped",
+          "title": "Report why the run stopped before the plan was approved",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `find_blind_spot`: `need`, `open_questions` (absent when it did not run); from `plan_instrumentation`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "stopped_at names a step of this run",
+            "changed lists every file git shows changed by the run",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "check_worktree",
+            "find_blind_spot",
+            "plan_instrumentation"
+          ],
+          "only_on_fail": true
+        },
+        {
           "stage_id": "report",
           "title": "Report what was done and what is left",
           "role": "tech_writer",
@@ -1282,7 +1306,10 @@
           ],
           "only_on_fail": true
         }
-      ]
+      ],
+      "outcomes": {
+        "nothing_to_do": "complete"
+      }
     },
     "tamma:needsEngine": [
       "calls-and-fill",

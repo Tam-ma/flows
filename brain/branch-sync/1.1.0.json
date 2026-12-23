@@ -96,7 +96,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -113,7 +113,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -121,7 +121,7 @@
             },
             "behind": "next",
             "up_to_date": {
-              "goto": "report"
+              "end": "nothing_to_do"
             },
             "dirty": {
               "ask": {
@@ -132,9 +132,7 @@
                     "goto": "inspect_branch",
                     "loop": "person"
                   },
-                  "stop": {
-                    "goto": "report"
-                  }
+                  "stop": "halt"
                 }
               }
             },
@@ -147,15 +145,11 @@
                     "goto": "inspect_branch",
                     "loop": "person"
                   },
-                  "stop": {
-                    "goto": "report"
-                  }
+                  "stop": "halt"
                 }
               }
             },
-            "cannot_push": {
-              "goto": "report"
-            }
+            "cannot_push": "halt"
           }
         },
         {
@@ -182,7 +176,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -195,7 +189,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -208,7 +202,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -279,7 +273,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -296,7 +290,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -309,9 +303,7 @@
                 "reason": "merge_not_allowed",
                 "choices": {
                   "merge_anyway": "next",
-                  "stop": {
-                    "goto": "report"
-                  }
+                  "stop": "halt"
                 }
               }
             }
@@ -414,21 +406,7 @@
             },
             "clean": "next",
             "conflicts": "next",
-            "hash_changed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "sync_changed_after_approval",
-                "choices": {
-                  "again": {
-                    "goto": "inspect_branch",
-                    "loop": "person"
-                  },
-                  "stop": {
-                    "goto": "report"
-                  }
-                }
-              }
-            }
+            "hash_changed": "halt"
           }
         },
         {
@@ -1028,6 +1006,30 @@
           }
         },
         {
+          "stage_id": "report_stopped",
+          "title": "Report why the run stopped before the merge was approved",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run stopped before the merge was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `inspect_branch`: `state`, `open_questions` (absent when it did not run); from `plan_sync`: `merge`, `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "stopped_at names a step of this run",
+            "changed lists every file git shows changed by the run",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inspect_branch",
+            "plan_sync"
+          ],
+          "only_on_fail": true
+        },
+        {
           "stage_id": "report",
           "title": "Report the sync",
           "role": "tech_writer",
@@ -1167,7 +1169,10 @@
           ],
           "only_on_fail": true
         }
-      ]
+      ],
+      "outcomes": {
+        "nothing_to_do": "complete"
+      }
     },
     "tamma:needsEngine": [
       "calls-and-fill",
