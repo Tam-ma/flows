@@ -25,7 +25,9 @@ earlier output; nor does a step that is an action, not an AI turn. The summary a
 change when Desktop does. Desktop also forwards the stages a step names in an explicit `reads_stages` field.
 
 A `fill` (a call's params, a brief or a question given as {"fill": "... {stage.field} ..."}) is filled by the client
-itself from the stages it names (engine 9, calls-and-fill): a step gets what its fills name, AI turn or not.
+itself from the stages it names (engine 9, calls-and-fill): a step gets what its fills name, AI turn or not. So is a
+call's `items` (engine 14, {"items": {"from": "stage.field"}}): the client reads that list from its own output of the
+stage.
 
 Desktop 0.1.69 (tamma-desktop#1056) released that forwarding, and the pull request that moved `released` for
 tamma-desktop in flows.json to it set READS_STAGES = True. It does two things: Desktop's forwarding of declared
@@ -100,9 +102,21 @@ def load_readings(path: Path = READINGS) -> dict[str, dict[str, list[str]]]:
 
 
 
+FIELD = re.compile(r"[a-z][a-z0-9_-]{0,31}")  # CatalogIds.IsValid
+
+
+def split(path) -> tuple[str, str] | None:
+    """tamma's CatalogPlaceholders.Split (5444175a): (stage, field) of "stage.field", split at the last dot. A stage id
+    may hold dots; a field is an id; neither is empty. None for anything else."""
+    if not isinstance(path, str) or path.rfind(".") <= 0 or not FIELD.fullmatch(path[path.rfind(".") + 1:]):
+        return None
+    return path[:path.rfind(".")], path[path.rfind(".") + 1:]
+
+
 def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
-    """The stages the `fill` texts anywhere in `value` (a stage, or part of one) name. A placeholder names the
-    longest of the flow's stage `ids` it starts with; without one, what comes before its first dot."""
+    """The stages the `fill` texts and the `items` lists anywhere in `value` (a stage, or part of one) name. A
+    placeholder names the longest of the flow's stage `ids` it starts with; without one, what comes before its
+    first dot. An `items` list's `from` is split at its last dot, as tamma does (split)."""
     ids = tuple(ids)
     found: list[str] = []
 
@@ -115,6 +129,8 @@ def fills(value, ids: Iterable[str] = ()) -> tuple[str, ...]:
             for k, x in v.items():
                 if k == "fill" and isinstance(x, str):
                     found.extend(source(m.group(0)[1:-1]) for m in re.finditer(r"\{[A-Za-z0-9._:-]+\.[A-Za-z0-9_]+\}", x))
+                elif k == "items" and isinstance(x, dict) and (path := split(x.get("from"))):
+                    found.append(path[0])
                 else:
                     walk(x)
         elif isinstance(v, list):
@@ -225,11 +241,48 @@ def lite_paths(playbook: dict, limit: int = 500) -> list[list[str]]:
     return out
 
 
+def item_sources(stage: dict) -> list:
+    """The `items` param of each of a stage's calls (`call` and `after`) that has one, as written."""
+    calls = [stage.get("call"), *(stage.get("after") if isinstance(stage.get("after"), list) else [])]
+    return [c["params"]["items"] for c in calls
+            if isinstance(c, dict) and isinstance(c.get("params"), dict) and "items" in c["params"]]
+
+
+def item_findings(doc: dict) -> list[str]:
+    """What tamma refuses in a call's items (CatalogFlowPolicy.Calls.cs ValidateParam, 5444175a): anything but an
+    object whose one property, from, is stage.field; a stage not in the calling stage's reads_stages; a gate, one with
+    questions_from too. Also a stage the flow does not have. Whether the stage can run before the call is left to the
+    reads_stages rules (features.reads_stages_problems, or routes in a routed flow), as the engine leaves it: a stage
+    after the call that a revise sends back to it is read on the next round. Stage ids only."""
+    spec = (doc.get("customProperties") or {}).get("tamma:catalogSpec")
+    stages = [s for s in (spec.get("stages") or []) if isinstance(s, dict)] if isinstance(spec, dict) else []
+    ids = [s.get("stage_id") for s in stages]
+    out = []
+    for s in stages:
+        reads = s.get("reads_stages") if isinstance(s.get("reads_stages"), list) else []
+        for items in item_sources(s):
+            source = items.get("from") if isinstance(items, dict) and set(items) == {"from"} else None
+            path = split(source) if isinstance(source, str) else None
+            at = f"step {s.get('stage_id')}: its call's items"
+            if path is None:
+                out.append(f'{at} are not {{"from": "stage.field"}} and nothing else')
+            elif path[0] not in ids:
+                out.append(f"{at} name {path[0]}, a stage the flow does not have")
+            elif path[0] not in reads:
+                out.append(f"{at} name {path[0]}, which is not in its reads_stages")
+            elif stages[ids.index(path[0])].get("kind") == "gate":
+                out.append(f"{at} name {path[0]}, a gate, which has no list")
+    return out
+
+
 def findings(tier: str, doc: dict, readings: dict[str, dict] | None = None, name: str = "") -> list[str]:
-    """The step-output findings of a Brain flow version (`name` is '<id>/<version>') or a Lite pack, as text."""
+    """The step-output findings of a Brain flow version (`name` is '<id>/<version>') or a Lite pack, as text: with a
+    Brain version, first what is wrong with its calls' items (item_findings)."""
     readings = readings or {}
     seen: dict[str, None] = {}
     if tier == "brain":
+        for f in item_findings(doc):
+            seen[f] = None
         for f in run_findings(brain_steps(doc, readings.get(f"brain/{name}")) or []):
             seen[text(f)] = None
     elif tier == "lite":

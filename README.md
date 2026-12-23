@@ -323,7 +323,8 @@ declare `requires.engine` at least as high as every field it uses needs; the pro
 from the product clone. A Brain version using `reads_stages`, for example, needs `>=3`: an older cell drops the
 field without a word. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
-`work` and `review_vote` stages; ids of letters, digits and `. _ - :`, at most 64 characters; no gate, itself or
+`work` and `review_vote` stages, a stage with `call`, a `sub_flow` stage and a gate that shows a filled text or
+questions; ids of letters, digits and `. _ - :`, at most 64 characters; no gate without `questions_from`, itself or
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
 A version that uses routes follows the routing rules below instead. A field set to `null` or `false` counts as
 not used, as in tamma.
