@@ -268,6 +268,17 @@ def sends_teardown(spec: dict) -> bool:
     return sends_call(spec, "tracker_action", TEARDOWN_KEY)
 
 
+TRACKER_READ = "a read_only stage's allowed_tools include tracker_read"
+
+
+def reads_tracker_read_only(spec: dict) -> bool:
+    """A read_only stage of `spec` may use tracker_read (read-only-tracker-read): Desktop 0.1.71 holds a read_only
+    step to reading, but its tracker_read reaches only GitHub issues there; the local tracker comes in 0.1.72."""
+    return any(isinstance(st, dict) and st.get("read_only") is True and isinstance(st.get("allowed_tools"), list)
+               and "tracker_read" in st["allowed_tools"]
+               for st in (spec.get("stages") if isinstance(spec.get("stages"), list) else []))
+
+
 TEARDOWN_FIELD = f"tracker_action {TEARDOWN_KEY}"
 TEARDOWN_ENGINE = 18
 
@@ -330,6 +341,8 @@ def used(tier: str, doc: dict, reg: dict, shared_ids=frozenset()) -> dict[str, s
         out["release-publish"] = RELEASE
     if tier == "brain" and "preview-teardown" in reg["features"] and any(sends_teardown(spec) for spec in catalog_specs(doc)):
         out["preview-teardown"] = TEARDOWN
+    if tier == "brain" and "read-only-tracker-read" in reg["features"] and any(reads_tracker_read_only(spec) for spec in catalog_specs(doc)):
+        out["read-only-tracker-read"] = TRACKER_READ
     if tier == "brain" and "subflow-call" in reg["features"]:
         named = (doc.get("requires") or {}).get("flows") or {}
         if isinstance(named, dict) and set(named) & set(shared_ids):

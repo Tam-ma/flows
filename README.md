@@ -310,6 +310,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `calls-and-fill` | Full engine 9: exact calls without a model, texts the client fills, questions the client keeps (the client declares `calls_and_fill`) | `call`, `after`, `questions_from`, or a `fill` brief or question on a catalog spec's stage (Brain only); an ask's `questions_from` inside `routes` is not looked for |
 | `release-publish` | Full engine 16: a step sends a `git.release.publish` call, which publishes a release at an exact tag and commit (the client declares `release_publish`; no Desktop release has it yet) | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=16` (checked against tamma's engine table, which must name the call at the released pin) |
 | `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
+| `read-only-tracker-read` | Desktop 0.1.72: a `read_only` step that reads the tracker. Desktop 0.1.71 holds a read_only step to reading, but its `tracker_read` reaches only GitHub issues there; Tamma's local tracker comes in 0.1.72 (no Desktop release has it yet) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -536,7 +537,9 @@ any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.js
 check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
 adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
 `requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
-check finds each of them in `CatalogStageSpec`.
+check finds each of them in `CatalogStageSpec`. A `read_only` step holds to tamma's rules for it: a work or
+review_vote step with no approved action, whose tools are only `read`, `grep`, `glob` and `bash`, and from engine 18
+(Tam-ma/tamma#853) also `git_read`, `forge_read` and `tracker_read`.
 
 A fact this repository keeps about a step therefore goes beside the flow. [`procedure-steps.json`](procedure-steps.json)
 says, by flow, version and stage id, which step runs an approved action by the project's recorded procedure
@@ -577,6 +580,17 @@ The rules read structure, not words, with these limits:
 - The `orchestrator` rule holds only the choices the engine lets the Orchestrator pick: tamma's AskWaitOf and
   KeepsGoing (CatalogFlowPolicy.Routes.cs:451-455 and :463-474 at 74cb1fb) offer halt, end, escalate, a goto to an
   undo stage or to one that may run nothing, and a capped goto whose else does not keep going to a person only.
+
+`infra.apply`, `infra.apply.production` and `dns.apply` can delete or replace what is live. A step that runs one by
+procedure is reachable only through an earlier plan step that saves the tool's plan with its hash, reads it in
+machine-readable form (`terraform show -json`, or the provider's change set) and declares the result `removes` when
+anything would be deleted or replaced, or when the plan cannot be read in full. Its `removes` route is a question
+only a person answers (no `answers`), listing what would be removed, and none of its choices, nor the plan step's
+failures, leads on to the apply: while `infra.destroy` is off, a yes ends the run with the plan handed over. The plan
+step always runs (no `when`, `for_each`, `sub_flow` or `finally`). The run does not come back to the apply, or go on
+from such an apply to one of another action, without passing a plan step again, and an undo or finally step never runs one. The apply step checks the saved plan's hash and
+applies exactly that plan. The structure check holds the route rules (`removal_gap` in `tools/standard.py`); the
+plan's reading and the hash are in the step briefs, and review reads them.
 
 ## Calling other flows
 
