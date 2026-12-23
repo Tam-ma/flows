@@ -897,7 +897,7 @@
               "goto": "report_not_delivered"
             },
             "failed": {
-              "goto": "check_pull_request"
+              "goto": "wait_for_checks"
             }
           }
         },
@@ -918,7 +918,9 @@
           },
           "routes": {
             "passed": "next",
-            "checks_failed": "next",
+            "checks_failed": {
+              "goto": "fix_checks"
+            },
             "denied": {
               "goto": "report_not_delivered"
             },
@@ -987,7 +989,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The app locks this step's saved reply as `merge` and shows that reply at the merge approval, so the approval is for exactly the pull request and head commit it names. Give no hash yourself. Find on the code host, with forge_read, the open pull request from the working branch, and confirm that it merges into the base that receive_change named, and that its head is the head_commit of `receive_change`; a pull request into another base is `failed`. The checks on that commit have finished: the step before waited for them. Read them, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `waiting_review` when every required check passed and it can be merged but a required review is not yet given; `unknown` when the code host, a check or a review cannot be read, naming each with the error: it is never reported as `passed`. Change nothing: a check is not run again from here. Reads from `receive_change`: `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `reviews_wanted` (list of (review, asked)): every required review not yet given, and who is asked for it; empty unless the result is waiting_review; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no open pull request from the working branch, its base is not the base of receive_change, or its head is not head_commit.",
+          "brief": "The app locks this step's saved reply as `merge` and shows that reply at the merge approval, so the approval is for exactly the pull request and head commit it names. Give no hash yourself. Find on the code host, with forge_read, the open pull request from the working branch, and confirm that it merges into the base that receive_change named, and that its head is the head_commit of `receive_change`; a pull request into another base is `failed`. The step before waited for the checks on that commit, but its pass does not show that any ran: a pull request with no checks passes it too. Read them, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `waiting_review` when every required check passed and it can be merged but a required review is not yet given; `unknown` when the code host, a check or a review cannot be read, or a required check is not reported on the head commit, naming each with the error or the missing check: it is never reported as `passed`. Change nothing: a check is not run again from here. Reads from `receive_change`: `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `reviews_wanted` (list of (review, asked)): every required review not yet given, and who is asked for it; empty unless the result is waiting_review; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no open pull request from the working branch, its base is not the base of receive_change, or its head is not head_commit.",
           "acceptance_checks": [
             "head_commit equals the head_commit of receive_change",
             "The result follows the rule in policy_used, and every required check's state has its link",
@@ -1210,13 +1212,13 @@
               "ask": {
                 "choices": {
                   "merge": {
-                    "goto": "check_pull_request",
+                    "goto": "wait_for_checks",
                     "loop": "redeliver",
                     "else": {
                       "ask": {
                         "choices": {
                           "merge": {
-                            "goto": "check_pull_request",
+                            "goto": "wait_for_checks",
                             "loop": "person",
                             "reset": [
                               "redeliver"
@@ -1478,7 +1480,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "tests_passed",
           "max_retries": 0,
-          "brief": "The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: the change stays the smallest fix of the accepted plan, with its test, the version files and the changelog entry the plan names, and nothing else. When it cannot be merged because it conflicts with its base, fetch the base and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local), never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `check_pull_request`: `failing`, `unmergeable`, `checks`, `pr`, `pr_url`, `open_questions`; from `plan_fix`: `changes`, `test`, `commands`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
+          "brief": "Find on the code host, with forge_read, the open pull request from this run's working branch. The pull request's required checks failed, or it cannot be merged. Read each failing check's log on the code host, find the cause and fix it within the accepted plan: the change stays the smallest fix of the accepted plan, with its test, the version files and the changelog entry the plan names, and nothing else. When it cannot be merged because it conflicts with its base, fetch the base and merge its head into this run's branch with a merge commit (git_fetch, git_merge_local), never a rebase or a force-push, and resolve each conflict, keeping both the base's changes and this change. A check that fails for a reason outside this change, such as a flaky test or a broken runner, is not fixed here: say so with its evidence and return `blocked`. Run the project's checks. The step's calls run the project's tests and commit the result. Reads from `confirm_push`: `remote_head`, `pushed`, `open_questions`; from `plan_fix`: `changes`, `test`, `commands`, `open_questions`. Reply data: `causes` (list of (check, cause, evidence)): one per failing check, and one for a conflict; always present; `fixes` (list of (check, change, files)): what was changed for each; always present; `checks_run` (list of (command, passed, output_tail)): each check run; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a check fails for a reason outside this change; name it and its evidence. Return `failed` when a check cannot be fixed within the accepted plan.",
           "acceptance_checks": [
             "Every failing check has its cause, with the log line that shows it",
             "No file outside the accepted plan is changed",
@@ -1486,7 +1488,7 @@
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "check_pull_request",
+            "confirm_push",
             "plan_fix"
           ],
           "after": [
