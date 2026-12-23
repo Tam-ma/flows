@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "deliver-pull-request",
   "name": "Deliver a pull request",
-  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews, asks a person to approve the merge of that exact pull request and head commit into the base it reads from the pull request (the branch the run's working copy was made from), has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. A delivery that a person declined or stopped ends as not_delivered, and a refused push, pull request or merge ends escalated, each with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
+  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, first looks up on the code host what an earlier try already pushed, opened or merged (a change already merged at its head is returned as delivered), pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews, asks a person to approve the merge of that exact pull request and head commit into the base it reads from the pull request (the branch the run's working copy was made from), has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. A delivery that a person declined or stopped ends as not_delivered, and a refused push, pull request or merge ends escalated, each with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
   "version": 1,
   "requires": {
     "engine": ">=18"
@@ -115,6 +115,88 @@
           }
         },
         {
+          "stage_id": "look_up_delivery",
+          "title": "Look up what is already delivered",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "An earlier try of this delivery may already have pushed the branch, opened its pull request or merged it. Before anything is done again, look up on the code host, with forge_read, what it already has: the working branch's head there, and the pull requests from the working branch into the base that `receive_change` named, open or merged. Report `merged` when such a pull request was merged at the head_commit of receive_change and the base holds its merge commit; `pr_open` when one is open and its head is head_commit; `pr_behind` when one is open but its head is another commit, so the push updates it; `pushed` when the branch's head there is head_commit and no such pull request is open; `not_pushed` when the code host has no such branch, or its head is another commit, and no such pull request is open; `unknown` when the code host cannot be read, with the error: it is never reported as anything else. Change nothing. Reads from `receive_change`: `branch`, `base`, `head_commit`, `commits`, `open_questions`. Reply data: `remote_head` (string or null): the full SHA of the branch's head on the code host; null when the code host has no such branch; `pr` (number or null): the pull request from the working branch into the base, open or merged; null when there is none; `pr_url` (string or null): its link; null when there is none; `pr_head` (string or null): the full SHA of its head; null when there is none; `merge_commit` (string or null): the full SHA of the commit that brought it into the base; null unless the result is merged; `contains_change` (boolean or null): true when the base holds the merge commit and the changed files' new content; null unless the result is merged; `checks` (list of (name, state, url)): every check on the merged head; empty unless the result is merged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+          "acceptance_checks": [
+            "remote_head and the pull request are read from the code host in this step",
+            "The result is merged only when the pull request was merged at the head_commit of receive_change",
+            "The result is pr_open only when the pull request's head is head_commit",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_change"
+          ],
+          "result": [
+            "not_pushed",
+            "pushed",
+            "pr_behind",
+            "pr_open",
+            "merged",
+            "unknown"
+          ],
+          "routes": {
+            "not_pushed": "next",
+            "pushed": "next",
+            "pr_behind": "next",
+            "pr_open": "next",
+            "merged": {
+              "goto": "return_merged"
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
           "stage_id": "push_branch",
           "title": "Push the branch",
           "role": "orchestrator",
@@ -136,7 +218,16 @@
             "failed": {
               "goto": "confirm_push"
             }
-          }
+          },
+          "when": [
+            {
+              "stage": "look_up_delivery",
+              "in": [
+                "not_pushed",
+                "pr_behind"
+              ]
+            }
+          ]
         },
         {
           "stage_id": "confirm_push",
@@ -227,7 +318,16 @@
             "failed": {
               "goto": "wait_for_checks"
             }
-          }
+          },
+          "when": [
+            {
+              "stage": "look_up_delivery",
+              "in": [
+                "not_pushed",
+                "pushed"
+              ]
+            }
+          ]
         },
         {
           "stage_id": "wait_for_checks",
@@ -642,6 +742,51 @@
             "receive_change",
             "check_pull_request",
             "confirm_merged"
+          ],
+          "routes": {
+            "pass": "complete",
+            "failed": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "blocked": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "stop": "halt"
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "return_merged",
+          "title": "Return the delivery an earlier try merged",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "An earlier try of this delivery already merged this change: nothing was pushed, opened or merged again. Return that delivery to the caller unchanged: this is the result the caller reads. Reads from `receive_change`: `branch`, `base`, `head_commit`, `open_questions`; from `look_up_delivery`: `pr`, `pr_url`, `merge_commit`, `contains_change`, `checks`, `open_questions`. Reply data: `delivered` (boolean): true; always present; `branch` (string): as receive_change gave it; always present; `base` (string): as receive_change gave it; always present; `pr` (number): as look_up_delivery gave it; always present; `pr_url` (string): as look_up_delivery gave it; always present; `merge_commit` (string): as look_up_delivery gave it; always present; `contains_change` (boolean): as look_up_delivery gave it: false tells the caller the base lacks part of the change; always present; `checks` (list): as look_up_delivery gave them; empty when it has none; `policy_used` (list): empty: this try applied no rule, the earlier try that merged it did; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when look_up_delivery did not show it merged.",
+          "acceptance_checks": [
+            "Every field is the one the earlier steps gave",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_change",
+            "look_up_delivery"
           ],
           "routes": {
             "pass": "complete",
