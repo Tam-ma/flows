@@ -1000,16 +1000,15 @@ class TheReleasePublish(unittest.TestCase):
         self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=push, engine=14)}),
                          ["p: uses the catalog spec field git_action git-commit-push.push, from engine 15; its requires.engine is lower"])
 
-    def test_a_new_version_that_sends_it_needs_engine_16_whatever_the_pinned_table_says(self):
-        """The floor is a fixed fact beside the key, so it holds whatever table the check reads (one before engine 16 has no entry)."""
+    def test_the_engine_floor_comes_from_the_pinned_table_alone(self):
+        """The released Brain pin's table (tamma f64987a) lists the call at engine 16, so catalog_problems reports a lower
+        requires.engine (test_tammas_engine_table_names_the_call_by_its_key); problems() keeps no second floor of its own."""
+        self.assertFalse(hasattr(ft, "RELEASE_ENGINE"))
         for where in ("call", "after"):
             with self.subTest(where=where):
                 head = {ft.REGISTRY: REAL_BYTES,
                         "brain/alpha/1.0.0.json": brain(stages=self.sends(where), needs=["release-publish"], engine=15)}
-                self.assertIn("brain/alpha/1.0.0.json: sends git.release.publish, which needs engine 16; its requires.engine "
-                              "is lower", problems({}, head))
-                head["brain/alpha/1.0.0.json"] = brain(stages=self.sends(where), needs=["release-publish"], engine=16)
-                self.assertFalse([p for p in problems({}, head) if "engine 16" in p])
+                self.assertFalse([p for p in problems({}, head) if "needs engine 16" in p])
 
 
 if __name__ == "__main__":
