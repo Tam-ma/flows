@@ -87,6 +87,7 @@ import deploy  # noqa: E402
 import features  # noqa: E402
 import steps  # noqa: E402
 import procedure_steps  # noqa: E402
+import known_findings  # noqa: E402
 import stage_fields  # noqa: E402
 import enabled  # noqa: E402
 import subflows  # noqa: E402
@@ -192,8 +193,17 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
-    version of each flow that has no new one breaks."""
+    version of each flow that has no new one breaks. Of the latter, each route-walker finding must be listed in
+    known-findings.json, and each entry there must still be one (tools/known_findings.py)."""
     out, notes, newest = [], [], {}
+    try:
+        known = known_findings.read(head)
+    except known_findings.Invalid as e:
+        known = set()
+        out.append(str(e))
+    seen: set = set()  # the walker findings of the published versions checked
+    checked: set = set()  # the published versions checked
+
     def registry(tree):
         try:
             return features.registry(tree)
@@ -216,22 +226,52 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
             facts = procedure_steps.of(head, *FLOW_PATH.fullmatch(path).group(2, 3))
             held = features.held_calls(doc, reg) if parts(path)[0] == "brain" else {}
             fail, warn = approvals.findings(parts(path)[0], doc, matrix, facts, held)
-            more, also = standard.findings(parts(path)[0], doc, matrix, facts)
+            subs = standard.sub_flow_changes(head, path, matrix) if parts(path)[0] == "brain" else None
+            more, also = standard.findings(parts(path)[0], doc, matrix, facts, subs)
             fail, warn = fail + more, warn + also
         except ValueError:
             continue  # not JSON: problems() says so
         except (AttributeError, TypeError, KeyError):
             fail, warn = ["its shape is not one this check can read"], []
-        if path in base and released & set(features.declared("brain", "", "", doc, {})):
-            out += [f"{path} (published): {f}" for f in fail]
-            notes += [f"{path} (published): warning: {w}" for w in warn]
-        elif path in base:
-            notes += [f"{path} (published): {f}" for f in fail]
+        if path in base:
+            checked.add(path)
+            # A version that declares a feature released in this change now runs its calls: what it breaks fails,
+            # listed or not, as for a new version.
+            now_runs = bool(released & set(features.declared("brain", "", "", doc, {})))
+            for f in fail:
+                k = known_findings.key(path, f)
+                if k:
+                    seen.add(k)
+                if now_runs:
+                    out.append(f"{path} (published): {f}")
+                elif k and k not in known:
+                    out.append(f"{path} (published): {f}: list it in {known_findings.FILE}, or fix it in a new version")
+                else:
+                    notes.append(f"{path} (published{', known' if k else ''}): {f}")
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
             out += [f"{path}: {f}" for f in fail]
             notes += [f"{path}: warning: {w}" for w in warn]
+    for path, stage, rule in sorted(known - seen):
+        if path not in base:
+            out.append(f"{known_findings.FILE}: {path} is not published: a new version or flow is never listed")
+        elif path not in checked:
+            out.append(f"{known_findings.FILE}: {path} is no longer the version checked (a new one is): take out its entries")
+        else:
+            out.append(f"{known_findings.FILE}: {path} has no {rule} finding at {stage} any more: take it out")
     return out, notes
+
+
+SKIPPED = ("skipped: the approval and route-walker rules (tools/approvals.py, tools/standard.py, "
+           f"{known_findings.FILE}) need Desktop's action matrix: give --desktop a tamma-desktop clone")
+
+
+def desktop_rules(base: Tree, head: Tree, desktop: str) -> tuple[list[str], list[str]]:
+    """approval_problems with the matrix of the tamma-desktop clone `desktop`; without one, a note that says they
+    did not run, so a run without it never reads as if they passed."""
+    if not desktop:
+        return [], [SKIPPED]
+    return approval_problems(base, head, approvals.load_matrix(Path(desktop)))
 
 
 def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
@@ -311,7 +351,8 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
            "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
-           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py")
+           "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py",
+           "tools/known_findings.py", known_findings.FILE)
 
 
 def changed(base: Tree, head: Tree) -> set[str]:
@@ -1061,11 +1102,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
               + "%0A".join(copies), file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
-    if desktop:
-        failed, notes = approval_problems(base, head, approvals.load_matrix(Path(desktop)))
-        found += failed
-        for n in notes:
-            print(f"note  {n}", file=sys.stderr)
+    failed, notes = desktop_rules(base, head, desktop)
+    found += failed
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
