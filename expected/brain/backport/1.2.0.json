@@ -807,7 +807,7 @@
     "stage_id": "wait_for_checks",
     "role": "tester",
     "recommended_tier": "balanced",
-    "brief": "Take the pull request from the result of `open_pull_request` (pull_request: number, url) and confirm on the code host that it is open, from the branch into the base, and that its head is the head_commit of `receive_change`. Read its checks on that commit, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given; wait up to 60 minutes, reading the checks again every 5 minutes, before reporting `pending`. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `pending` when the wait ran out first. Change nothing: a check is not run again from here. Reads from `receive_change`: `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`; from `open_pull_request`: `pull_request`, `commit`, `branch`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the result of open_pull_request has no pull_request, the pull request is not open, or its head is not head_commit.",
+    "brief": "Take the pull request from the result of `open_pull_request` (pull_request: number, url) and confirm on the code host that it is open, from the branch into the base, and that its head is the head_commit of `receive_change`. Read its checks on that commit, its reviews, and whether it can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given; wait up to 60 minutes, reading the checks again every 5 minutes, before reporting `pending`. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes and the code host's branch rules. Report `passed` when every required check passed, every required review is given and the pull request can be merged; `failing` when a required check failed or the pull request cannot be merged; `pending` when the wait ran out first; `waiting_review` when every required check passed and it can be merged but a required review is not yet given. Change nothing: a check is not run again from here. Reads from `receive_change`: `branch`, `base`, `head_commit`, `required_checks`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`; from `open_pull_request`: `pull_request`, `commit`, `branch`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `base` (string): the branch it merges into; always present; `head_commit` (string): the full SHA of its head, equal to the head_commit of receive_change; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; empty when the code host reports none; `reviews` (list of (reviewer, state)): every review given; empty when there are none; `reviews_wanted` (list of (review, asked)): every required review not yet given, and who is asked for it; empty unless the result is waiting_review; `mergeable` (true, false or null): what the code host says; null when it does not say; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the result of open_pull_request has no pull_request, the pull request is not open, or its head is not head_commit.",
     "acceptance_checks": [
      "head_commit equals the head_commit of receive_change",
      "The result follows the rule in policy_used, and every required check's state has its link",
@@ -1715,6 +1715,35 @@
     "message": "A person stopped the run at stage 'verify_backport'."
    }
   },
+  "wait_for_checks #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-wait_for_checks-2",
+    "stage_id": "wait_for_checks",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Wait for the pull request's checks' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "wait",
+      "label": "Wait",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #10": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'wait_for_checks'."
+   }
+  },
   "inventory_repository #2": {
    "kind": "escalate",
    "body": {
@@ -1745,7 +1774,7 @@
     "expires": "never"
    }
   },
-  "halt #10": {
+  "halt #11": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1828,7 +1857,7 @@
     "expires": "never"
    }
   },
-  "halt #11": {
+  "halt #12": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1865,7 +1894,7 @@
     "expires": "never"
    }
   },
-  "halt #12": {
+  "halt #13": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1902,7 +1931,7 @@
     "expires": "never"
    }
   },
-  "halt #13": {
+  "halt #14": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1955,7 +1984,7 @@
     "expires": "never"
    }
   },
-  "halt #14": {
+  "halt #15": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -1984,7 +2013,7 @@
     "expires": "never"
    }
   },
-  "halt #15": {
+  "halt #16": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -2013,7 +2042,7 @@
     "expires": "never"
    }
   },
-  "halt #16": {
+  "halt #17": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
@@ -2042,14 +2071,14 @@
     "expires": "never"
    }
   },
-  "halt #17": {
+  "halt #18": {
    "kind": "halt",
    "body": {
     "code": "cancelled",
     "message": "A person stopped the run at stage 'open_pull_request'."
    }
   },
-  "wait_for_checks #2": {
+  "wait_for_checks #3": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-wait_for_checks-2",
@@ -2069,13 +2098,6 @@
      }
     ],
     "expires": "never"
-   }
-  },
-  "halt #18": {
-   "kind": "halt",
-   "body": {
-    "code": "cancelled",
-    "message": "A person stopped the run at stage 'wait_for_checks'."
    }
   },
   "merge_pull_request #2": {
@@ -2718,7 +2740,7 @@
     "expires": "never"
    }
   },
-  "wait_for_checks #3": {
+  "wait_for_checks #4": {
    "kind": "await_human",
    "body": {
     "wait_id": "ask-wait_for_checks-3",
@@ -3934,6 +3956,19 @@
     }
    ],
    "result": "pending",
+   "executed_role": "tester"
+  },
+  "wait_for_checks succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "waiting_review",
    "executed_role": "tester"
   },
   "apply_backport failed #2": {
@@ -10906,6 +10941,82 @@
    "halt #9",
    "finished: halt:cancelled"
   ],
+  "v1, routing only: a required review is still wanted when the checks pass": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> stop",
+   "halt #10",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the request names no release branch": [
    "started as v3",
    "state_request #1",
@@ -11723,6 +11834,82 @@
    "verify_backport #2",
    "  -> stop",
    "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a required review is still wanted when the checks pass": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> stop",
+   "halt #10",
    "finished: halt:cancelled"
   ],
   "v1, routing only: the request names no release branch, sub-flows": [
@@ -12544,6 +12731,82 @@
    "halt #9",
    "finished: halt:cancelled"
   ],
+  "v1, routing only: a required review is still wanted when the checks pass, sub-flows": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> stop",
+   "halt #10",
+   "finished: halt:cancelled"
+  ],
   "v1, routing only: the request names no release branch, sub-flows, docs": [
    "started as v1",
    "state_request #1",
@@ -13361,6 +13624,82 @@
    "verify_backport #2",
    "  -> stop",
    "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a required review is still wanted when the checks pass, sub-flows, docs": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> stop",
+   "halt #10",
    "finished: halt:cancelled"
   ],
   "v3, routing only: the request names no release branch, sub-flows": [
@@ -14182,6 +14521,82 @@
    "halt #9",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: a required review is still wanted when the checks pass, sub-flows": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> stop",
+   "halt #10",
+   "finished: halt:cancelled"
+  ],
   "v3, routing only: the request names no release branch, sub-flows, docs": [
    "started as v3",
    "state_request #1",
@@ -15001,6 +15416,82 @@
    "halt #9",
    "finished: halt:cancelled"
   ],
+  "v3, routing only: a required review is still wanted when the checks pass, sub-flows, docs": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> stop",
+   "halt #10",
+   "finished: halt:cancelled"
+  ],
   "v3, state_request fails": [
    "started as v3",
    "state_request #1",
@@ -15035,7 +15526,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails": [
@@ -15061,7 +15552,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails": [
@@ -15089,7 +15580,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails": [
@@ -15119,7 +15610,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails": [
@@ -15151,7 +15642,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, check_target fails": [
@@ -15221,7 +15712,7 @@
    "  -> plan_backport failed #1",
    "plan_backport #2",
    "  -> stop",
-   "halt #11",
+   "halt #12",
    "finished: halt:cancelled"
   ],
   "v3, verify_claims fails": [
@@ -15268,7 +15759,7 @@
    },
    "verify_evidence #2",
    "  -> stop",
-   "halt #12",
+   "halt #13",
    "finished: halt:cancelled"
   ],
   "v3, receive_documents fails": [
@@ -15326,7 +15817,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, write_document fails": [
@@ -15386,7 +15877,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, review_document fails": [
@@ -15448,7 +15939,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, return_document fails": [
@@ -15512,7 +16003,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, apply_backport fails": [
@@ -15646,7 +16137,7 @@
    "  -> review_backport failed #1",
    "review_backport #2",
    "  -> stop",
-   "halt #14",
+   "halt #15",
    "finished: halt:cancelled"
   ],
   "v3, receive_change fails": [
@@ -15718,7 +16209,7 @@
    "  -> receive_change failed #1",
    "receive_change #2",
    "  -> stop",
-   "halt #15",
+   "halt #16",
    "finished: halt:cancelled"
   ],
   "v3, push_branch fails": [
@@ -15788,7 +16279,7 @@
    "  -> push_branch failed #2",
    "push_branch #2",
    "  -> stop",
-   "halt #16",
+   "halt #17",
    "finished: halt:cancelled"
   ],
   "v3, confirm_push fails": [
@@ -15938,7 +16429,7 @@
    "  -> open_pull_request failed #1",
    "open_pull_request #2",
    "  -> stop",
-   "halt #17",
+   "halt #18",
    "finished: halt:cancelled"
   ],
   "v3, wait_for_checks fails": [
@@ -16016,9 +16507,9 @@
    "  -> wait_for_checks failed #1",
    "wait_for_checks #1",
    "  -> wait_for_checks failed #1",
-   "wait_for_checks #2",
+   "wait_for_checks #3",
    "  -> stop",
-   "halt #18",
+   "halt #10",
    "finished: halt:cancelled"
   ],
   "v3, merge_pull_request fails": [
@@ -16398,7 +16889,7 @@
    },
    "gather_repo_facts #2",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, review_document rejects": [
@@ -16464,7 +16955,7 @@
    },
    "write_and_review #2",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, review_backport rejects": [
@@ -19466,6 +19957,154 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: a required review is still wanted when the checks pass, accept_plan answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, routing only: a required review is still wanted when the checks pass, wait_for_checks answered wait": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> wait",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #1",
+   "approve_merge #2",
+   "  -> approve",
+   "merge_pull_request #1",
+   "  -> merge_pull_request succeeded #1",
+   "confirm_merged #1",
+   "  -> confirm_merged succeeded #1",
+   "verify_backport #1",
+   "  -> verify_backport succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, routing only: the request names no release branch, sub-flows, state_request answered again": [
    "started as v3",
    "state_request #1",
@@ -21090,6 +21729,154 @@
    "  -> verify_backport succeeded #2",
    "verify_backport #2",
    "  -> wait",
+   "verify_backport #1",
+   "  -> verify_backport succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a required review is still wanted when the checks pass, sub-flows, accept_plan answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, routing only: a required review is still wanted when the checks pass, sub-flows, wait_for_checks answered wait": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> wait",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #1",
+   "approve_merge #2",
+   "  -> approve",
+   "merge_pull_request #1",
+   "  -> merge_pull_request succeeded #1",
+   "confirm_merged #1",
+   "  -> confirm_merged succeeded #1",
    "verify_backport #1",
    "  -> verify_backport succeeded #1",
    "report #1",
@@ -22728,6 +23515,154 @@
    "complete #1",
    "finished: complete"
   ],
+  "v3, routing only: a required review is still wanted when the checks pass, sub-flows, docs, accept_plan answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> decline",
+   "not_delivered #1",
+   "finished: not_delivered"
+  ],
+  "v3, routing only: a required review is still wanted when the checks pass, sub-flows, docs, wait_for_checks answered wait": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "gather_repo_facts #1",
+   "  -> inventory_repository succeeded #1",
+   "gather-repo-facts@1.0.0: read_notes_and_docs #1",
+   "  -> read_notes_and_docs succeeded #1",
+   "gather-repo-facts@1.0.0: compile_repo_facts #1",
+   "  -> compile_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: review_repo_facts #1",
+   "  -> review_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: return_repo_facts #1",
+   "  -> return_repo_facts succeeded #1",
+   "gather-repo-facts@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 1>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "check_target #1",
+   "  -> check_target succeeded #1",
+   "plan_backport #1",
+   "  -> plan_backport succeeded #1",
+   "verify_evidence #1",
+   "  -> verify_claims succeeded #1",
+   "verify-citations@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 2>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "write_and_review #1",
+   "  -> receive_documents succeeded #1",
+   "write-and-review-brief@1.0.0: write_document #1",
+   "  -> write_document succeeded #1",
+   "write-and-review-brief@1.0.0: review_document #1",
+   "  -> review_document succeeded #1",
+   "write-and-review-brief@1.0.0: return_document #1",
+   "  -> return_document succeeded #1",
+   "write-and-review-brief@1.0.0: complete #1",
+   {
+    "sub-flows ended": [
+     {
+      "elsa_instance_id": "<id 3>",
+      "outcome": "completed"
+     }
+    ]
+   },
+   "accept_plan #1",
+   "  -> approve",
+   "apply_backport #1",
+   "  -> apply_backport succeeded #1",
+   "review_backport #1",
+   "  -> review_backport succeeded #1",
+   "receive_change #1",
+   "  -> receive_change succeeded #1",
+   "push_branch #1",
+   "  -> push_branch succeeded #1",
+   "confirm_push #1",
+   "  -> confirm_push succeeded #1",
+   "open_pull_request #1",
+   "  -> open_pull_request succeeded #1",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #3",
+   "wait_for_checks #2",
+   "  -> wait",
+   "wait_for_checks #1",
+   "  -> wait_for_checks succeeded #1",
+   "approve_merge #2",
+   "  -> approve",
+   "merge_pull_request #1",
+   "  -> merge_pull_request succeeded #1",
+   "confirm_merged #1",
+   "  -> confirm_merged succeeded #1",
+   "verify_backport #1",
+   "  -> verify_backport succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
   "v3, state_request fails, state_request answered again": [
    "started as v3",
    "state_request #1",
@@ -22787,7 +23722,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, read_notes_and_docs fails, gather_repo_facts answered again": [
@@ -22832,7 +23767,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, compile_repo_facts fails, gather_repo_facts answered again": [
@@ -22881,7 +23816,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, review_repo_facts fails, gather_repo_facts answered again": [
@@ -22934,7 +23869,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, return_repo_facts fails, gather_repo_facts answered again": [
@@ -22991,7 +23926,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, check_target fails, check_target answered again": [
@@ -23077,7 +24012,7 @@
    "  -> plan_backport failed #1",
    "plan_backport #3",
    "  -> stop",
-   "halt #11",
+   "halt #12",
    "finished: halt:cancelled"
   ],
   "v3, verify_claims fails, verify_evidence answered again": [
@@ -23141,7 +24076,7 @@
    },
    "verify_evidence #3",
    "  -> stop",
-   "halt #12",
+   "halt #13",
    "finished: halt:cancelled"
   ],
   "v3, receive_documents fails, write_and_review answered again": [
@@ -23216,7 +24151,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, write_document fails, write_and_review answered again": [
@@ -23295,7 +24230,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, review_document fails, write_and_review answered again": [
@@ -23378,7 +24313,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, return_document fails, write_and_review answered again": [
@@ -23465,7 +24400,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, apply_backport fails, accept_plan answered decline": [
@@ -23731,7 +24666,7 @@
    "  -> review_backport failed #1",
    "review_backport #4",
    "  -> stop",
-   "halt #14",
+   "halt #15",
    "finished: halt:cancelled"
   ],
   "v3, receive_change fails, accept_plan answered decline": [
@@ -23871,7 +24806,7 @@
    "  -> receive_change failed #1",
    "receive_change #3",
    "  -> stop",
-   "halt #15",
+   "halt #16",
    "finished: halt:cancelled"
   ],
   "v3, push_branch fails, accept_plan answered decline": [
@@ -24005,7 +24940,7 @@
    "  -> push_branch failed #2",
    "push_branch #3",
    "  -> stop",
-   "halt #16",
+   "halt #17",
    "finished: halt:cancelled"
   ],
   "v3, confirm_push fails, accept_plan answered decline": [
@@ -24285,7 +25220,7 @@
    "  -> open_pull_request failed #1",
    "open_pull_request #3",
    "  -> stop",
-   "halt #17",
+   "halt #18",
    "finished: halt:cancelled"
   ],
   "v3, wait_for_checks fails, accept_plan answered decline": [
@@ -24423,7 +25358,7 @@
    "  -> wait_for_checks failed #1",
    "wait_for_checks #1",
    "  -> wait_for_checks failed #1",
-   "wait_for_checks #2",
+   "wait_for_checks #3",
    "  -> again",
    "wait_for_checks #1",
    "  -> wait_for_checks failed #1",
@@ -24431,9 +25366,9 @@
    "  -> wait_for_checks failed #1",
    "wait_for_checks #1",
    "  -> wait_for_checks failed #1",
-   "wait_for_checks #3",
+   "wait_for_checks #4",
    "  -> stop",
-   "halt #18",
+   "halt #10",
    "finished: halt:cancelled"
   ],
   "v3, merge_pull_request fails, accept_plan answered decline": [
@@ -25434,7 +26369,7 @@
    },
    "gather_repo_facts #3",
    "  -> stop",
-   "halt #10",
+   "halt #11",
    "finished: halt:cancelled"
   ],
   "v3, review_document rejects, write_and_review answered again": [
@@ -25525,7 +26460,7 @@
    },
    "write_and_review #3",
    "  -> stop",
-   "halt #13",
+   "halt #14",
    "finished: halt:cancelled"
   ],
   "v3, review_backport rejects, accept_plan answered decline": [
