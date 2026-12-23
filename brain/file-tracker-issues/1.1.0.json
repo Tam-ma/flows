@@ -1,0 +1,1108 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "file-tracker-issues",
+  "name": "File tracker issues",
+  "description": "Shared sub-flow. Takes up to 50 issue drafts from a caller, checks them, leaves out duplicates of existing issues and rewrites links to them, has a person approve the exact list (each draft's source names the item it came from, so a rerun finds its own issues), creates the issues with tracker.issue.create, reads every one back and returns the links, the duplicates and what was not filed.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:subflow": {
+      "inputs": [
+        {
+          "name": "purpose",
+          "meaning": "What the issues are for, in one line",
+          "required": true
+        },
+        {
+          "name": "duplicate_rule",
+          "meaning": "When an existing issue counts as a duplicate; by default open or closed in the last 90 days, same work",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "meaning": "The final step's result: data.filing_result, data.created, data.mismatched, data.unconfirmed, data.duplicates, data.not_filed, data.drafts_kept, data.blocked_reason and the 'Filed issues' document"
+        },
+        {
+          "name": "status",
+          "meaning": "How it ended",
+          "codes": [
+            "succeeded",
+            "failed"
+          ]
+        }
+      ]
+    },
+    "tamma:catalogSpec": {
+      "workflow_id": "file-tracker-issues",
+      "max_steps": 200,
+      "loops": {
+        "edits": {},
+        "refile": {},
+        "retries": {
+          "max": 2
+        }
+      },
+      "outcomes": {
+        "nothing_filed": "complete",
+        "unconfirmed": "escalate",
+        "not_received": "escalate",
+        "drafts_kept": "complete",
+        "stopped_by_person": "escalate"
+      },
+      "hashes": [
+        "issues"
+      ],
+      "stages": [
+        {
+          "stage_id": "receive_drafts",
+          "title": "Receive the drafts",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Copy what the caller handed over into from_caller, then take the drafts: the `drafts` field of the caller step that has one, each (ref, title, body, labels, assignees, parent, blocked_by, source), and the caller's `filing_notes` (what the person should know when approving, such as criteria no draft covers or a ranking cutoff) when a step has them. Check each draft: a unique ref, a title of 1 to 200 characters, a body of 1 to 19,000 (room is kept for the line that finds it again), and parent and blocked_by naming only refs of this list or existing issues. One filing takes at most 50 issues: past that, the drafts after the 50th in the order received are left out as over_limit, for another run. Change no draft's meaning; a draft that fails a check is left out and listed. Each draft's source names what it came from: the own id of the meeting, document, issue or report, plus the item, never a flow's name. The same item gives the same source on every run, so a rerun finds the issues it filed before, and an item of another meeting or document never matches. The caller makes it so; a draft with an empty source is left out as invalid, and of drafts that share a source and ref, the first received stays and each later one is left out as invalid. Reply data: `drafts_result` (string): some when at least one draft passes the checks; none when no draft passes them; always present; `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (purpose, duplicate_rule) and each caller step result it received. Later steps of this flow read only this copy; always present; `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the drafts that pass the checks, as received; empty when none does; `invalid` (list of (ref, problem)): each draft left out and why (problem over_limit past the 50th); empty when all pass; `filing_notes` (list of string): as the caller gave them; empty when it gave none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no caller step handed over a `drafts` field (name the steps received in open_questions).",
+          "acceptance_checks": [
+            "Every draft received is in drafts or in invalid, none in both",
+            "No two drafts share a source and ref",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "some",
+            "none"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "receive_drafts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "receive_drafts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_issues"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_issues"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "some": "next",
+            "none": {
+              "goto": "return_issues"
+            }
+          },
+          "output": {
+            "report": {
+              "drafts_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "drafts_result"
+          }
+        },
+        {
+          "stage_id": "find_duplicates",
+          "title": "Leave out duplicates and write the list",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Search the tracker for each draft and leave out every duplicate, naming the issue it duplicates. Default: an existing issue is a duplicate when it is open, or was closed in the last 90 days, and its title or body describes the same work as the draft; search by the draft's key terms and by its source link. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the duplicate_rule input in from_caller, then the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Then fix the links: a parent or blocked_by naming a draft left out as a duplicate now names the existing issue it duplicates; one naming a draft left out as invalid is removed and listed in link_changes and unknowns; then every parent and blocked_by names a ref of issues or an existing issue, and blocked_by has no cycle. Keep only labels the tracker has and assignees it knows; move any other to unknowns. End each body with the line 'Filed from: ' followed by the draft's source and ref, so the issue can be found again. An issue that already carries that line was filed from the same item by an earlier run: list it in already_filed (created, or mismatched when its fields differ from the draft) and never file it again. When the person asked for a change at approve_issues, the client hands it over: apply the person's change exactly as asked and list it in changes_made. On a pass after verify_issues, keep only the refs it lists as missing: an issue it found created or mismatched is already filed, never a duplicate and never filed again, and links to it name that issue. Write the list the person will approve, with the filing notes. Reads from `receive_drafts`: `from_caller`, `drafts`, `invalid`, `filing_notes`, `open_questions`; from `verify_issues`: `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). The app locks this step's saved reply as `issues` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `issues_result` (string): some when at least one issue is left to create; none when nothing is left to create; always present; `issues` (list of (ref, title, body, labels, assignees, parent, blocked_by)): the issues to create, in tracker.issue.create's item fields exactly; empty when nothing is left; `duplicates` (list of (ref, issue, link, why)): each draft left out as a duplicate; empty when there is none; `link_changes` (list of (ref, field, was, now)): each parent or blocked_by rewritten or removed; empty when none was; `already_filed` (list of (ref, issue, link, state: created | mismatched)): the refs an issue already carries the 'Filed from' line of, from an earlier run or from verify_issues on an earlier pass; empty when there are none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (change, applied)): each change the person asked for; empty on the first pass; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Issues to create' with the sections 'To create', 'Links', 'Duplicates left out', 'Filing notes', 'Unknowns'. Return `blocked` when the tracker cannot be read. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every duplicate names an existing issue with a link",
+            "issues holds only tracker.issue.create's item fields, and every body ends with its 'Filed from' line",
+            "Every parent and blocked_by names a ref of issues or an existing issue, with no cycle",
+            "Every draft of receive_drafts is in issues, duplicates or already_filed",
+            "for_approval lists each issue's title, labels, assignees and links, and the first line of its body",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_drafts",
+            "verify_issues"
+          ],
+          "result": [
+            "some",
+            "none"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "find_duplicates",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "find_duplicates",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_issues"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_issues"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "some": "next",
+            "none": {
+              "goto": "return_issues"
+            }
+          },
+          "output": {
+            "report": {
+              "issues_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "issues_result",
+            "local": {
+              "for_approval": {
+                "max_chars": 700
+              }
+            }
+          },
+          "hash": {
+            "lock": "issues"
+          }
+        },
+        {
+          "stage_id": "approve_issues",
+          "title": "Approve the issues to create",
+          "role": "product_owner",
+          "kind": "gate",
+          "human_approval_action": "tracker.issue.create",
+          "human_approval_question": {
+            "fill": "Create exactly these issues? Each line shows an issue's title, labels, assignees, links and the first line of its body; the full bodies are in 'Issues to create'.\n{find_duplicates.for_approval}\nThe full list is in the result of find_duplicates."
+          },
+          "max_retries": 0,
+          "choices": {
+            "create": "Create them",
+            "change": "Change the list",
+            "none": "Create none"
+          },
+          "routes": {
+            "create": "next",
+            "change": {
+              "goto": "find_duplicates",
+              "loop": "edits"
+            },
+            "none": {
+              "goto": "return_issues"
+            }
+          },
+          "timeout": "none",
+          "brief": "",
+          "binds": "issues",
+          "reads_stages": [
+            "find_duplicates"
+          ]
+        },
+        {
+          "stage_id": "create_issues",
+          "title": "Create the issues",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "reads_stages": [
+            "find_duplicates"
+          ],
+          "call": {
+            "type": "tracker_action",
+            "key": "tracker.issue.create",
+            "params": {
+              "items": {
+                "from": "find_duplicates.issues"
+              }
+            }
+          },
+          "brief": "Run tracker.issue.create in the project's own tracker once for each item of `find_duplicates`.issues; nothing else.",
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "verify_issues"
+            },
+            "denied": {
+              "goto": "return_issues"
+            },
+            "blocked": {
+              "goto": "return_issues"
+            }
+          },
+          "hash": {
+            "match": "issues"
+          }
+        },
+        {
+          "stage_id": "verify_issues",
+          "title": "Read the created issues back",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the tracker and look for every draft of receive_drafts that this run meant to file, on every pass, by the 'Filed from' line that ends its body, so the issues filed on an earlier pass or an earlier run are found again with their links and carried forward. An issue found with that line exists and is never missing: it is created when its title, body, labels, assignees, parent and blocked-by links match the list, else mismatched, with each field that differs, for a person to fix; two issues with the same line are both mismatched. Missing holds only drafts of find_duplicates' list for which no issue has the line. Reads from `receive_drafts`: `drafts`, `open_questions`; from `find_duplicates`: `issues`, `duplicates`, `open_questions` and its files. Open the files with read. Reply data: `verify_result` (string): all when every issue of find_duplicates' list is created or mismatched; some_missing when at least one issue of the list is missing; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `created` (list of (ref, issue, link, title)): each issue found; empty when none was found; `missing` (list of (ref, title, why)): each issue of the list not found; empty when all were found; `mismatched` (list of (ref, issue, link, field, expected, found)): each issue found with a field that differs; it exists and is never refiled; empty when all match; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every issue of the list is in exactly one of created, mismatched and missing",
+            "Every created or mismatched issue has a link read from the tracker",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_drafts",
+            "find_duplicates"
+          ],
+          "result": [
+            "all",
+            "some_missing",
+            "unknown"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "verify_issues",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_issues",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "return_issues"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "return_issues"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "all": "next",
+            "some_missing": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "file_missing": {
+                    "goto": "find_duplicates",
+                    "loop": "refile"
+                  },
+                  "leave": "next"
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "check_again": "retry",
+                  "leave": {
+                    "goto": "return_issues"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "verify_result": {
+                "enum": [
+                  "all",
+                  "some_missing",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "verify_result"
+          }
+        },
+        {
+          "stage_id": "return_issues",
+          "title": "Return the issues",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Return what was filed to the caller, one line per draft: the issue it became, the issue it became with fields that differ from the approved list (mismatched, in its own section with each field that differs, for a person to fix; never counted as filed), the issue it duplicates, the issue create_issues ran for that the read-back did not confirm (unconfirmed: it may exist; never counted as filed or as not filed), or why it was not filed. When create_issues has a saved result, or verify_issues ran, but verify_issues returned unknown or gave no result, every issue of find_duplicates' list it did not confirm is unconfirmed, with what create_issues reported for it. A refused create made nothing. When create_issues ended blocked (the project's tracker did not run the create), nothing was filed: return drafts_kept, with every draft of find_duplicates' list kept exactly as approved and the reason that came back, for a person to file by hand. When receive_drafts gave no result, no draft was taken: return not_received. Add nothing the steps read do not say. Reads from `receive_drafts`: `drafts`, `invalid`, `open_questions` (absent on the first pass); from `find_duplicates`: `issues`, `duplicates`, `link_changes`, `already_filed`, `unknowns`, `policy_used`, `open_questions` (absent on the first pass); from `create_issues`: its files (absent when it did not run); from `verify_issues`: `verify_result`, `created`, `missing`, `mismatched`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `filing_result` (string): filed when at least one issue was created as approved and none is unconfirmed; a mismatched issue is not counted; unconfirmed when create_issues ran and the read-back did not confirm every issue, so some may exist; nothing_filed when no issue was created as approved, and none is unconfirmed; not_received when receive_drafts gave no result, so no draft was taken; drafts_kept when create_issues was blocked: nothing was filed, and every approved draft is kept with the reason; always present; `created` (list of (ref, issue, link, title)): as verify_issues gave them; empty when nothing was created; `mismatched` (list of (ref, issue, link, field, expected, found)): as verify_issues gave them; these issues exist; empty when there are none; `duplicates` (list of (ref, issue, link, why)): as find_duplicates gave them; empty when there is none; `unconfirmed` (list of (ref, title, reported)): each issue create_issues ran for that verify_issues did not confirm, with what create_issues reported; empty when every one was read back; `not_filed` (list of (ref, why)): every other draft (invalid, over_limit, missing, declined, refused or none to create); empty when every draft was filed or is a duplicate; `drafts_kept` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): when create_issues was blocked, each approved draft exactly as approved; empty otherwise; `blocked_reason` (string): the reason create_issues' blocked result gave; empty when it was not blocked; `link_changes` (list): as find_duplicates gave them; empty when it did not run; `policy_used` (list): as find_duplicates gave it; empty when it did not run; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Filed issues' with the sections 'Created', 'Mismatched', 'Unconfirmed', 'Duplicates', 'Not filed', 'Drafts kept'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result it reads can be used.",
+          "acceptance_checks": [
+            "Every draft received appears once: created, mismatched, unconfirmed, duplicate, not filed or kept as a draft",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_drafts",
+            "find_duplicates",
+            "create_issues",
+            "verify_issues"
+          ],
+          "result": [
+            "filed",
+            "unconfirmed",
+            "nothing_filed",
+            "not_received",
+            "drafts_kept"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "return_issues",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "return_issues",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "filed": "complete",
+            "nothing_filed": {
+              "end": "nothing_filed"
+            },
+            "unconfirmed": {
+              "end": "unconfirmed"
+            },
+            "not_received": {
+              "end": "not_received"
+            },
+            "drafts_kept": {
+              "end": "drafts_kept"
+            }
+          },
+          "output": {
+            "report": {
+              "filing_result": {
+                "enum": [
+                  "filed",
+                  "unconfirmed",
+                  "nothing_filed",
+                  "not_received",
+                  "drafts_kept"
+                ]
+              }
+            },
+            "result_from": "filing_result"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
