@@ -26,7 +26,10 @@
         "image_rounds": {
           "max": 3
         },
-        "person": {}
+        "person": {},
+        "orch_retries": {
+          "max": 2
+        }
       },
       "stages": [
         {
@@ -62,6 +65,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -162,6 +168,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -223,6 +232,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -244,7 +256,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the base image's official documentation and its published tags for the version the application needs, and cite them. Choose the base image with the reason, and read its digest for that tag from the registry with a read-only command: a digest is copied from the registry, never written by hand. Plan the build file stage by stage: the base, what each stage copies, the final stage's user, ports, entrypoint and health check, and the ignore file's entries. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Say what the change should do to the size and to the scan's findings, against the baseline. Change no file. Act on the person's notes when the plan comes back from approval. Reads from `scope_image`: `image`, `goal`, `app`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `measure_baseline`: `baseline`, `scanner`, `unknowns` and its files. Open the files with read. Reply data: `base` (object (image, tag, digest, reason, doc_citation)): the base image chosen and why; always present; `stages` (list of (name, from, copies: list of string, purpose)): each stage of the build file; always present; `final` (object (user, ports: list of number, entrypoint, health_check)): what the final image runs as; always present; `files` (list of (path, action: create | update)): the build file and the ignore file; always present; `expected` (object (size_bytes, findings_by_severity)): what the plan expects the new image to give; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Image plan' with the sections 'Base image', 'Stages', 'Final image', 'Expected size and findings'. Return `blocked` when something only the person can supply is missing. Return `failed` when no base image is published for the runtime version the application needs.",
+          "brief": "Read the base image's official documentation and its published tags for the version the application needs, and cite them. Choose the base image with the reason, and read its digest for that tag from the registry with a read-only command: a digest is copied from the registry, never written by hand. Plan the build file stage by stage: the base, what each stage copies, the final stage's user, ports, entrypoint and health check, and the ignore file's entries. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Say what the change should do to the size and to the scan's findings, against the baseline; for goal write there is no baseline, so say what the first image should give. Change no file. When the plan comes back from approval, act on the note the person gave with Change; when it comes back from write_image's plan_problem, plan again around the problem it names. Record each in changes_made. Reads from `scope_image`: `image`, `goal`, `app`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `measure_baseline`: `baseline`, `scanner`, `unknowns` and its files; from `write_image`: `plan_problem`, `open_questions` (absent until write_image sends the plan back). Open the files with read. Reply data: `base` (object (image, tag, digest, reason, doc_citation)): the base image chosen and why; always present; `stages` (list of (name, from, copies: list of string, purpose)): each stage of the build file; always present; `final` (object (user, ports: list of number, entrypoint, health_check)): what the final image runs as; always present; `files` (list of (path, action: create | update)): the build file and the ignore file; always present; `expected` (object (size_bytes, findings_by_severity)): what the plan expects the new image to give; always present; `changes_made` (list of (issue_id, change)): one per note or problem the plan was sent back with; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Image plan' with the sections 'Base image', 'Stages', 'Final image', 'Expected size and findings'. Return `blocked` when something only the person can supply is missing. Return `failed` when no base image is published for the runtime version the application needs.",
           "acceptance_checks": [
             "base cites the documentation and gives a digest read from the registry",
             "final.user is not root",
@@ -255,7 +267,8 @@
           "reads_stages": [
             "scope_image",
             "gather_repo_facts",
-            "measure_baseline"
+            "measure_baseline",
+            "write_image"
           ],
           "hash": {
             "lock": "plan"
@@ -273,6 +286,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -323,18 +339,35 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
+          "brief": "Write the build file and the ignore file exactly as the approved plan lays them out, and nothing else. The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Do not build here and do not commit: the next steps build and check it, and the flow commits after the checks. When a step sends the work back, act on its issues and record each in changes_made. When check_scope sends it back, its `changed` names each file outside the plan: put each back as it was at check_worktree's start_point, unless the plan names it. When the approved plan itself cannot pass the checks (the base image is the problem, for example), change nothing more and report plan_problem, naming it. Report `written`: done when the files are written as planned; plan_problem otherwise. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `verify_image`: `issues`, `open_questions` (absent on the first pass); from `review_image`: `issues`, `open_questions` (absent on the first pass); from `check_scope`: `changed`, `head`, `open_questions` (absent until check_scope sends it back). Open the files with read. Reply data: `written` (done | plan_problem): the reported result; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `plan_problem` (string): why the approved plan cannot pass the checks; empty unless plan_problem; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a file of the plan cannot be written.",
           "acceptance_checks": [
             "Every file of the plan is in changed_files",
             "Every issue sent back is answered in changes_made",
+            "Every file check_scope found outside the plan is put back or named in the plan",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "plan_image",
             "verify_image",
-            "review_image"
+            "review_image",
+            "check_scope"
           ],
+          "result": [
+            "done",
+            "plan_problem"
+          ],
+          "output": {
+            "report": {
+              "written": {
+                "enum": [
+                  "done",
+                  "plan_problem"
+                ]
+              }
+            },
+            "result_from": "written"
+          },
           "hash": {
             "match": "plan"
           },
@@ -351,7 +384,26 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
+                }
+              }
+            },
+            "done": "next",
+            "plan_problem": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_cannot_pass",
+                "choices": {
+                  "plan_again": {
+                    "goto": "plan_image",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -386,7 +438,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Build and run images on this machine only, with the project's recorded build command and the image scanner the project records (in its CI configuration or its notes): push no image, tag none for a registry, and sign or publish nothing. Give each image built or container started a name with the run's own prefix, and remove each container this step started before it ends. Build the new image from the worktree, scan it with the baseline's scanner, and start it with the baseline's start check. Confirm from the running container that its user is not root, that it listens on the planned ports and that its health check passes. Compare with the baseline: size, layers and findings by severity, and name each critical or high finding that is new. Default: approve when no critical or high finding is new, the image starts and is healthy, it runs as a user that is not root, and its size grew by no more than 10% (any size for write). A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is `write_image`. Reads from `measure_baseline`: `baseline`, `scanner`, `start_check` and its files; from `plan_image`: `final`, `expected`; from `write_image`: `changed_files`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when the rule holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per failed check; owner is write_image; empty when approved is true; `after` (object (size_bytes, layers, findings_by_severity, new_findings: list of (id, severity, package), starts: boolean, user, ports: list of number, healthy: boolean)): the new image, measured; always present; `runs` (list of (command, exit_code)): each command run; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a check that cannot run is an issue. Return `failed` when write_image gave nothing to build; that is an execution failure, never the verdict.",
+          "brief": "Build and run images on this machine only, with the project's recorded build command and the image scanner the project records (in its CI configuration or its notes): push no image, tag none for a registry, and sign or publish nothing. Give each image built or container started a name with the run's own prefix, and remove each container this step started before it ends. Build the new image from the worktree, scan it with the baseline's scanner, and start it with the baseline's start check. Confirm from the running container that its user is not root, that it listens on the planned ports and that its health check passes. Compare with the baseline: size, layers and findings by severity, and name each critical or high finding that is new. Default: approve when no critical or high finding is new, the image starts and is healthy, it runs as a user that is not root, and its size grew by no more than 10%. For goal write there is no baseline: any size is allowed, and every critical or high finding counts as new. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is `write_image`. Reads from `measure_baseline`: `baseline`, `scanner`, `start_check` and its files; from `plan_image`: `final`, `expected`; from `write_image`: `changed_files`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when the rule holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per failed check; owner is write_image; empty when approved is true; `after` (object (size_bytes, layers, findings_by_severity, new_findings: list of (id, severity, package), starts: boolean, user, ports: list of number, healthy: boolean)): the new image, measured; always present; `runs` (list of (command, exit_code)): each command run; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`, and never send the work back for what you could not read: list it in `unknowns` and return `failed`, so the person decides. Return `failed` when a check could not run or its result could not be read, or write_image gave nothing to build.",
           "acceptance_checks": [
             "Every command run has its exit code",
             "No image was pushed or tagged for a registry",
@@ -403,7 +455,16 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "verify_image",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
               }
             },
             "denied": {
@@ -412,6 +473,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -426,12 +490,30 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "write_image",
-                      "loop": "person",
-                      "reset": [
-                        "image_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "write_image",
+                              "loop": "person",
+                              "reset": [
+                                "image_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "plan_again": {
+                              "goto": "plan_image",
+                              "loop": "person"
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -454,7 +536,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Read the full diff from git and compare it with the approved plan. Approve only when every stage is as planned, the base is pinned by the plan's digest, nothing else changed, and the rules hold: The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Each issue's owner is `write_image`. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `write_image`: `changed_files`, `open_questions`; from `verify_image`: `after`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is write_image; empty when approved is true; `checked` (list of (rule, verdict: holds | fails, where)): one per rule; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when write_image gave nothing to review; that is an execution failure, never the verdict.",
+          "brief": "Read the full diff from git and compare it with the approved plan. Approve only when every stage is as planned, the base is pinned by the plan's digest, nothing else changed, and the rules hold: The image runs as a user that is not root, pins its base image by digest, keeps build tools out of the final stage, copies no secret, credential or local environment file into any layer or build argument, and keeps the entrypoint, the ports and the health check the application needs. Each issue's owner is `write_image`. Reads from `plan_image`: `base`, `stages`, `final`, `files` and its files; from `write_image`: `changed_files`, `open_questions`; from `verify_image`: `after`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is write_image; empty when approved is true; `checked` (list of (rule, verdict: holds | fails, where)): one per rule; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`, and never send the work back for what you could not read: list it in `unknowns` and return `failed`, so the person decides. Return `failed` when the diff could not be read, or write_image gave nothing to review.",
           "acceptance_checks": [
             "checked has one entry per rule",
             "approved is true only when every entry holds",
@@ -470,7 +552,16 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "review_image",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
               }
             },
             "denied": {
@@ -479,6 +570,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -493,12 +587,30 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "write_image",
-                      "loop": "person",
-                      "reset": [
-                        "image_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "write_image",
+                              "loop": "person",
+                              "reset": [
+                                "image_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "plan_again": {
+                              "goto": "plan_image",
+                              "loop": "person"
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -521,10 +633,11 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one a file of plan_image names. Report `scope`: in_scope when that holds; out_of_scope when another file changed or the branch or HEAD moved. Change nothing. Reads from `check_worktree`: `start_point`; from `plan_image`: `files`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
+          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one a file of plan_image names. Report `scope`: in_scope when that holds; out_of_scope when a file outside it changed, listing each; moved when the branch or HEAD is no longer the start_point, which is not the writer's to fix; unknown when git could not be read in full. Change nothing. Reads from `check_worktree`: `start_point`; from `plan_image`: `files`. Reply data: `scope` (in_scope | out_of_scope | moved | unknown): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean)): every file git shows changed or new; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is unknown. Return `failed` when the step could not run.",
           "acceptance_checks": [
             "changed lists every file git shows changed or new",
             "scope is in_scope only when every changed file is in the plan and the branch and HEAD have not moved",
+            "scope is moved whenever head differs from the start_point",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -534,14 +647,18 @@
           ],
           "result": [
             "in_scope",
-            "out_of_scope"
+            "out_of_scope",
+            "moved",
+            "unknown"
           ],
           "output": {
             "report": {
               "scope": {
                 "enum": [
                   "in_scope",
-                  "out_of_scope"
+                  "out_of_scope",
+                  "moved",
+                  "unknown"
                 ]
               }
             },
@@ -560,6 +677,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -574,14 +694,58 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "write_image",
-                      "loop": "person",
-                      "reset": [
-                        "image_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "write_image",
+                              "loop": "person",
+                              "reset": [
+                                "image_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
+                  }
+                }
+              }
+            },
+            "moved": {
+              "ask": {
+                "timeout": "none",
+                "reason": "branch_moved",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_scope",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "scope_unknown",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_scope",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
                   }
                 }
               }
@@ -613,6 +777,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -689,6 +856,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -785,6 +955,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -818,18 +991,22 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: the image's base and digest, its size and findings before and after, how it was checked, and the pull request's link; or why nothing was written (the person stopped the plan). Reads from `scope_image`: `image`, `goal`, `open_questions`; from `measure_baseline`: `baseline`, `unknowns`, `open_questions` and its files; from `plan_image`: `base`, `open_questions` (absent when the run stopped before the plan); from `verify_image`: `after`, `policy_used`, `open_questions` (absent when nothing was built); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Image', 'Before and after', 'Pull request', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: the image's base and digest, its size and findings before and after, how it was checked, and the pull request's link. When no pull request was opened, say why and where the work is: the worktree had changes of someone else's and the person stopped; the person stopped the plan, or the approval failed, so nothing was written; the files were written but the run stopped before the commit, so they are uncommitted in the worktree (name them from write_image's changed_files); or the commit is on the local branch only (check_remote). Carry every unknown. Reads from `scope_image`: `image`, `goal`, `open_questions`; from `check_worktree`: `worktree`, `start_point`, `changed`; from `measure_baseline`: `baseline`, `unknowns`, `open_questions` and its files (absent when the run stopped at check_worktree); from `plan_image`: `base`, `open_questions` (absent when the run stopped before the plan); from `write_image`: `changed_files`, `plan_problem`, `open_questions` (absent when nothing was written); from `verify_image`: `after`, `policy_used`, `unknowns`, `open_questions` (absent when nothing was built); from `check_remote`: `remote`, `local_head`, `remote_head` (absent when nothing was pushed); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Image', 'Before and after', 'Pull request', 'Where the work is', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "The pull request's link is in done when one was opened",
+            "When no pull request was opened, not_done says where the work is",
             "Every unknown and open question of the steps it reads is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "scope_image",
+            "check_worktree",
             "measure_baseline",
             "plan_image",
+            "write_image",
             "verify_image",
+            "check_remote",
             "confirm_delivery"
           ],
           "routes": {
@@ -845,6 +1022,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -854,7 +1034,7 @@
         },
         {
           "stage_id": "report_not_delivered",
-          "title": "Report that the image change was not delivered",
+          "title": "Report what was not delivered: the image change",
           "role": "tech_writer",
           "kind": "work",
           "allowed_tools": [
@@ -863,7 +1043,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the image change is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `write_image`: `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the image change is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `write_image`: `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Carry every open question and unknown of the steps it reads into open_questions and left. Reply data: `committed` (list of string): the files of the commit; always present; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "committed lists every file of write_image's changed_files",
             "where is pushed_without_pr only when the push's saved result has a remote",
@@ -876,8 +1056,8 @@
           ],
           "only_on_fail": true,
           "routes": {
-            "failed": "next",
-            "denied": "next"
+            "failed": "escalate",
+            "denied": "escalate"
           }
         }
       ]

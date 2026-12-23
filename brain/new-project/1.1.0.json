@@ -26,7 +26,10 @@
         "draft_rounds": {
           "max": 3
         },
-        "person": {}
+        "person": {},
+        "orch_retries": {
+          "max": 2
+        }
       },
       "stages": [
         {
@@ -63,6 +66,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -163,6 +169,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -225,6 +234,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -246,10 +258,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Write the agent instruction file. When it exists, keep everything it says and add or correct only what the facts show; when it does not, create it. It states, each cited from gather_repo_facts or verify_commands: how the repository is laid out, the setup, build, lint and test commands that passed in the fresh clone, the commands that failed or were not run with why, the CI jobs a change must pass, the code owners, the folders an agent must not change, and the project's own rules. It states no command that did not pass, no secret and no machine path. Change no other file. When a step sends the work back, act on its issues and record each in changes_made. Reads from `scope_project`: `instructions`, `other_instructions`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `verify_commands`: `commands`, `works`, `broken` and its files; from `review_instructions`: `issues`, `open_questions` (absent on the first pass); from `check_staged`: `differences`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `changed_files` (list of string): the agent instruction file; always present; `sections` (list of (title, fact_ids)): each section and the facts it states; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the agent instruction file cannot be written.",
+          "brief": "Write the agent instruction file. When it exists, keep everything it says and add or correct only what the facts show; when it does not, create it. It states, each cited from gather_repo_facts or verify_commands: how the repository is laid out, the CI jobs a change must pass, the code owners, the folders an agent must not change, and the project's own rules. It presents as working only the setup, build, lint and test commands that passed in the fresh clone; commands that failed and commands that were not run go under their own heading, each with why, and never as working. It holds no secret and no machine path. Change no other file. When a step sends the work back, act on its issues and record each in changes_made; when the person sends it back with Change, act on the note they gave and record it too. Reads from `scope_project`: `instructions`, `other_instructions`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `verify_commands`: `commands`, `works`, `broken` and its files; from `review_instructions`: `issues`, `open_questions` (absent on the first pass); from `check_staged`: `differences`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `changed_files` (list of string): the agent instruction file; always present; `sections` (list of (title, fact_ids)): each section and the facts it states; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the agent instruction file cannot be written.",
           "acceptance_checks": [
             "changed_files holds only the agent instruction file",
-            "Every command stated passed in the fresh clone",
+            "Every command presented as working passed in the fresh clone; failed and not-run commands are under their own heading",
             "Every issue sent back is answered in changes_made",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -274,6 +286,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -294,7 +309,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "review_approved",
           "max_retries": 2,
-          "brief": "Read the full diff from git. Approve only when every statement matches a fact or a command that passed, nothing the file said before was dropped unless a fact shows it was wrong, every command the file states passed in the fresh clone, and the file holds no secret and no machine path. Each issue's owner is `draft_instructions`. Reads from `verify_commands`: `commands`, `works`, `broken` and its files; from `draft_instructions`: `changed_files`, `sections`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is draft_instructions; empty when approved is true; `dropped` (list of (text, why)): each statement the file had before and no longer has; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when draft_instructions gave nothing to review; that is an execution failure, never the verdict.",
+          "brief": "Read the full diff from git. Approve only when every statement matches a fact or a command's result, nothing the file said before was dropped unless a fact shows it was wrong, every command presented as working passed in the fresh clone, failed and not-run commands appear only under their own heading with why, and the file holds no secret and no machine path. Each issue's owner is `draft_instructions`. Reads from `verify_commands`: `commands`, `works`, `broken` and its files; from `draft_instructions`: `changed_files`, `sections`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is draft_instructions; empty when approved is true; `dropped` (list of (text, why)): each statement the file had before and no longer has; empty when none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`, and never send the work back for what you could not read: list it in `unknowns` and return `failed`, so the person decides. Return `failed` when the diff could not be read, or draft_instructions gave nothing to review.",
           "acceptance_checks": [
             "approved is true only when no issue is left",
             "dropped lists every statement removed from the file",
@@ -309,7 +324,16 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator"
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "review_instructions",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
               }
             },
             "denied": {
@@ -318,6 +342,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -332,12 +359,26 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "draft_instructions",
-                      "loop": "person",
-                      "reset": [
-                        "draft_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "draft_instructions",
+                              "loop": "person",
+                              "reset": [
+                                "draft_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
                   }
@@ -358,7 +399,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Record from git exactly what the commit would hold, for the person to approve: the full text of `git diff HEAD` for every changed tracked file, the full content of every new file, and for each binary file its path and the blob id git gives for it (`git hash-object`). Change nothing. Reply data: `diff` (string): the full diff and the content of every new file, as git gives them; always present; `files` (list of (path, status, binary: boolean, blob)): every changed or new file; blob only for binary files; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Change to approve' with the sections 'Files', 'Diff'. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+          "brief": "Record from git exactly what the commit would hold, for the person to approve: the full text of `git diff HEAD` for every changed tracked file, the full content of every new file, and for each binary file its path and the blob id git gives for it (`git hash-object`). Change nothing. Reads from `check_worktree`: `start_point`, `changed`. Reply data: `diff` (string): the full diff and the content of every new file, as git gives them; always present; `files` (list of (path, status, binary: boolean, blob)): every changed or new file; blob only for binary files; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Change to approve' with the sections 'Files', 'Diff'. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
           "acceptance_checks": [
             "files lists every file git shows changed or new",
             "diff holds the full text, nothing summarised",
@@ -384,6 +425,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -396,7 +440,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "doc.accept.prose",
-          "human_approval_question": "Accept the agent instructions exactly as 'Change to approve' shows them, and open a pull request with them? Change sends them back with your notes; Stop ends the run with nothing committed.",
+          "human_approval_question": "Accept the agent instructions exactly as 'Change to approve' shows them, and open a pull request with them? Change sends them back with your notes; Stop ends the run with nothing committed, and the edited file stays in the worktree, uncommitted.",
           "timeout": "none",
           "choices": {
             "accept": "Accept them",
@@ -431,9 +475,10 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Just before the commit, read from git again what the commit would hold, the same way record_change did, and compare it with record_change's diff and files. Report `same`: yes when they are the same byte for byte, apart from nothing, and the branch and HEAD are still check_worktree's start_point; no otherwise, listing every difference. Change nothing. Reads from `check_worktree`: `start_point`; from `record_change`: `diff`, `files`. Reply data: `same` (yes | no): the reported result; always present; `differences` (list of (path, what)): each difference from the approved change; empty when yes; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is a difference. Return `failed` when git cannot be read in the worktree.",
+          "brief": "Just before the commit, read from git again what the commit would hold, the same way record_change did, and compare it with record_change's diff and files. Report `same`: yes when they are the same byte for byte, and the branch and HEAD are still check_worktree's start_point; no when git was read in full and something differs, listing every difference; unknown when git could not be read in full. Change nothing. Reads from `check_worktree`: `start_point`; from `record_change`: `diff`, `files`. Reply data: `same` (yes | no | unknown): the reported result; always present; `differences` (list of (path, what)): each difference from the approved change; empty unless no; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is unknown. Return `failed` when the step could not run.",
           "acceptance_checks": [
             "same is yes only when differences is empty",
+            "same is unknown, never no, when git could not be read",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -443,14 +488,16 @@
           ],
           "result": [
             "yes",
-            "no"
+            "no",
+            "unknown"
           ],
           "output": {
             "report": {
               "same": {
                 "enum": [
                   "yes",
-                  "no"
+                  "no",
+                  "unknown"
                 ]
               }
             },
@@ -472,6 +519,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -486,14 +536,43 @@
                   "answers": "orchestrator",
                   "reason": "loop_limit",
                   "choices": {
-                    "retry": {
+                    "once_more": {
                       "goto": "draft_instructions",
-                      "loop": "person",
-                      "reset": [
-                        "draft_rounds"
-                      ]
+                      "loop": "orch_retries",
+                      "else": {
+                        "ask": {
+                          "timeout": "none",
+                          "reason": "loop_limit",
+                          "choices": {
+                            "retry": {
+                              "goto": "draft_instructions",
+                              "loop": "person",
+                              "reset": [
+                                "draft_rounds",
+                                "orch_retries"
+                              ]
+                            },
+                            "abort": "escalate"
+                          }
+                        }
+                      }
                     },
                     "abort": "escalate"
+                  }
+                }
+              }
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "change_unknown",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_staged",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
                   }
                 }
               }
@@ -540,10 +619,16 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
             }
+          },
+          "hash": {
+            "match": "doc"
           }
         },
         {
@@ -616,6 +701,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -712,6 +800,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -745,18 +836,22 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: what the fresh clone showed (each command that passed, failed or was not run), the agent instruction file and the pull request's link, and each broken command with who should fix it; or why nothing was written (the person stopped it). Reads from `scope_project`: `repository`, `instructions`, `open_questions`; from `verify_commands`: `commands`, `broken`, `unknowns`, `open_questions` and its files; from `draft_instructions`: `sections`, `open_questions` (absent when nothing was drafted); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Fresh clone', 'Agent instructions', 'Pull request', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: what the fresh clone showed (each command that passed, failed or was not run), the agent instruction file and the pull request's link, and each broken command with who should fix it. When no pull request was opened, say why and where the work is: the worktree had changes of someone else's and the person stopped; the person stopped, or the approval or the last check failed, after the file was edited, so the edit is in the worktree, uncommitted (name each file from record_change's files); or the commit is on the local branch only (check_remote). Never say nothing was written when record_change lists a file. Carry every unknown. Reads from `scope_project`: `repository`, `instructions`, `open_questions`; from `check_worktree`: `worktree`, `start_point`, `changed`; from `verify_commands`: `commands`, `broken`, `unknowns`, `open_questions` and its files (absent when the run stopped at check_worktree); from `draft_instructions`: `changed_files`, `sections`, `open_questions` (absent when nothing was drafted); from `record_change`: `files` (absent when nothing was recorded for approval); from `check_remote`: `remote`, `local_head`, `remote_head` (absent when nothing was pushed); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Fresh clone', 'Agent instructions', 'Pull request', 'Where the work is', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "The pull request's link is in done when one was opened",
             "Every broken command is in left",
+            "When record_change lists a file and no pull request was opened, not_done names it as uncommitted",
             "Every unknown and open question of the steps it reads is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "scope_project",
+            "check_worktree",
             "verify_commands",
             "draft_instructions",
+            "record_change",
+            "check_remote",
             "confirm_delivery"
           ],
           "routes": {
@@ -772,6 +867,9 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
                   "abort": "escalate"
                 }
               }
@@ -781,7 +879,7 @@
         },
         {
           "stage_id": "report_not_delivered",
-          "title": "Report that the agent instructions was not delivered",
+          "title": "Report what was not delivered: the agent instructions",
           "role": "tech_writer",
           "kind": "work",
           "allowed_tools": [
@@ -790,7 +888,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the agent instructions is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `draft_instructions`: `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the agent instructions is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `draft_instructions`: `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Carry every open question and unknown of the steps it reads into open_questions and left. Reply data: `committed` (list of string): the files of the commit; always present; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "committed lists every file of draft_instructions' changed_files",
             "where is pushed_without_pr only when the push's saved result has a remote",
@@ -803,8 +901,8 @@
           ],
           "only_on_fail": true,
           "routes": {
-            "failed": "next",
-            "denied": "next"
+            "failed": "escalate",
+            "denied": "escalate"
           }
         }
       ]

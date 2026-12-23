@@ -22,6 +22,14 @@
    "choice": "stop"
   }
  },
+ "routing only: the person asks for a change to the plan once": {
+  "approve_plan": [
+   {
+    "choice": "change"
+   },
+   {}
+  ]
+ },
  "routing only: the new image fails its checks once": {
   "verify_image": [
    {
@@ -40,6 +48,111 @@
    {}
   ]
  },
+ "routing only: the image checks reach their limit, and the Orchestrator sends it round once more": {
+  "verify_image": [
+   {
+    "receipt": {
+     "review_approved": false,
+     "documents": [
+      {
+       "kind": "review",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "review with one issue per required change, each with its owner"
+      }
+     ]
+    }
+   },
+   {
+    "receipt": {
+     "review_approved": false,
+     "documents": [
+      {
+       "kind": "review",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "review with one issue per required change, each with its owner"
+      }
+     ]
+    }
+   },
+   {
+    "receipt": {
+     "review_approved": false,
+     "documents": [
+      {
+       "kind": "review",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "review with one issue per required change, each with its owner"
+      }
+     ]
+    },
+    "choice": "once_more"
+   },
+   {}
+  ]
+ },
+ "routing only: the image checks reach their limit, and the person ends it": {
+  "verify_image": [
+   {
+    "receipt": {
+     "review_approved": false,
+     "documents": [
+      {
+       "kind": "review",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "review with one issue per required change, each with its owner"
+      }
+     ]
+    }
+   },
+   {
+    "receipt": {
+     "review_approved": false,
+     "documents": [
+      {
+       "kind": "review",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "review with one issue per required change, each with its owner"
+      }
+     ]
+    }
+   },
+   {
+    "receipt": {
+     "review_approved": false,
+     "documents": [
+      {
+       "kind": "review",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "review with one issue per required change, each with its owner"
+      }
+     ]
+    },
+    "choice": "abort"
+   }
+  ]
+ },
+ "routing only: the image checks cannot be read, and the person ends with the report": {
+  "verify_image": {
+   "receipt": {
+    "documents": [
+     {
+      "kind": "summary",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byte_len": 1,
+      "summary": "scanner output unreadable"
+     }
+    ],
+    "status": "failed"
+   },
+   "choice": "report"
+  }
+ },
  "routing only: the review asks for changes once": {
   "review_image": [
    {
@@ -54,6 +167,27 @@
       }
      ]
     }
+   },
+   {}
+  ]
+ },
+ "routing only: the approved plan cannot pass, and the person has it planned again": {
+  "write_image": [
+   {
+    "receipt": {
+     "documents": [
+      {
+       "kind": "summary",
+       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+       "byte_len": 1,
+       "summary": "the base image has no fixed version"
+      }
+     ],
+     "report": {
+      "written": "plan_problem"
+     }
+    },
+    "choice": "plan_again"
    },
    {}
   ]
@@ -77,5 +211,133 @@
    },
    {}
   ]
+ },
+ "routing only: the branch moved, and the person stops": {
+  "check_scope": {
+   "receipt": {
+    "documents": [
+     {
+      "kind": "summary",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byte_len": 1,
+      "summary": "HEAD is not the start point"
+     }
+    ],
+    "report": {
+     "scope": "moved"
+    }
+   },
+   "choice": "stop"
+  }
+ },
+ "routing only: git cannot be read in full, and the person stops": {
+  "check_scope": {
+   "receipt": {
+    "documents": [
+     {
+      "kind": "summary",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byte_len": 1,
+      "summary": "git status failed"
+     }
+    ],
+    "report": {
+     "scope": "unknown"
+    }
+   },
+   "choice": "stop"
+  }
+ },
+ "routing only: the commit is refused, and the person ends with the report": {
+  "commit_image": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied",
+    "documents": []
+   },
+   "choice": "report"
+  }
+ },
+ "routing only: the push fails and nothing reached the remote": {
+  "push_branch": {
+   "receipt": {
+    "status": "failed",
+    "documents": []
+   }
+  },
+  "check_remote": {
+   "receipt": {
+    "documents": [
+     {
+      "kind": "summary",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byte_len": 1,
+      "summary": "remote has the old head"
+     }
+    ],
+    "report": {
+     "remote": "not_pushed"
+    }
+   },
+   "choice": "report"
+  }
+ },
+ "routing only: the push is refused": {
+  "push_branch": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied",
+    "documents": []
+   }
+  }
+ },
+ "routing only: opening the pull request fails and none is on the forge": {
+  "open_pr": {
+   "receipt": {
+    "status": "failed",
+    "documents": []
+   }
+  },
+  "confirm_delivery": {
+   "receipt": {
+    "documents": [
+     {
+      "kind": "summary",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byte_len": 1,
+      "summary": "no pull request from the branch"
+     }
+    ],
+    "report": {
+     "pr": "missing"
+    }
+   },
+   "choice": "report"
+  }
+ },
+ "routing only: opening the pull request is refused": {
+  "open_pr": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied",
+    "documents": []
+   }
+  }
+ },
+ "routing only: a repository-facts step fails and the person ends it": {
+  "compile_repo_facts": {
+   "receipt": {
+    "documents": [
+     {
+      "kind": "summary",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byte_len": 1,
+      "summary": "facts cannot be compiled"
+     }
+    ],
+    "status": "failed"
+   },
+   "choice": "abort"
+  }
  }
 }
