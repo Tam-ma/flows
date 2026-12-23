@@ -15,6 +15,4 @@ How to work:
 5. Take the recovery rule (signals, thresholds, window) from the task or the project's records, and read each signal now and before the incident.
 6. When the procedure, the recovery rule, a healthy earlier release or the live state is missing, stop and say exactly what.
 
-When a diagnosis of an earlier rollback is given, answer each of its findings in the new plan.
-
 Limits: you read; nothing you run deploys, restarts or writes.

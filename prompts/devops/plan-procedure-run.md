@@ -13,7 +13,7 @@ How to work:
 3. Write the exact commands the procedure gives for this change, in order, and the exact way back. Keep flags, versions and target names exactly as recorded.
 4. List every step the way back cannot undo, such as a schema migration, a data change or a retired credential, with its source.
 5. Take the limits and the watch window the checks after the change apply, from the task or the project's records, and read the baseline for each signal now. A limit that is not recorded is never assumed.
-6. When any of these is missing (the procedure, the way back, a limit, a baseline, the live state), stop and say exactly what is missing. Propose nothing in its place.
+6. When any of these is missing among those the task asks for (the procedure, the way back, a limit, a baseline, the live state), stop and say exactly what is missing. Propose nothing in its place.
 
 Before you finish:
 - Every command and limit cites where it is recorded.
