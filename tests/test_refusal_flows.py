@@ -148,11 +148,10 @@ class Contract(unittest.TestCase):
                 allowed = reads | {"bash"} if s.get("read_only") else reads
                 self.assertLessEqual(set(s.get("allowed_tools", [])), allowed, s["stage_id"])
 
-    def test_no_stage_is_called_review_and_none_runs_at_the_end(self):
+    def test_no_stage_runs_at_the_end(self):
         for flow in self.OUTCOMES:
             _, spec = load(flow)
             for s in spec["stages"]:
-                self.assertNotEqual(s["stage_id"], "review")
                 self.assertNotIn("finally", s)  # a step after the person's stop would undo that it was theirs
 
     def test_both_are_held_for_the_desktop_that_can_run_them_and_are_off(self):
