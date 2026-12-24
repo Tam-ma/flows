@@ -370,9 +370,11 @@ not used, as in tamma.
 `tracker_action tracker.issue.comment` needs `>=14`, `forge_action forge.pr.comment` `>=21`. The structure check reads
 these from [`contracts/tamma/call-engines.json`](contracts/tamma/call-engines.json), a copy of the `since_engine` of each
 call in tamma's catalog at the released commit, `next` and main together. A key without one has its type's, and a call
-the table does not have fails, so none passes unchecked. In a published version either is a note. A change of either
-Brain pin needs the table written again, with a fetched tamma clone: `python3 tools/call_engines.py --tamma DIR`. The
-product check compares it with tamma's catalogs, and notes what tamma's main has added since.
+the table does not have fails, so none passes unchecked. So does a call under the type it had before it moved, from the
+engine of the move on: `tracker_action forge.pr.comment` is a `forge_action` from engine 21. In a published version each
+is a note. A change of either Brain pin needs the table written again, with a fetched tamma clone:
+`python3 tools/call_engines.py --tamma DIR`. The product check compares it with tamma's catalogs, and notes what tamma's
+main has added since.
 
 **Routes (Full engine 5).** A Brain catalog spec that has `loops`, `outcomes`, or a stage with `routes`, `result`,
 `choices` or `finally: true` routes its run itself. tamma's author docs are in its `flows/brain/README.md`

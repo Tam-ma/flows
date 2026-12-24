@@ -25,10 +25,16 @@ NEW = {"engine_version": 23, "calls": [
     {"type": "git_action", "since_engine": 9, "keys": [{"key": "push"}, {"key": "merge_pull_request", "since_engine": 18}]},
     {"type": "tracker_action", "since_engine": 9, "keys": [
         {"key": "tracker.issue.comment", "since_engine": 14},
+        {"key": "forge.pr.comment", "since_engine": 14, "moved_to": {"type": "forge_action", "engine": 21}},
         {"key": "local_flow.run", "since_engine": 19, "flows": [{"flow": "run.first", "since_engine": 19}, {"flow": "run.later", "since_engine": 25}]}]},
     {"type": "verify_gate", "since_engine": 9}]}
 TABLE = ce.combined([OLD, NEW])
 PINS = {"released": "a" * 40, "next": "b" * 40, "main": "c" * 40}
+
+
+def one(kind, engine=9, **key) -> dict:
+    """A catalog of one call type, with one key."""
+    return {"calls": [{"type": kind, "since_engine": engine, "keys": [key]}]}
 
 
 def pins(**commits) -> bytes:
@@ -59,18 +65,29 @@ def call(kind, key=None, **params) -> dict:
 class Table(unittest.TestCase):
     def test_every_catalog_counts(self):
         self.assertEqual(TABLE["calls"]["forge_action"], {"engine": 21, "keys": {"forge.pr.comment": 21, "plain": 21}})
-        self.assertEqual(TABLE["calls"]["tracker_action"]["keys"], {"labels.write": 9, "local_flow.run": 19, "tracker.issue.comment": 14})
+        self.assertEqual(TABLE["calls"]["tracker_action"]["keys"], {
+            "forge.pr.comment": 14, "labels.write": 9, "local_flow.run": 19, "tracker.issue.comment": 14})
         self.assertEqual(TABLE["calls"]["verify_gate"], {"engine": 9, "keys": {}})
-        self.assertEqual(TABLE["local_flows"], {"run.first": 19, "run.later": 25})
+        self.assertEqual(TABLE["local_flows"], {"tracker_action": {"local_flow.run": {"run.first": 19, "run.later": 25}}})
+        self.assertEqual(TABLE["moved"], {"tracker_action": {"forge.pr.comment": {"type": "forge_action", "engine": 21}}})
 
-    def test_catalogs_that_differ_count_the_later_engine(self):
-        moved = {"calls": [{"type": "git_action", "since_engine": 9, "keys": [{"key": "push", "since_engine": 11}]}]}
-        for order in ([OLD, moved], [moved, OLD]):
-            self.assertEqual(ce.combined(order)["calls"]["git_action"]["keys"]["push"], 11)
+    def test_catalogs_that_differ_count_the_higher_engine(self):
+        higher = one("git_action", 10, key="push", since_engine=11)
+        for order in ([OLD, higher], [higher, OLD]):
+            self.assertEqual(ce.combined(order)["calls"]["git_action"], {"engine": 10, "keys": {"push": 11}})
+
+    def test_catalogs_that_differ_on_a_move_count_the_earlier_one(self):
+        """From there on one of them refuses the old type."""
+        sooner = one("tracker_action", key="forge.pr.comment", since_engine=14, moved_to={"type": "forge_action", "engine": 20})
+        for order in ([NEW, sooner], [sooner, NEW]):
+            self.assertEqual(ce.combined(order)["moved"]["tracker_action"]["forge.pr.comment"], {"type": "forge_action", "engine": 20})
+        with self.assertRaises(ce.Invalid):
+            ce.combined([NEW, one("tracker_action", key="forge.pr.comment", since_engine=14, moved_to={"type": "git_action", "engine": 21})])
 
     def test_a_type_or_a_catalog_without_an_engine_is_refused(self):
         for bad in ({}, {"calls": []}, {"calls": [{"type": "git_action", "keys": [{"key": "push"}]}]},
-                    {"calls": [{"type": "git_action", "since_engine": 9, "keys": [{"key": "push", "since_engine": "x"}]}]}):
+                    {"calls": [{"type": "git_action", "since_engine": 9, "keys": [{"key": "push", "since_engine": "x"}]}]},
+                    one("git_action", key="push", moved_to={"type": "x_action"}), one("git_action", key="push", moved_to={"engine": 21})):
             with self.subTest(bad=bad), self.assertRaises(ce.Invalid):
                 ce.combined([bad])
 
@@ -103,6 +120,48 @@ class Calls(unittest.TestCase):
             "uses the call tracker_action local_flow.run of run.later, from engine 25; its requires.engine is >=24"])
         self.assertEqual(self.fails(flow(">=25", later)), [])
         self.assertEqual(self.fails(flow(">=19", call("tracker_action", "local_flow.run", flow="run.first"))), [])
+
+    def test_any_key_with_shared_flows_needs_the_flows_engine(self):
+        table = ce.combined([NEW, one("x_action", key="go", flows=[{"flow": "run.other", "since_engine": 24}])])
+        c = call("x_action", "go", flow="run.other")
+        self.assertEqual(self.fails(flow(">=23", c), table=table), [
+            "uses the call x_action go of run.other, from engine 24; its requires.engine is >=23"])
+        self.assertEqual(self.fails(flow(">=24", c), table=table), [])
+        # a flow of another key is not one of this key
+        self.assertEqual(len(self.fails(flow(">=99", call("x_action", "go", flow="run.first")), table=table)), 1)
+
+    def test_a_key_that_moved_is_refused_under_its_old_type(self):
+        """As tamma's OldCallProblems: from the engine it moved in, not before."""
+        old, new = call("tracker_action", "forge.pr.comment"), call("forge_action", "forge.pr.comment")
+        for where in ({}, {"after": True}, {"activity": True}):
+            self.assertEqual(self.fails(flow(">=20", old, **where)), [])
+            for have in (21, 23):
+                self.assertEqual(self.fails(flow(f">={have}", old, **where)), [
+                    "uses the call tracker_action forge.pr.comment, which is a forge_action from engine 21 on; "
+                    f"its requires.engine is >={have}"])
+            self.assertEqual(self.fails(flow(">=21", new, **where)), [])
+
+    def test_the_real_keys_that_moved(self):
+        table = json.loads((ROOT / ce.FILE).read_bytes())
+        for key, kind in (("forge.pr.comment", "forge_action"), ("forge.pr.review.comment", "forge_action"), ("git.branch.delete.local", "git_action")):
+            with self.subTest(key=key):
+                self.assertEqual(len(ce.version_problems(json.loads(flow(">=21", call("tracker_action", key))), table)), 1)
+                self.assertEqual(ce.version_problems(json.loads(flow(">=20", call("tracker_action", key))), table), [])
+                self.assertEqual(ce.version_problems(json.loads(flow(">=21", call(kind, key))), table), [])
+
+    def test_every_call_of_one_after_counts(self):
+        low, high = call("git_action", "push"), call("forge_action", "plain")
+        for order in ([low, high], [high, low]):
+            doc = json.loads(flow(">=9", low, after=True))
+            doc["customProperties"]["tamma:catalogSpec"]["stages"][0]["after"] = order
+            self.assertEqual(self.fails(json.dumps(doc).encode()), ["uses the call forge_action plain, from engine 21; its requires.engine is >=9"])
+
+    def test_every_spec_of_a_version_counts(self):
+        low, high = call("git_action", "push"), call("forge_action", "plain")
+        for prop, activity in ((low, high), (high, low)):
+            doc = json.loads(flow(">=9", activity, activity=True))
+            doc["customProperties"] = json.loads(flow(">=9", prop))["customProperties"]
+            self.assertEqual(self.fails(json.dumps(doc).encode()), ["uses the call forge_action plain, from engine 21; its requires.engine is >=9"])
 
     def test_engines_are_read_as_tamma_reads_them(self):
         c = call("tracker_action", "tracker.issue.comment")
@@ -146,15 +205,22 @@ class File(unittest.TestCase):
                 got = ce.problems({}, {**tree(flow(">=9", call("forge_action", "plain"))), ce.FILE: bad})[0]
                 self.assertEqual(got, [f"{ce.FILE} is not as tools/call_engines.py writes it"])
 
+    def test_it_names_whole_commits(self):
+        for bad in ("c" * 39, "c" * 41, "main", "C" * 40):
+            with self.subTest(bad=bad), self.assertRaises(ce.Invalid):
+                ce.read(ce.table_bytes({**PINS, "main": bad}, TABLE))
+        self.assertEqual(ce.read(ce.table_bytes(PINS, TABLE))["tamma"]["commits"], PINS)
+
     def test_it_is_not_removed(self):
         without = {k: v for k, v in tree().items() if k != ce.FILE}
         self.assertEqual(len(ce.problems(tree(), without)[0]), 1)
         self.assertEqual(ce.problems({}, without), ([], []))  # a made-up tree
 
     def test_the_real_one(self):
-        """The table here is for the pins, and what no new version may do no version on main does."""
+        """The table here is for the pins. What a published version does is a note, here as in check.py: tamma may drop
+        a call that one makes."""
         here = work_tree(ROOT)
-        self.assertEqual(ce.problems({}, here), ([], []))
+        self.assertEqual(ce.problems(here, here)[0], [])
 
     def test_the_structure_check_runs_it(self):
         self.assertIn(ce.FILE, cr.CHECKER)
@@ -195,6 +261,9 @@ class Tamma(unittest.TestCase):
         at = {"released": old, "next": new, "main": new}
         self.assertEqual(ce.tamma_problems(self.head(**at), self.clone, new), ([], []))
         for table, said in ((ce.combined([OLD]), "it lacks forge_action, forge_action forge.pr.comment"),
+                            ({**TABLE, "local_flows": {"tracker_action": {"local_flow.run": {"run.first": 19}}}},
+                             "it lacks tracker_action local_flow.run of run.later"),
+                            ({**TABLE, "moved": {}}, "it lacks tracker_action forge.pr.comment moved to forge_action"),
                             (ce.combined([OLD, NEW, {"calls": [{"type": "git_action", "since_engine": 9, "keys": [{"key": "more"}]}]}]),
                              "no catalog has git_action more"),
                             (ce.combined([OLD, NEW, {"calls": [{"type": "git_action", "since_engine": 9, "keys": [{"key": "push", "since_engine": 12}]}]}]),
