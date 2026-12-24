@@ -2,10 +2,10 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "tool-availability",
   "name": "Check a missing tool",
-  "description": "Shared sub-flow. A coding run could not run a check because a tool seemed to be missing. Checks whether the tool is really missing, looks for another way to run the same check, and otherwise asks the person whether to look again, go on without it or stop. Recommends how to install it and never installs anything; a denied use is never treated as a missing tool. Changes nothing.",
+  "description": "Shared sub-flow. A coding run could not run a check because a tool seemed to be missing. Checks whether the tool is really missing, looks for another way to run the same check, and otherwise asks the person whether to have it installed, look again, go on without it or stop. Recommends how to install it and installs nothing itself; a denied use is never treated as a missing tool. Changes nothing.",
   "version": 1,
   "requires": {
-    "engine": ">=22"
+    "engine": ">=23"
   },
   "customProperties": {
     "tamma:flowVersion": "1.0.0",
@@ -42,14 +42,14 @@
         },
         {
           "name": "checks",
-          "meaning": "The checks that need the tool, added by the client",
+          "meaning": "The list of checks that need the tool, added by the client",
           "required": false
         }
       ],
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result: data.availability, data.alternative, data.install, data.skip_checks, data.tool, data.needed_for, data.checks, data.tried, data.decided_by and data.open_questions. The run ends as available, alternative, proceed_without (the person goes on without the checks in skip_checks), not_available (ask the person) or stopped_by_person (the person's own stop choice, never a step, a deadline or the Orchestrator)"
+          "meaning": "The final step's result: data.availability, data.alternative, data.install, data.skip_checks, data.tool, data.needed_for, data.checks, data.tried, data.decided_by and data.open_questions. The run ends as available, alternative, proceed_without (the person goes on without the checks in skip_checks), not_available (ask the person), install_requested (the person chose to have the tool in data.install installed; the caller does it as an action of its own) or stopped_by_person. install_requested and stopped_by_person come only from the person's own choice, never from a step or the Orchestrator"
         },
         {
           "name": "status",
@@ -71,6 +71,7 @@
         "available": "complete",
         "alternative": "complete",
         "proceed_without": "complete",
+        "install_requested": "complete",
         "not_available": "complete",
         "stopped_by_person": "complete"
       },
@@ -90,7 +91,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A running coding run could not run a check because a tool seemed to be missing. Find out whether it really is. missing_code says what was measured: exit_127 means the command was not found; unavailable_check means the check could not be run. Take the tool, why it is needed and the checks from the inputs; when they are absent, take them from the project's own check commands for the needed_for stage. Look where the project expects the tool: the search path, the project's own scripts, wrappers and local tool folders, and the version its files name. Ask the tool only for its version or its help. Install nothing, download nothing, change no file or setting, and start no service. A refusal is not a missing tool: when the tool is there but its use was denied, by a permission, a policy or a person, the result is access_denied. Stop there; do not try the tool another way. Reads from `ask_person`: the person's answer (absent on the first pass, and when the person wrote nothing): what they say about where the tool is or what they did; check it, do not take it as proof. Reply data: `tool_state` (available | missing | access_denied | unsure): available when the tool answered in this step; missing when it is in none of the places looked at; access_denied when its use was denied; unsure when the inputs and the project name no tool, or what was seen does not settle it; always present; `tool` (string): the missing command or check, by name; empty when no input or project file names it; `needed_for` (string): as the input gave it; always present; `checks` (list of strings): the checks that need the tool; empty when none is named; `availability` (available | alternative | not_available): available when tool_state is available, else not_available; always present; `alternative` (object (command, runs, evidence) or null): always null here; `install` (list of (tool, how)): always empty here; the next step looks for it; `skip_checks` (list of strings): always empty here; `tried` (list of (what, outcome, citation)): each thing looked at or run; always present; `decided_by` (string): tamma; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no command can be run and no file can be read.",
+          "brief": "A running coding run could not run a check because a tool seemed to be missing. Find out whether it really is. missing_code says what was measured: exit_127 means the command was not found; unavailable_check means the check could not be run. Take the tool, why it is needed and the checks from the inputs; when they are absent, take them from the project's own check commands for the needed_for stage. Look where the project expects the tool: the search path, the project's own scripts, wrappers and local tool folders, and the version its files name. Ask the tool only for its version or its help. Install nothing, download nothing, change no file or setting, and start no service. A refusal is not a missing tool: when the tool is there but its use was denied, by a permission, a policy or a person, the result is access_denied. Stop there; do not try the tool another way. Reads from `ask_person`: the person's answer (absent on the first pass, and when the person wrote nothing): what they say about where the tool is or what they did; check it, do not take it as proof. Reply data: `tool_state` (available | missing | access_denied | unsure): available when the tool answered in this step; missing when it is in none of the places looked at; access_denied when its use was denied; unsure when the inputs and the project name no tool, or what was seen does not settle it; always present; `tool` (string): the missing command or check, by name; empty when no input or project file names it; `needed_for` (string): as the input gave it; always present; `checks` (list of strings): the checks that need the tool; empty when none is named; `availability` (available | alternative | not_available): available when tool_state is available, else not_available; always present; `alternative` (object (command, runs, evidence) or null): always null here; `install` (object (tool, how) or null): always null here; the next step looks for it; `skip_checks` (list of strings): always empty here; `tried` (list of (what, outcome, citation)): each thing looked at or run; always present; `decided_by` (string): tamma; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no command can be run and no file can be read.",
           "acceptance_checks": [
             "tool_state is available only when the tool answered in this step, with the command and its output in tried",
             "A denied use is access_denied, never missing, and nothing was tried after it",
@@ -157,7 +158,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The tool is missing. Look for another way to run the same checks with what is already here: a project script or wrapper, a tool the project already depends on, or another version its files allow. It counts only when it runs the same checks at least as strictly, the project's files or its recorded rules allow it, and its command answered in this step when asked for its version or help. A way that leaves out a check, weakens one or needs something installed is not an alternative. Never look for a way around a denial: when the use of anything is denied, record it in tried and leave that way out. Install nothing, download nothing, change no file or setting, and start no service. When there is no other way, say how the project itself installs the tool, from its own setup files or notes, as a recommendation for the person; when they do not say, leave install empty. Reads from `check_tool`: `tool`, `needed_for`, `checks`, `tried`, `open_questions`; from `ask_person`: the person's answer (absent on the first pass, and when the person wrote nothing): a way they name is checked like any other. Reply data: `way` (alternative | nothing_found): always present; `tool` (string): the missing command or check, by name; empty when no input or project file names it; `needed_for` (string): as the input gave it; always present; `checks` (list of strings): the checks that need the tool; empty when none is named; `availability` (available | alternative | not_available): alternative when way is alternative, else not_available; always present; `alternative` (object (command, runs, evidence) or null): the command, the checks it runs and what shows they are the same; null when way is nothing_found; `install` (list of (tool, how)): the tool, at most 80 characters, and how the project's own setup installs it, one line of at most 300 characters; empty when way is alternative, or the project does not say; `skip_checks` (list of strings): each check that would not run if the work went on without the tool; empty when way is alternative; `tried` (list of (what, outcome, citation)): each thing looked at or run; always present; `decided_by` (string): tamma; always present; `person_question` (list of (text)): one entry, on one line of at most 900 characters: the tool, what needs it, what was looked at, how the project installs it when known, and which checks would not run without it; empty when way is alternative; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when check_tool gave nothing it can use.",
+          "brief": "The tool is missing. Look for another way to run the same checks with what is already here: a project script or wrapper, a tool the project already depends on, or another version its files allow. It counts only when it runs the same checks at least as strictly, the project's files or its recorded rules allow it, and its command answered in this step when asked for its version or help. A way that leaves out a check, weakens one or needs something installed is not an alternative. Never look for a way around a denial: when the use of anything is denied, record it in tried and leave that way out. Install nothing, download nothing, change no file or setting, and start no service. When there is no other way, say how the project itself installs the tool, from its own setup files or notes, as a recommendation for the person, who may choose to have it installed that way after this flow; when they do not say, leave how empty and say so in person_question. Do not make up a way. Reads from `check_tool`: `tool`, `needed_for`, `checks`, `tried`, `open_questions`; from `ask_person`: the person's answer (absent on the first pass, and when the person wrote nothing): a way they name is checked like any other. Reply data: `way` (alternative | nothing_found): always present; `tool` (string): the missing command or check, by name; empty when no input or project file names it; `needed_for` (string): as the input gave it; always present; `checks` (list of strings): the checks that need the tool; empty when none is named; `availability` (available | alternative | not_available): alternative when way is alternative, else not_available; always present; `alternative` (object (command, runs, evidence) or null): the command, the checks it runs and what shows they are the same; null when way is nothing_found; `install` (object (tool, how) or null): the tool, at most 80 characters, and how the project's own setup installs it, one line of at most 300 characters, empty when the project does not say; null when way is alternative; `skip_checks` (list of strings): each check that would not run if the work went on without the tool; empty when way is alternative; `tried` (list of (what, outcome, citation)): each thing looked at or run; always present; `decided_by` (string): tamma; always present; `person_question` (list of (text)): one entry, on one line of at most 900 characters: the tool, what needs it, what was looked at, how the project installs it, or that the project does not say, and which checks would not run without it; empty when way is alternative; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when check_tool gave nothing it can use.",
           "acceptance_checks": [
             "An alternative runs every check of checks at least as strictly, with the evidence",
             "install is only a recommendation and cites the project's own setup in tried",
@@ -211,10 +212,11 @@
           "title": "Ask the person about the missing tool",
           "role": "orchestrator",
           "kind": "gate",
-          "human_approval_question": "A check needs a tool that is not on this computer, and no other way to run the same check was found. The details are below. Tamma installs nothing. Look again after you installed it, or write where it is or what to use instead. Go on without it: the checks listed below do not run. Stop: the coding run stops.",
+          "human_approval_question": "A check needs a tool that is not on this computer, and no other way to run the same check was found. The details are below. Tamma installs nothing on its own. Install it: the coding run installs it, within what you allow it to do. Look again: you installed it yourself, or you write where it is or what to use instead. Go on without it: the checks listed below do not run. Stop: the coding run stops.",
           "max_retries": 0,
-          "timeout_seconds": 86400,
+          "timeout": "none",
           "choices": {
+            "install": "Let Tamma install it",
             "look_again": "Look again",
             "proceed": "Go on without the tool",
             "stop": "Stop the run"
@@ -227,6 +229,9 @@
             "field": "person_question"
           },
           "routes": {
+            "install": {
+              "end": "install_requested"
+            },
             "look_again": {
               "goto": "check_tool",
               "loop": "person"
@@ -236,9 +241,6 @@
             },
             "stop": {
               "end": "stopped_by_person"
-            },
-            "timed_out": {
-              "goto": "report_not_available"
             },
             "failed": {
               "ask": {
@@ -271,7 +273,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Say that the tool could not be made available and nobody chose how to go on: a step gave no result, or the person did not answer in time. Decide nothing: do not say that the person stopped, agreed to go on without the tool, or chose anything. Reads from `check_tool`: `tool`, `needed_for`, `checks`, `tried`, `open_questions` (absent when it gave no result); from `find_way`: `install`, `skip_checks`, `tried`, `open_questions` (absent when it did not run or gave no result). Reply data: `reported` (string): not_available; always present; `tool` (string): the missing command or check, by name; empty when no input or project file names it; `needed_for` (string): as the input gave it; always present; `checks` (list of strings): the checks that need the tool; empty when none is named; `availability` (available | alternative | not_available): not_available; always present; `alternative` (object (command, runs, evidence) or null): always null here; `install` (list of (tool, how)): as find_way gave it; empty when it gave none; `skip_checks` (list of strings): as find_way gave it; empty when it gave none; `tried` (list of (what, outcome, citation)): each thing looked at or run; always present; `decided_by` (string): tamma; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked` or `failed` because a step it reads gave no result: say so in open_questions.",
+          "brief": "Say that the tool could not be made available and nobody chose how to go on: a step gave no result. Decide nothing: do not say that the person stopped, agreed to go on without the tool, or chose anything. Reads from `check_tool`: `tool`, `needed_for`, `checks`, `tried`, `open_questions` (absent when it gave no result); from `find_way`: `install`, `skip_checks`, `tried`, `open_questions` (absent when it did not run or gave no result). Reply data: `reported` (string): not_available; always present; `tool` (string): the missing command or check, by name; empty when no input or project file names it; `needed_for` (string): as the input gave it; always present; `checks` (list of strings): the checks that need the tool; empty when none is named; `availability` (available | alternative | not_available): not_available; always present; `alternative` (object (command, runs, evidence) or null): always null here; `install` (object (tool, how) or null): as find_way gave it; null when it gave none; `skip_checks` (list of strings): as find_way gave it; empty when it gave none; `tried` (list of (what, outcome, citation)): each thing looked at or run; always present; `decided_by` (string): tamma; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked` or `failed` because a step it reads gave no result: say so in open_questions.",
           "acceptance_checks": [
             "Nothing is reported as the person's choice",
             "Every field is as the step it comes from gave it",
@@ -327,6 +329,7 @@
     },
     "tamma:needsEngine": [
       "calls-and-fill",
+      "open-wait",
       "read-only-steps",
       "refusal-flows",
       "routes",
