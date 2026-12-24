@@ -271,7 +271,7 @@ written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`
 `developer`, `senior_developer`, `dba`, `devops`, `tester` and `tech_writer` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 16) leaves out every flow version that names a prompt it cannot use, and every version
+A Full cell (tamma engine 23) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
 it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
@@ -583,10 +583,10 @@ A Brain step carries only the fields tamma's `CatalogStageSpec` knows: from engi
 any other. [`contracts/tamma/stage-fields.json`](contracts/tamma/stage-fields.json) lists them at the tamma commit
 `flows.json` releases Brain flows against, with `known`, the published versions that already carry another field
 (none). Every Brain version, whatever engine it declares, keeps to the list, and at the released commit the product
-check reads the list from tamma again (`tools/stage_fields.py`). Its `later` names the fields a later tamma commit
-adds, each with the engine that adds it (`read_only`, engine 17). A version may carry one only when its
+check reads the list from tamma again (`tools/stage_fields.py`). It may have a `later` (none today), which names the
+fields a later tamma commit adds, each with the engine that adds it. A version may carry one only when its
 `requires.engine` is at least that engine, so the brain target's pinned engine holds it; at tamma's main the product
-check finds each of them in `CatalogStageSpec`. A `read_only` step holds to tamma's rules for it: a work or
+check finds each of them in `CatalogStageSpec`. A `read_only` step (engine 17) holds to tamma's rules for it: a work or
 review_vote step with no approved action, whose tools are only `read`, `grep`, `glob` and `bash`, and from engine 18
 (Tam-ma/tamma#853) also `git_read`, `forge_read` and `tracker_read`.
 
