@@ -1,0 +1,1067 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "gather-repo-facts",
+  "name": "Gather repository facts",
+  "description": "Shared sub-flow. Profiles the repository a caller works on: the commit, stack and pinned versions, commands, CI and infrastructure files, owners and the files that bear on the caller's focus; reads the project notes first and then the official docs for the pinned versions; compiles cited facts with every unknown and its reason, has them reviewed, and returns them.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:subflow": {
+      "inputs": [
+        {
+          "name": "focus",
+          "meaning": "What the caller needs from the repository, in one line",
+          "required": true
+        },
+        {
+          "name": "sample_size",
+          "meaning": "How many items stated as facts the review samples; by default 5, or all when fewer",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "meaning": "The final step's result: data.facts, data.commit, data.unknowns and the 'Repository facts' document"
+        },
+        {
+          "name": "status",
+          "meaning": "How it ended",
+          "codes": [
+            "succeeded",
+            "failed"
+          ]
+        }
+      ]
+    },
+    "tamma:catalogSpec": {
+      "workflow_id": "gather-repo-facts",
+      "max_steps": 500,
+      "loops": {
+        "review_repo_facts_rounds": {
+          "max": 2
+        },
+        "person": {},
+        "orchestrator_retries": {
+          "max": 3
+        }
+      },
+      "outcomes": {
+        "stopped_by_person": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "inventory_repository",
+          "title": "List what the repository holds",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Copy what the caller handed over into from_caller, then read the repository for the focus. Reply data: `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (focus, sample_size) and each caller step result it received. Later steps of this flow read only this copy; always present; `commit` (string): the full HEAD SHA; always present; `stack` (list of (name, version, source)): languages, frameworks and libraries with the exact version pinned in each manifest or lockfile (file:line); empty when the repository pins nothing; `commands` (list of (purpose, command, source)): build, test and lint commands where they are defined; empty when none is defined; `ci_and_infrastructure` (list of string): CI workflows, release pipelines and infrastructure files, by path; empty when there are none; `owners` (list of (pattern, owners, source)): CODEOWNERS entries; empty when there is no CODEOWNERS file; say so in unknowns; `notes` (list of string): every README, CONTRIBUTING, docs folder, ADR, agent instruction file and knowledge-base page, by path; empty when there are none; `relevant_files` (list of (path, why)): the files and folders that bear on the focus; empty when nothing does; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the repository cannot be opened: say which access is missing. Return `failed` when a tool error stops the reading.",
+          "acceptance_checks": [
+            "from_caller holds the focus and each caller step result as received",
+            "Every stack, command and owner entry cites its file:line",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "inventory_repository",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "inventory_repository",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "inventory_repository",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "read_notes_and_docs",
+          "title": "Read the project notes, then the docs for the pinned versions",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_search",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read every project note first, then the official documentation for the exact pinned versions of what bears on the focus. Official vendor or project sites only. Reads from `inventory_repository`: `from_caller`, `stack`, `notes`, `relevant_files`, `open_questions`. Reply data: `read_order` (list of (source, kind: note | doc)): every note and page opened, in order; always present; `conventions` (list of (rule, source)): what the notes require or decided, with file:line; empty when the notes decide nothing; `docs` (list of (dependency, version, url, covers_version)): the official page for each pinned version, or the nearest one with the version it covers; empty when nothing pinned bears on the focus; `not_reached` (list of (source, reason)): pages that did not load; empty when every page loaded; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "read_order lists every note before any external page",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inventory_repository"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "read_notes_and_docs",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "read_notes_and_docs",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "read_notes_and_docs",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "compile_repo_facts",
+          "title": "Compile the repository facts",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Compile every fact once, with an id (F1, F2, ...), its section and its citation, and add no fact the two steps do not hold. Act on the issues of `review_repo_facts` whose owner is `compile_repo_facts`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `inventory_repository`: `commit`, `stack`, `commands`, `ci_and_infrastructure`, `owners`, `notes`, `relevant_files`, `unknowns`, `open_questions`; from `read_notes_and_docs`: `read_order`, `conventions`, `docs`, `not_reached`, `open_questions`; from `review_repo_facts`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `commit` (string): the SHA the facts were read at; always present; `facts` (list of (id, section, text, citation)): every fact, in the sections Commit, Stack and pins, Commands, CI and infrastructure, Owners, Conventions and decisions, Docs for the pinned versions, Relevant files; always present; `unknowns` (list of (item, source, reason)): every unknown and not_reached entry of the steps read, none left out; empty when they have none; `changes_made` (list of (issue_id, change)): one per issue of the review, saying what changed; empty when this is the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repository facts' with the sections 'Commit', 'Stack and pins', 'Commands', 'CI and infrastructure', 'Owners', 'Conventions and decisions', 'Docs for the pinned versions', 'Relevant files', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by compile_repo_facts is answered in changes_made",
+            "Every fact has an id, a section and a citation",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inventory_repository",
+            "read_notes_and_docs",
+            "review_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "compile_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "compile_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "compile_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_repo_facts",
+          "title": "Check the repository facts",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the compiled repository facts against their sources. Default: sample the number of items stated as facts that the sample_size input in from_caller gives, or by default 5, or all when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the sample_size input in from_caller. Approve only if every sampled fact holds, every unknown and not_reached entry is in unknowns, the read order shows the notes before the docs, and every doc link matches the pinned version or says which it covers. Each issue's owner is the step that must make the change: `compile_repo_facts`. Reads from `inventory_repository`: `from_caller`, `commit`, `unknowns`, `open_questions`; from `read_notes_and_docs`: `read_order`, `docs`, `not_reached`, `open_questions`; from `compile_repo_facts`: `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "inventory_repository",
+            "read_notes_and_docs",
+            "compile_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "review_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "revise": {
+              "goto": "compile_repo_facts",
+              "loop": "review_repo_facts_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "review_rounds_spent",
+                  "choices": {
+                    "retry": {
+                      "goto": "compile_repo_facts",
+                      "loop": "person",
+                      "reset": [
+                        "review_repo_facts_rounds"
+                      ]
+                    },
+                    "stop": {
+                      "end": "stopped_by_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "return_repo_facts",
+          "title": "Return the repository facts",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Return the approved facts to the caller unchanged: this is the result the caller reads. Reads from `compile_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_repo_facts`: `approved`, `open_questions`. Open the files with read. Reply data: `commit` (string): as compile_repo_facts gave it; always present; `facts` (list of (id, section, text, citation)): as compile_repo_facts gave them; always present; `unknowns` (list of (item, source, reason)): as compile_repo_facts gave them; empty when it has none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Repository facts' with the sections 'the same file compile_repo_facts wrote, unchanged'. Return `blocked` when something only the person can supply is missing. Return `failed` when the review did not approve the facts.",
+          "acceptance_checks": [
+            "facts, unknowns and the document are those compile_repo_facts gave",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "compile_repo_facts",
+            "review_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "return_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "return_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "return_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "pass": "next"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "orchestrator-asks",
+      "routes",
+      "step-outputs"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
