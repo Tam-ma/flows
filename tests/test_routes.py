@@ -517,9 +517,10 @@ class AChoiceThatAcceptsOpenFindings(Base):
     def ask(choices, more=""):
         return '{"ask": {"choices": {%s}%s}}' % (choices, more)
 
-    def found(self, route, key="failed", engine=">=23", fields="", kind="work", top=None):
+    def found(self, route, key="failed", engine=">=23", fields="", kind="work", top=None, undo=False):
         a = S("a", ' "routes": {"%s": %s} ' % (key, route) + fields, kind)
-        return routes.findings(brain_file(Flow(self.LOOPS if top is None else top, a, S("b")), engine))
+        more = [S("u", UNDO)] if undo else []
+        return routes.findings(string_spec(Flow(self.LOOPS if top is None else top, a, S("b"), *more), engine))
 
     def test_a_choice_of_an_ask_may_have_it(self):
         for more in self.TIMEOUTS:
@@ -546,6 +547,23 @@ class AChoiceThatAcceptsOpenFindings(Base):
         for value in ("false", "null"):
             route = self.ask('"x": {"end": "completed", "next_flow": "other", "accepts_open_findings": %s}' % value)
             self.assertEqual(self.found(route), [f"routes: stage 1: routes.failed: {self.TRUE}"])
+
+    def test_not_next_to_next_flow_on_a_goto(self):
+        found = self.found(self.ask('"x": {"goto": "b", "next_flow": "other", "accepts_open_findings": true}'))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("routes.failed: only goto, loop, else, reset, accepts_open_findings may be used together here", found[0])
+
+    def test_a_field_written_twice(self):
+        def found(route, more=""):  # put in as text, as S() would keep only the last of the two
+            a = S("a", ' "routes": {"failed": %s} ' % self.ask('"x": "halt"', more)).replace('"halt"', route)
+            return through_check(string_spec(Flow(self.LOOPS, a, S("b")), ">=23"))
+        for more in self.TIMEOUTS:
+            for route in ('{"goto": "b", "accepts_open_findings": false, "accepts_open_findings": true}',
+                          '{"end": "completed", "accepts_open_findings": true, "accepts_open_findings": true}'):
+                with self.subTest(route=route, more=more):
+                    self.assertEqual(found(route, more), ["routes: stage 1: routes.failed: a field is written twice"])
+        route = '{"end": "completed", "next_flow": "other", "accepts_open_findings": false, "accepts_open_findings": true}'
+        self.assertEqual(found(route), ["routes: stage 1: routes.failed: a field is written twice"])
 
     def test_not_on_a_route_nobody_chooses(self):
         for fields in ("", ', "output": {"local": {"notes": {"max_items": 5}}}'):
@@ -621,7 +639,8 @@ class AChoiceThatAcceptsOpenFindings(Base):
         self.assertEqual(picks('"x": {"goto": "a", "loop": "again", "else": %s}' % self.GOTO), {"x": False}, "once the loop has run out")
 
     def test_a_mark_on_an_ask_with_only_such_choices_does_nothing(self):
-        idle = ["routes: stage 1: routes.failed: " + AnAskMarkedForTheOrchestratorHasAChoiceItCanPick.BECAUSE]
+        idle = ["routes: stage 1: routes.failed: " + AnAskMarkedForTheOrchestratorHasAChoiceItCanPick.BECAUSE_ACCEPTS]
+        plain = ["routes: stage 1: routes.failed: " + AnAskMarkedForTheOrchestratorHasAChoiceItCanPick.BECAUSE]
         for more in self.TIMEOUTS:
             marked = more + ', "answers": "orchestrator"'
             with self.subTest(more=more):
@@ -630,6 +649,95 @@ class AChoiceThatAcceptsOpenFindings(Base):
                 self.assertEqual(self.found(self.ask('"x": %s, "y": {"goto": "b"}' % self.GOTO, marked)), [])
                 self.assertEqual(self.found(self.ask('"x": {"goto": "a", "loop": "again", "else": %s}' % self.GOTO, marked)), [],
                                  "a round may be left")
+                # The field is named only for an ask that has it on a choice, its else included, not on an ask behind one.
+                self.assertEqual(self.found(self.ask('"x": "halt"', marked)), plain)
+                self.assertEqual(self.found(self.ask('"x": "halt"', marked), engine=">=22"), plain)
+                self.assertEqual(self.found(self.ask('"x": "halt", "y": %s' % self.END, marked)), idle)
+                self.assertEqual(self.found(self.ask('"x": {"goto": "u", "loop": "again", "else": %s}' % self.END, marked), undo=True), idle)
+                self.assertEqual(self.found(self.ask('"abort": %s' % self.ask('"y": ' + self.END), marked)), plain)
+
+
+class AFieldThatIsNoPathNeedsItsEngine(Base):
+    """The entries of tamma's engine table that a literal path does not find (RequiredEngine, CatalogFlowPolicy.cs:604-654
+    at Tam-ma/tamma 5d2dfb92): fields under a route key, and shapes of a spec."""
+    LOOPS = ' "loops": {"again": {"max": 2}} '
+
+    def needs(self, engine, spec, field):
+        """`spec` needs `engine`: for this module's own table, and for tamma's by the field's name in features.py."""
+        import features
+        self.assertIn(field, routes.fields_used(json.loads(spec)))
+        self.assertEqual(routes.KNOWN_ENGINES[field], engine)
+        because = f"routes: requires.engine is >={engine - 1}, but its catalog spec uses fields from engine {engine}"
+        self.assertIn(because, routes.findings(brain_file(spec, f">={engine - 1}")))
+        self.assertFalse([f for f in routes.findings(brain_file(spec, f">={engine}")) if "requires.engine" in f])
+        catalog = {"engines": [{"engine": 1}, {"engine": engine, "spec_fields_added": [field]}]}
+        for says, found in ((engine - 1, 1), (engine, 0)):
+            doc = json.dumps(brain_file(spec, f">={says}")).encode()
+            self.assertEqual(len(features.catalog_problems("brain", catalog, {"p": doc})), found)
+
+    def everywhere(self, route):
+        """Specs with `route` as it is, in an else, and as an ask's choice."""
+        for r in (route, '{"goto": "a", "loop": "again", "else": %s}' % route, '{"ask": {"choices": {"x": %s}}}' % route):
+            yield Flow(self.LOOPS, S("a", ' "routes": {"failed": %s} ' % r), S("b"))
+
+    def test_an_asks_timeout_and_questions(self):
+        for spec in self.everywhere('{"ask": {"timeout": "none", "choices": {"on": {"goto": "b"}}}}'):
+            self.needs(8, spec, "stages.routes.ask.timeout")
+        for spec in self.everywhere('{"ask": {"questions_from": {"stage": "a", "field": "q"}}}'):
+            self.needs(9, spec, "stages.routes.ask.questions_from")
+
+    def test_the_flow_an_end_offers(self):
+        for spec in self.everywhere('{"end": "completed", "next_flow": "other"}'):
+            self.needs(10, spec, "stages.routes.end.next_flow")
+
+    def test_a_loop_without_max(self):
+        for loop in ("{}", '{"max": null}'):
+            self.needs(8, Flow(' "loops": {"open": %s} ' % loop, S("a")), "loops without max")
+        for loop in ('{"max": 1}', "null"):
+            self.assertNotIn("loops without max", routes.fields_used(json.loads(Flow(' "loops": {"l": %s} ' % loop, S("a")))))
+
+    def test_a_flow_per_target(self):
+        sub, each = ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ', ' "for_each": {"from_stage": "z", "max": 3} '
+        self.needs(11, Flow("", S("z"), S("a", sub + "," + each)), "stages.for_each with sub_flow")
+        for fields in (sub, each):
+            self.assertNotIn("stages.for_each with sub_flow", routes.fields_used(json.loads(Flow("", S("z"), S("a", fields)))))
+
+    BACK = "stages.routes.revise back from a delivery"
+
+    @staticmethod
+    def delivery(revise, key="push", more="", field="call", check=""):
+        call = '{"type": "git_action", "key": "%s"}' % key
+        return Flow(' "loops": {"again": {"max": 2}, "more": {"max": 1}} ',
+                    S("edit", ' "allowed_tools": ["edit"] '), S("check", ' "proof_kind": "tests_passed" ' + check), S("review", "", "review_vote"),
+                    S("send", ' "%s": %s, "routes": {"revise": %s} ' % (field, call if field == "call" else f"[{call}]", revise) + more), S("z"))
+
+    def test_a_delivery_that_goes_back(self):
+        back = '{"goto": "check", "loop": "again"%s}'
+        for key in ("push", "open_pull_request", "merge", "merge_pull_request"):
+            self.needs(20, self.delivery(back % "", key), self.BACK)
+        self.needs(20, self.delivery('{"goto": "z", "loop": "again", "else": {"goto": "check", "loop": "more"}}'), self.BACK)
+        self.needs(20, self.delivery(back % "", check=', "when": [{"input": "size", "in": ["l"]}] '), self.BACK)
+
+    def test_what_is_no_delivery_going_back_by_itself(self):
+        back = '{"goto": "check", "loop": "again"}'
+        for why, spec in (("a person picks it", self.delivery('{"ask": {"choices": {"x": %s}}}' % back)),
+                          ("it goes on", self.delivery('{"goto": "z"}')),
+                          ("a commit", self.delivery(back, "commit")),
+                          ("another call", self.delivery(back, "propose")),
+                          ("in after", self.delivery(back, field="after")),
+                          ("once per target", self.delivery(back, more=', "for_each": {"from_stage": "edit", "max": 3} ')),
+                          ("it never comes to the delivery again", self.delivery(back, check=', "routes": {"pass": {"goto": "z"}} ')),
+                          ("only a person sends it on to an earlier stage that does", Flow(
+                              ' "loops": {"again": {"max": 2}, "more": {"max": 1}} ', S("first", ' "routes": {"pass": {"goto": "send"}} '),
+                              S("ask", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": {"goto": "first", "loop": "more"}, "y": {"goto": "z"}} ', "gate"),
+                              S("send", ' "call": {"type": "git_action", "key": "push"}, "routes": {"revise": {"goto": "ask", "loop": "again"}} '), S("z")))):
+            with self.subTest(why):
+                self.assertNotIn(self.BACK, routes.fields_used(json.loads(spec)))
+
+    def test_a_spec_it_cannot_read_has_no_such_delivery(self):
+        for stage in ({"call": {"type": "git_action", "key": "push"}, "routes": {"revise": {"goto": "a", "loop": "l"}}},
+                      {"stage_id": "a", "call": {"type": "git_action", "key": "push"}, "routes": {"revise": {"goto": 1}}}):
+            self.assertNotIn(self.BACK, routes.fields_used({"stages": [stage]}))
 
 
 class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
@@ -639,7 +747,8 @@ class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
     WHEN = ' "when": [{"input": "size", "in": ["l"]}] '
     PUSH = ' "call": {"type": "git_action", "key": "push"} '
     BECAUSE = ("answers is orchestrator, but every choice of this ask is always the person's; leave answers out, or add "
-               "a choice without accepts_open_findings that keeps the run going within its limits")
+               "a choice that keeps the run going within its limits")
+    BECAUSE_ACCEPTS = BECAUSE.replace("a choice that", "a choice without accepts_open_findings that")
 
     def marks(self, choices, *more, key="failed", fields="", kind="work", loops=None):
         """The findings of stage a's marked ask, followed by the stages `more`."""
@@ -1258,7 +1367,7 @@ class TheRoutesFeatureIsSeenOnlyOnStages(Base):
 
 class FieldsFromLaterEnginesAreLeftToTamma(Base):
     """This port covers engine 5. A spec that also uses a field of engine 6 to 11 is checked by tamma's own
-    checker in the product check, so check.py neither refuses nor passes it here."""
+    checker in the product check, so check.py neither refuses nor passes it here, but for the engine it needs."""
 
     LATER = (' "loops": {"edits": {}} ', ' "inputs": {"size": {"values": ["s", "l"], "from_labels": {"*": "s"}}} ',
              ' "hashes": ["draft"] ')
@@ -1277,12 +1386,12 @@ class FieldsFromLaterEnginesAreLeftToTamma(Base):
     def test_each_later_field(self):
         for top in self.LATER:
             with self.subTest(top=top):
-                self.assertEqual(through_check(string_spec(Flow(top, R("a", ' "pass": "next" ')))), [])
+                self.assertEqual(through_check(string_spec(Flow(top, R("a", ' "pass": "next" ')), ">=10")), [])
                 self.assertTrue(routes.later_fields(Flow(top, S("a"))), top)
         for stage in self.STAGE:
             with self.subTest(stage=stage):
                 spec = Flow(' "loops": {"l": {"max": 1}} ', S("a", stage), S("b", ' "routes": {"pass": "nope"} '))
-                self.assertEqual(through_check(string_spec(spec)), [])
+                self.assertEqual(through_check(string_spec(spec, ">=10")), [])
                 self.assertTrue(routes.later_fields(spec), stage)
 
     def test_an_ask_the_orchestrator_may_answer_is_checked_here(self):

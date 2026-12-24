@@ -384,9 +384,12 @@ checked too, an object value as its JSON. A spec that also uses a field of engin
 without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
 question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule, the
 sub-flow reads rule and the `accepts_open_findings` rules here, on the routing graph tamma builds for those fields;
-the rest is tamma's own checker's, in the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
-feature when a stage sets `routes`, `result` or `choices` to a value. One with an ask that has `answers` declares at
-least `">=15"`, and one with `accepts_open_findings` on a route at least `">=23"`.
+the rest is tamma's own checker's, in the product check. Such a version declares `requires.engine` `">=5"`, and the
+`routes` feature when a stage sets `routes`, `result` or `choices` to a value. The entries of tamma's engine table for a
+field on a route, or for a shape of the spec, are checked here as well. A version that uses one declares at least the
+engine it says: an ask with a `timeout` or a loop without `max` 8, an ask with `questions_from` 9, a `next_flow` 10, a
+`for_each` with a `sub_flow` 11, an ask with `answers` 15, a delivery whose `revise` route comes back to it with nobody
+asked 20, and `accepts_open_findings` 23.
 
 One route rule is this repository's own, on every new version that declares `requires.engine` `">=22"` or higher: an
 ask with `"answers": "orchestrator"` needs at least one choice the Orchestrator can pick in some state of the run, as
