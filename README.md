@@ -166,7 +166,7 @@ stubbed client: on protocols v1, v2 and full v3; with every step passing, failin
 step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
-runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
+runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with, and its `"$capabilities"` what the client declares besides. `expected/brain/<id>/cases/<version>.json`, when there is
 one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. A case sets only receipt keys the
 engine reads for that stage (`receipt.result` only on a stage with `seats` or one with results but no declared output;
 with `output.result_from` it is `receipt.report.<result_from>`, and `receipt.report` holds only declared fields with
@@ -449,6 +449,9 @@ index target, and each maps the id a person starts to `true` or `false`:
 - **Deploy** copies the flag into the signed index entry, next to `active` (see
   [docs/STORE.md](docs/STORE.md#the-index)). The products refuse new starts of a flow that is off: the cells for
   Full, the gateway for Lite.
+- **A flow that others start:** Full refuses to start a flow while one it starts, at any depth, is off. So a Brain
+  version stays held while that is so, and an older one without that flow stays active ("Engine features"). Opening
+  the flow that is off can therefore also make a newer version of its callers active.
 - **To open a flow,** change `false` to `true` in a pull request, with proof that it runs. Nothing computes the
   flags, and nothing lifts one by itself.
 - **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
@@ -741,7 +744,10 @@ file keeps its ranges byte for byte, and the deploy puts the pins into the store
 ([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
 not here, and a published version whose pins changed. A caller version is active in a target only when every
 sub-flow version it pins, and every one those pin, can be active there too ("Engine features"); otherwise it is held
-back with them, and the deploy report lists the pins it waits for under `sub_flows`. Holds spread to a fixed point,
+back with them, and the deploy report lists the pins it waits for under `sub_flows`. In the Brain index it is also
+held while a flow it starts, at any depth, is off in `enabled.json`: the report lists those flows under
+`switched_off`. A flow an end only offers may be off. A flow that is off itself, or has no version without such a
+flow, keeps the active version it would have. Holds spread to a fixed point,
 so flows that pin each other are held or active together. A sub-flow run uses its exact pin and is never moved to an
 older version; a product that cannot run the pin refuses the run. An older caller version can still pin a sub-flow
 that is held back and so not in the index; a product never falls back to it (`choose`). A Lite pack never waits on

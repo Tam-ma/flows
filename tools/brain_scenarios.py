@@ -56,12 +56,15 @@ REFUSED = ("bridge_error", "422 protocol_v2_required")  # how a flow that needs 
 
 
 INPUTS = "$inputs"  # in a case: the flow's inputs to start with, as the runner's --input. No stage id has a $.
+CAPABILITIES = "$capabilities"  # in a case: what the client declares besides its protocol's, as the runner's --capability
 
 
 def started(case: dict) -> tuple[list[str], dict]:
     """(the runner options, the stubbed steps) of a case."""
     inputs = case.get(INPUTS) or {}
-    return [x for k, v in inputs.items() for x in ("--input", f"{k}={v}")], {k: v for k, v in case.items() if k != INPUTS}
+    options = [x for k, v in inputs.items() for x in ("--input", f"{k}={v}")]
+    options += [x for c in case.get(CAPABILITIES) or [] for x in ("--capability", c)]
+    return options, {k: v for k, v in case.items() if k not in (INPUTS, CAPABILITIES)}
 
 
 # The published protocol files that list the call types, in each product's repository.
@@ -313,6 +316,8 @@ def clean(value, ids: dict[str, str], asked: dict[str, int]):
             v = [number(i) for i in v] if isinstance(v, list) else number(v) if v else v
         elif k == "wait_id" and v:
             v = re.sub(r"^wait-[0-9a-f]{6,16}$", "<generated>", v)  # shorter when the random id starts with zeros
+        elif k == "refusal_id" and v:
+            v = re.sub(r"^rf-[0-9a-f]{16}$", "<generated>", v)  # the engine makes it from the run's own id
         elif k == "expires_at_ms":  # to the nearest 10 s, as asking takes a moment
             k, v = "expires", f"after {round((v - asked[value['wait_id']]) / 10_000) * 10} s" if v else "never"
         else:
@@ -345,7 +350,7 @@ def run_code() -> str:
     code = [inspect.getsource(f) for f in (scenarios, one_bad_step, questions, follow_ups, not_as_named, answer_key,
                                                        with_answer, unanswered, runs_of, started)]
     # In the order they are written: the scenarios follow it, and so do the names and numbers in their results.
-    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS])
+    return json.dumps([code, TROUBLE, PROFILES, PROTOCOLS, SUB_FLOWS, REFUSED, INPUTS, CAPABILITIES])
 
 
 def engine_id(runner: Path) -> str:

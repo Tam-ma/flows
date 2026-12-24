@@ -841,6 +841,83 @@ class Activation(unittest.TestCase):
             with self.assertRaisesRegex(dp.Failed, "add-logging@1.0.0 is active and pins review-and-fix@1.0.0, which is not active"):
                 self.build(tree)
 
+    def off(self, tree, *off, desktop="0.1.69"):
+        """With the lock the tree has and these flows switched off: {flow: its active version}, {version: the flows it waits for}."""
+        flags = {"brain": dict.fromkeys(off, False)}
+        tree = {**tree, "engine-features.json": registry(desktop), "enabled.json": json.dumps(flags).encode()}
+        flows, _, held = dp.build_flows(tree, ("brain",), "brain")
+        return {f: e["active"] for f, e in flows.items()}, {f"{h['flow']}@{h['version']}": h.get("switched_off") for h in held}
+
+    def test_a_version_waits_while_a_flow_it_starts_is_switched_off(self):
+        """tamma refuses to start a flow while one it lists is off (BrainCellBridgeService.SwitchedOffBelowAsync)."""
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        for how, new in (("a stage", caller("1.1.0")), ("listed only", brain("add-logging", "1.1.0", flows={"review-and-fix": "^1.0.0"}))):
+            with self.subTest(how=how):
+                tree = with_lock({**plain, "brain/add-logging/1.1.0.json": new}, with_lock(plain))
+                self.assertEqual(self.off(tree, "review-and-fix"),
+                                 ({"add-logging": "1.0.0", "review-and-fix": "1.1.0"}, {"add-logging@1.1.0": ["review-and-fix"]}))
+                self.assertEqual(self.off(tree)[0]["add-logging"], "1.1.0")
+
+    def test_a_flow_switched_off_holds_at_any_depth(self):
+        def top(v, listed):
+            return brain("top", v, flows={"middle": "^1.0.0"} if listed else None)
+        middle = brain("middle", "1.0.0", flows={"review-and-fix": "^1.0.0"})
+        before = with_lock({**CHILD, "brain/top/1.0.0.json": top("1.0.0", False), "brain/middle/1.0.0.json": middle})
+        tree = with_lock({**before, "brain/top/1.1.0.json": top("1.1.0", True)}, before)
+        active, held = self.off(tree, "review-and-fix")
+        self.assertEqual((active["top"], held), ("1.0.0", {"top@1.1.0": ["review-and-fix"]}))
+        # middle has no version without the flow. It stays in the index as it is: tamma refuses its starts by itself.
+        self.assertEqual(active["middle"], "1.0.0")
+        self.assertEqual(self.off(tree)[0]["top"], "1.1.0")
+
+    def test_a_flow_no_stage_starts_runs_at_the_newest_version_that_may(self):
+        """The cell pins only the flow of a `sub_flow` stage by the lock. Any other listed flow is the newest in range,
+        so an older caller waits when that one lists a flow that is off, whatever the lock says."""
+        first = with_lock({**CHILD, "brain/middle/1.0.0.json": brain("middle"), "brain/top/1.0.0.json": brain("top"),
+                           "brain/top/1.1.0.json": brain("top", "1.1.0", flows={"middle": "^1.0.0"})})
+        tree = with_lock({**first, "brain/middle/1.1.0.json": brain("middle", "1.1.0", flows={"review-and-fix": "^1.0.0"})}, first)
+        self.assertEqual(sf.read_lock(tree[sf.LOCK])["brain/top/1.1.0.json"], {"middle": "1.0.0"})
+        # middle 1.1.0 waits, so the cell does not have it as its newest and takes 1.0.0, which lists nothing.
+        self.assertEqual(self.off(tree, "review-and-fix"),
+                         ({"middle": "1.0.0", "review-and-fix": "1.1.0", "top": "1.1.0"}, {"middle@1.1.0": ["review-and-fix"]}))
+        # Under an active 2.0.0 it is there again, and the newest in range.
+        tree = with_lock({**tree, "brain/middle/2.0.0.json": brain("middle", "2.0.0")}, tree)
+        self.assertEqual(self.off(tree, "review-and-fix"),
+                         ({"middle": "2.0.0", "review-and-fix": "1.1.0", "top": "1.0.0"},
+                          {"middle@1.1.0": ["review-and-fix"], "top@1.1.0": ["review-and-fix"]}))
+        # The cell never takes a version of another pool.
+        doc = json.loads(tree["brain/middle/1.1.0.json"])
+        doc["customProperties"]["tamma:pools"] = ["saas"]
+        self.assertEqual(self.off({**tree, "brain/middle/1.1.0.json": j(doc)}, "review-and-fix")[0]["top"], "1.1.0")
+
+    def test_a_flow_only_offered_may_be_off(self):
+        doc = json.loads(brain("add-logging", "1.1.0", flows={"review-and-fix": "^1.0.0"}))
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": j(doc)}, with_lock(plain))
+        with unittest.mock.patch.object(sf.routes, "offered_flows", lambda spec: {"review-and-fix"}):
+            self.assertEqual(self.off(tree, "review-and-fix"), ({"add-logging": "1.1.0", "review-and-fix": "1.1.0"}, {}))
+
+    def test_a_flow_that_is_off_itself_is_not_held_for_another(self):
+        """Nobody can start it, so its active version stays the one a person gets when it opens."""
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": caller("1.1.0")}, with_lock(plain))
+        self.assertEqual(self.off(tree, "review-and-fix", "add-logging"), ({"add-logging": "1.1.0", "review-and-fix": "1.1.0"}, {}))
+
+    def test_a_version_waiting_for_a_feature_too_says_both(self):
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": needing(caller("1.1.0"), "step-outputs"),
+                          "enabled.json": b'{"brain": {"review-and-fix": false}}'}, with_lock(plain))
+        self.assertEqual(self.build(tree)[2], [{"flow": "add-logging", "version": "1.1.0", "waiting_for": ["step-outputs"],
+                                                "requires": {}, "switched_off": ["review-and-fix"]}])
+
+    def test_flows_that_list_each_other_and_one_that_is_off(self):
+        a = brain("a-flow", "1.1.0", flows={"b-flow": "^1.0.0"})
+        b = brain("b-flow", "1.1.0", flows={"a-flow": "^1.0.0", "review-and-fix": "^1.0.0"})
+        old = {**CHILD, "brain/a-flow/1.0.0.json": brain("a-flow"), "brain/b-flow/1.0.0.json": brain("b-flow")}
+        tree = with_lock({**old, "brain/a-flow/1.1.0.json": a, "brain/b-flow/1.1.0.json": b}, with_lock(old))
+        self.assertEqual(self.off(tree, "review-and-fix")[0]["b-flow"], "1.0.0")
+        self.assertEqual(self.off(tree)[0], {"a-flow": "1.1.0", "b-flow": "1.1.0", "review-and-fix": "1.1.0"})
+
     def test_a_flow_that_calls_itself(self):
         # tamma refuses this (a cycle, see BrainRules); the deploy only must not loop on it.
         tree = {"brain/loop/1.0.0.json": brain("loop", iface=IFACE, stages=[stage("work"), call_stage("again", call("loop", "1.0.0", checklist="x"))],

@@ -728,7 +728,8 @@ def flow_list_problems(doc: dict, ran: set[str]) -> tuple[set[str], set[str]]:
     offered = set().union(*(routes.offered_flows(s) for s in specs))
     children = {st["sub_flow"].get("workflow_id") for s in specs for st in s.get("stages") or []
                 if isinstance(st, dict) and isinstance(st.get("sub_flow"), dict)}
-    excused = offered - children
+    # The runner cannot dispute a refusal (its id is new in every run), so the flows of `refusalRoutes` never start either.
+    excused = (offered | subflows.coded_refusal_flows(doc)) - children
     return ran - listed, listed - excused - ran
 
 

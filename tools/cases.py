@@ -14,7 +14,7 @@ the stage's failed route, and the case proves nothing about the result it is nam
      its own reason, or a silent retry, hides that in the recorded runs: so it is checked here, by the case itself.
    A stage id is looked up in the version, then in every Brain version (a sub-flow's stages answer to their plain
    id too); `<flow>/<stage>` in that flow's versions. A key is refused only when no stage found with that id reads it.
-   Ids found nowhere, `*` and `$inputs` are left alone.
+   Ids found nowhere, `*`, `$inputs` and `$capabilities` are left alone.
 2. No run of a case ends a reply in `output_invalid`, unless the case's name says it is for that (`output_invalid`). A run
    belongs to the case whose name follows its protocol (`v3, <case>` or `v3, <case>, ...`), the longest when two do.
 
@@ -107,7 +107,7 @@ def receipt_problems(tree: Tree) -> list[str]:
             if not isinstance(case, dict):
                 continue
             for key, entry in case.items():
-                if key in ("*", "$inputs"):
+                if key in ("*", "$inputs", "$capabilities"):
                     continue
                 if "/" in key:
                     owner, sid = key.split("/", 1)

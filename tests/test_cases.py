@@ -89,7 +89,8 @@ class ReceiptKeys(unittest.TestCase):
         self.assertTrue(all("set receipt.report.check_result" in f for f in found))
 
     def test_stages_it_cannot_find_and_other_keys_are_left_alone(self):
-        ok = {"a": {"elsewhere": {"receipt": {"result": "x"}}, "*": {"receipt": {"result": "x"}}, "$inputs": {"a": 1}},
+        ok = {"a": {"elsewhere": {"receipt": {"result": "x"}}, "*": {"receipt": {"result": "x"}}, "$inputs": {"a": 1},
+                    "$capabilities": ["result"]},
               "b": {"select": {"choice": "stop"}}, "c": {"profile": {"receipt": {"status": "failed"}}}}
         self.assertEqual(cases.problems(tree(ok)), [])
 
