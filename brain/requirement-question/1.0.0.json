@@ -63,9 +63,6 @@
         "retries": {
           "max": 2
         },
-        "follow_up": {
-          "max": 2
-        },
         "person": {}
       },
       "outcomes": {
@@ -88,21 +85,36 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A running coding run has one question about its requirements. Collect what an answer has to rest on; do not answer it. question_code says what kind it is: requirement_unclear means an accepted criterion can be read in more than one way; requirement_conflict means a criterion and a test cannot both hold. Find the question, the criterion it is about and the test it conflicts with, from the inputs and the documents subject_refs names. Then find what already bears on it: the person's request in their own words, the accepted requirements and the answers recorded with them, the project's recorded rules, and what the code does today. Quote each; do not interpret. Reply data: `question_state` (found | no_question): no_question when neither the inputs nor the documents they name hold a question; always present; `question_code` (string): as the input gave it; always present; `question` (string): the question as asked; empty when question_state is no_question; `options` (list of (id, text)): as the input gave them; empty when it gave none; `criterion` (object (id, text, citation) or null): the accepted criterion; null when none can be found; `test` (object (name, asserts, citation) or null): the test it conflicts with; null when the question names none; `request` (list of (quote, citation)): the parts of the person's request that bear on it; empty when none does; `recorded_answers` (list of (question, answer, answered_by, citation)): answers already given that bear on it; empty when there are none; `rules` (list of (rule, citation)): the project's recorded rules that bear on it; empty when there are none; `existing_behaviour` (list of (what, citation)): what the code does today in this case; empty when it does nothing yet; `unknowns` (list of (item, reason)): what could not be read; empty when everything could; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when neither the inputs nor the repository can be read.",
+          "brief": "A running coding run has one question about its requirements. Collect what an answer has to rest on; do not answer it. question_code says what kind it is: requirement_unclear means an accepted criterion can be read in more than one way; requirement_conflict means a criterion and a test cannot both hold. Find the question, the criterion it is about and the test it conflicts with, from the inputs and the documents subject_refs names. Then find what already bears on it: the person's request in their own words, the accepted requirements and the answers recorded with them, the project's recorded rules, and what the code does today. Quote each; do not interpret. Reply data: `question_state` (found | no_question | unsure): no_question when neither the inputs nor the documents they name hold a question; unsure when there is one but what it asks, or which criterion it is about, cannot be told or read; always present; `question_code` (string): as the input gave it; always present; `question` (string): the question as asked; empty unless question_state is found; `options` (list of (id, text)): as the input gave them; empty when it gave none; `criterion` (object (id, text, citation) or null): the accepted criterion; null when none can be found; `test` (object (name, asserts, citation) or null): the test it conflicts with; null when the question names none; `request` (list of (quote, citation)): the parts of the person's request that bear on it; empty when none does; `recorded_answers` (list of (question, answer, answered_by, citation)): answers already given that bear on it; empty when there are none; `rules` (list of (rule, citation)): the project's recorded rules that bear on it; empty when there are none; `existing_behaviour` (list of (what, citation)): what the code does today in this case; empty when it does nothing yet; `unknowns` (list of (item, reason)): what could not be read; empty when everything could; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when neither the inputs nor the repository can be read.",
           "acceptance_checks": [
             "Every quote has a citation",
             "The question is not answered here",
-            "question_state is no_question only when there is no question to be found",
+            "question_state is no_question only when there is no question to be found, and unsure is explained in unknowns",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
           ],
           "result": [
             "found",
-            "no_question"
+            "no_question",
+            "unsure"
           ],
           "routes": {
             "found": "next",
             "no_question": {
               "end": "declined"
+            },
+            "unsure": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "again": {
+                    "goto": "read_question",
+                    "loop": "person"
+                  },
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
             },
             "failed": {
               "ask": {
@@ -153,7 +165,8 @@
               "question_state": {
                 "enum": [
                   "found",
-                  "no_question"
+                  "no_question",
+                  "unsure"
                 ]
               }
             },
@@ -171,18 +184,16 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Settle the one question as the requirements rules allow, or hand it to the person. You may answer when the person's request, an accepted requirement, a recorded answer or a recorded rule settles it; cite it. You may also answer when the person left the point to Tamma, by saying they have no preference: then keep what the code does today, and record it as an assumption of Tamma's. It is the person's when an answer would change existing behaviour that nobody asked to change, would change or drop an accepted criterion, has to choose between two things the person said, or is about money, risk, priority or something that cannot be undone. It is also theirs when nothing you read settles it. A test that conflicts with a criterion is not proof that the criterion is wrong. Do not ask what the request or the repository already answers. When `record_answer` ran, the person's last answer was unclear: do not answer for them, hand it back to them with one follow-up that quotes what was unclear. Reads from `read_question`: `question_code`, `question`, `options`, `criterion`, `test`, `request`, `recorded_answers`, `rules`, `existing_behaviour`, `unknowns`, `open_questions`; from `record_answer`: `person_said`, `unclear`, `open_questions` (absent on the first pass). Reply data: `decision` (answered | for_person): always present; `answer` (string): the answer in one sentence; empty when decision is for_person; `choice` (string): the id of the option chosen; empty when no options were given or none was chosen; `answered_by` (orchestrator or null): orchestrator when decision is answered, null when it is for_person; `citations` (list of (where, quote)): what settles it; empty only when decision is for_person; `requirement_effect` (none | clarifies | changes): whether the answer leaves the accepted requirement as it is, makes it clearer or changes it; a change is only named here, for the caller; none when there is no answer; always present; `assumptions` (list of (about, ask_id, chose, keeps_existing, changes, why, description)): one entry when the answer keeps existing behaviour because the person has no preference: ask_id and changes may be null, the rest is required; empty otherwise; `person_question` (list of (text)): one entry, on one line of at most 1500 characters: the question, the criterion, the test it conflicts with when there is one, what the code does today, and the options with what each would change; empty when decision is answered; `why_person` (string): which rule makes it the person's; empty when decision is answered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when read_question gave nothing it can use.",
+          "brief": "Settle the one question as the requirements rules allow, or hand it to the person. You may answer when the person's request, an accepted requirement, a recorded answer or a recorded rule settles it; cite it. You may also answer when the person left the point to Tamma, by saying they have no preference: then keep what the code does today, and record it as an assumption of Tamma's. It is the person's when an answer would change existing behaviour that nobody asked to change, would change or drop an accepted criterion, has to choose between two things the person said, or is about money, risk, priority or something that cannot be undone. It is also theirs when nothing you read settles it. A test that conflicts with a criterion is not proof that the criterion is wrong. Do not ask what the request or the repository already answers. Reads from `read_question`: `question_code`, `question`, `options`, `criterion`, `test`, `request`, `recorded_answers`, `rules`, `existing_behaviour`, `unknowns`, `open_questions`. Reply data: `decision` (answered | for_person): always present; `answer` (string): the answer in one sentence; empty when decision is for_person; `choice` (string): the id of the option chosen; empty when no options were given or none was chosen; `answered_by` (orchestrator or null): orchestrator when decision is answered, null when it is for_person; `citations` (list of (where, quote)): what settles it; empty only when decision is for_person; `requirement_effect` (none | clarifies | changes): whether the answer leaves the accepted requirement as it is, makes it clearer or changes it; a change is only named here, for the caller; none when there is no answer; always present; `assumptions` (list of (about, ask_id, chose, keeps_existing, changes, why, description)): one entry when the answer keeps existing behaviour because the person has no preference: ask_id and changes may be null, the rest is required; empty otherwise; `person_question` (list of (text)): one entry, on one line of at most 1500 characters: the question, the criterion, the test it conflicts with when there is one, what the code does today, and the options with what each would change; empty when decision is answered; `why_person` (string): which rule makes it the person's; empty when decision is answered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when read_question gave nothing it can use.",
           "acceptance_checks": [
             "An answer cites what settles it, or is recorded as an assumption that keeps existing behaviour",
             "No answer changes or drops an accepted criterion, or changes existing behaviour nobody asked to change",
-            "decision is for_person when record_answer ran",
             "person_question has one entry when decision is for_person",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "read_question",
-            "record_answer"
+            "read_question"
           ],
           "result": [
             "answered",
@@ -282,10 +293,7 @@
               "ask": {
                 "timeout": "none",
                 "choices": {
-                  "again": {
-                    "goto": "answer_question",
-                    "loop": "person"
-                  },
+                  "again": "retry",
                   "leave": {
                     "end": "declined"
                   }
@@ -305,18 +313,20 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Keep what the person answered, in their own words. Do not add to it, soften it or choose for them. It is answered when their words settle the question. No preference is an answer: Tamma keeps what the code does today, and that is recorded as an assumption of Tamma's, not as the person's wish. It is unclear when there is no text, when the words can be read in two ways that lead to different work, or when they contradict an earlier answer: say what is unclear. Change no requirement and start no new requirements round; when the answer changes the accepted criterion, say so in requirement_effect. Reads from `read_question`: `question`, `options`, `criterion`, `recorded_answers`, `existing_behaviour`, `open_questions`; from `answer_question`: `why_person`, `open_questions`; from `ask_person`: the person's answer (absent when they wrote nothing). Reply data: `answer_state` (answered | unclear): always present; `person_said` (string): their words, unchanged; empty when they wrote nothing; `answer` (string): what they decided, in one sentence that adds nothing; empty when answer_state is unclear; `choice` (string): the id of the option chosen; empty when no options were given or none was chosen; `answered_by` (person or null): person when answer_state is answered, null when it is unclear; `citations` (list of (where, quote)): the person's words that settle it; empty only when answer_state is unclear; `requirement_effect` (none | clarifies | changes): whether the answer leaves the accepted requirement as it is, makes it clearer or changes it; a change is only named here, for the caller; none when there is no answer; always present; `assumptions` (list of (about, ask_id, chose, keeps_existing, changes, why, description)): one entry when the person has no preference: ask_id and changes may be null, the rest is required; empty otherwise; `unclear` (list of (quote, readings)): each part that is unclear, with the ways it can be read; empty when answer_state is answered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the steps it reads gave nothing it can use.",
+          "brief": "Keep what the person answered, in their own words. Do not add to it, soften it or choose for them. It is answered when their words settle the question. No preference is an answer: Tamma keeps what the code does today, and that is recorded as an assumption of Tamma's, not as the person's wish. It is unclear when there is no text, when the words can be read in two ways that lead to different work, or when they contradict an earlier answer: say what is unclear and write one follow-up question about it; never settle it yourself. Change no requirement and start no new requirements round; when the answer changes the accepted criterion, say so in requirement_effect. Reads from `read_question`: `question`, `options`, `criterion`, `recorded_answers`, `existing_behaviour`, `open_questions`; from `answer_question`: `why_person`, `open_questions`; from `ask_person`: the person's answer (absent when they wrote nothing); from `ask_follow_up`: their answer to the last follow-up (absent before one, and when they wrote nothing). Read both together: the later words count where they differ. Reply data: `answer_state` (answered | unclear): always present; `person_said` (string): their words, unchanged; empty when they wrote nothing; `answer` (string): what they decided, in one sentence that adds nothing; empty when answer_state is unclear; `choice` (string): the id of the option chosen; empty when no options were given or none was chosen; `answered_by` (person or null): person when answer_state is answered, null when it is unclear; `citations` (list of (where, quote)): the person's words that settle it; empty only when answer_state is unclear; `requirement_effect` (none | clarifies | changes): whether the answer leaves the accepted requirement as it is, makes it clearer or changes it; a change is only named here, for the caller; none when there is no answer; always present; `assumptions` (list of (about, ask_id, chose, keeps_existing, changes, why, description)): one entry when the person has no preference: ask_id and changes may be null, the rest is required; empty otherwise; `unclear` (list of (quote, readings)): each part that is unclear, with the ways it can be read; empty when answer_state is answered; `follow_up` (list of (text)): one entry, on one line of at most 1500 characters: the question again, their words that are unclear, and the ways they can be read; empty when answer_state is answered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the steps it reads gave nothing it can use.",
           "acceptance_checks": [
             "answer says nothing the person's words do not say",
             "No preference is recorded as an assumption that keeps existing behaviour",
             "answer_state is unclear when the person wrote nothing",
+            "follow_up has one entry when answer_state is unclear",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "read_question",
             "answer_question",
-            "ask_person"
+            "ask_person",
+            "ask_follow_up"
           ],
           "result": [
             "answered",
@@ -326,24 +336,7 @@
             "answered": {
               "end": "answered"
             },
-            "unclear": {
-              "goto": "answer_question",
-              "loop": "follow_up",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "choices": {
-                    "again": {
-                      "goto": "answer_question",
-                      "loop": "person"
-                    },
-                    "leave": {
-                      "end": "declined"
-                    }
-                  }
-                }
-              }
-            },
+            "unclear": "next",
             "failed": {
               "ask": {
                 "answers": "orchestrator",
@@ -397,7 +390,55 @@
                 ]
               }
             },
+            "local": {
+              "follow_up": {
+                "max_items": 1
+              }
+            },
             "result_from": "answer_state"
+          }
+        },
+        {
+          "stage_id": "ask_follow_up",
+          "title": "Ask the person what was unclear",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_question": "Your answer can be read in more than one way. What is unclear is below. Answer it in your own words, or write that you have no preference and Tamma keeps what the code does today. Leave it open: the coding run goes on without an answer, and the check that refused its work stands.",
+          "max_retries": 0,
+          "timeout": "none",
+          "choices": {
+            "answer": "Send this answer",
+            "leave": "Leave it open"
+          },
+          "reads_stages": [
+            "record_answer"
+          ],
+          "questions_from": {
+            "stage": "record_answer",
+            "field": "follow_up"
+          },
+          "routes": {
+            "answer": {
+              "goto": "record_answer",
+              "loop": "person"
+            },
+            "leave": {
+              "end": "declined"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "again": {
+                    "goto": "record_answer",
+                    "loop": "person"
+                  },
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            }
           }
         }
       ]
