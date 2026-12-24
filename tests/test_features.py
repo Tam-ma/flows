@@ -1130,6 +1130,27 @@ class TheReleasePublish(unittest.TestCase):
         self.assertEqual(len(ft.table_call_problems({"engine_version": 16}, REAL)), 1, "no table at all names nothing")
 
 
+class ARouteFieldInTheEngineTable(unittest.TestCase):
+    """A field on a route sits under a key the flow names (routes.<result>), so tamma's table path is not a literal one."""
+
+    def test_its_engine_is_checked(self):
+        accepts = {"end": "completed", "accepts_open_findings": True}
+        for field, since, ask in (
+                ("stages.routes.accepts_open_findings", 23, {"choices": {"x": accepts}}),
+                ("stages.routes.accepts_open_findings", 23, {"timeout": "none", "choices": {"x": {"ask": {"choices": {"y": accepts}}}}}),
+                ("stages.routes.ask.answers", 15, {"timeout": "none", "answers": "orchestrator"})):
+            catalog = {"engine_version": since, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                            {"engine": since, "spec_fields_added": [field]}]}
+            for key, route in (("failed", {"ask": ask}), ("found", {"goto": "a", "loop": "l", "else": {"ask": ask}})):
+                stages = [{**stage("a"), "routes": {key: route}}]
+                with self.subTest(field=field, key=key):
+                    self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=stages, engine=since - 1)}),
+                                     [f"p: uses the catalog spec field {field}, from engine {since}; its requires.engine is lower"])
+                    self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=stages, engine=since)}), [])
+            plain = [{**stage("a"), "routes": {"failed": "ask"}}]
+            self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=plain, engine=1)}), [])
+
+
 class ThePreviewTeardown(unittest.TestCase):
     """Desktop will run a preview.teardown call (full engine 18 and Desktop 0.1.71): a tracker_action whose one param,
     environment_id, is a fill of an id a create step reported, never items/from (it needs no data_calls); the client
