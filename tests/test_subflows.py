@@ -999,7 +999,7 @@ class CalleeEngines(unittest.TestCase):
     def test_a_target_of_refusal_routes(self):
         routes = {"tool_missing": "flow:tool-availability", "refusal_agreed": "same_stage", "unsettled": "person"}
         tool = self.helper(("1.0.0", ">=23"), id="tool-availability")
-        for flows in (None, {"tool-availability": "^1.0.0"}):  # one tamma wants listed, and one it does not (desktop-debug)
+        for flows in (None, {"tool-availability": "^1.0.0"}):  # tamma wants it listed; one that is not may be any version
             with self.subTest(flows=flows):
                 self.assertEqual(self.found(tool, self.main(">=22", flows, routes=routes)),
                                  self.low(">=22", "tool-availability@1.0.0", ">=23"))
@@ -1023,10 +1023,80 @@ class CalleeEngines(unittest.TestCase):
         self.assertEqual(self.found(helper, self.main(">=22", {"helper": "^1.0.0"}, offers)), self.low(">=22", "helper@1.1.0", ">=23"))
         self.assertEqual(self.found(helper, self.main(">=23", {"helper": "^1.0.0"}, offers)), [])
 
-    def test_a_range_the_lock_pins_counts_the_pin(self):
-        helper = self.helper(("1.1.0", ">=23"), ("1.2.0", ">=8"))
-        self.assertEqual(self.found(helper, self.main(">=8", {"helper": "^1.0.0"})), [])
-        self.assertEqual(self.found(helper, self.main(">=7", {"helper": "^1.0.0"})), self.low(">=7", "helper@1.2.0", ">=8"))
+    def pooled(self, tree: dict, *pools) -> dict:
+        out = {}
+        for p, data in tree.items():
+            doc = json.loads(data)
+            doc["customProperties"]["tamma:pools"] = list(pools)
+            out[p] = j(doc)
+        return out
+
+    def test_the_lock_pin_counts_only_for_a_step_that_starts_the_flow(self):
+        """tamma runs the pin of a sub_flow stage; any other child is the newest in range that runs in the cell's pool."""
+        helper = {**self.helper(("1.1.0", ">=23")), **self.pooled(self.helper(("1.2.0", ">=8")), "saas")}
+        step = [stage("plan"), call_stage("help", call("helper", "^1.0.0", checklist="x"))]
+        self.assertEqual(self.found(helper, self.main(">=8", {"helper": "^1.0.0"}, step)), [])
+        self.assertEqual(self.found(helper, self.main(">=7", {"helper": "^1.0.0"}, step)), self.low(">=7", "helper@1.2.0", ">=8"))
+        for routes in (None, {"tool_missing": "flow:helper"}):  # a desktop cell picks 1.1.0
+            with self.subTest(routes=routes):
+                self.assertEqual(self.found(helper, self.main(">=8", {"helper": "^1.0.0"}, routes=routes)),
+                                 self.low(">=8", "helper@1.1.0", ">=23"))
+
+    def test_a_step_in_a_spec_the_run_does_not_use_pins_nothing(self):
+        tree = self.main(">=8", {"helper": "^1.0.0"}, [stage("plan"), call_stage("help", call("helper", "^1.0.0", checklist="x"))])
+        doc = json.loads(tree["brain/main-flow/1.0.0.json"])
+        doc["root"] = {"activities": [{"type": features.INIT_CATALOG_FLOW, "specJson": {"expression": {
+            "type": "Literal", "value": json.dumps({"stages": [stage("plan")]})}}}]}
+        self.assertEqual(self.found(self.helper(("1.1.0", ">=23"), ("1.2.0", ">=8")), {"brain/main-flow/1.0.0.json": j(doc)}),
+                         self.low(">=8", "helper@1.1.0", ">=23"))
+
+    def added(self, caller, *versions) -> tuple[list[str], list[str]]:
+        """(failures, notes) about engines, of a change that adds `versions` of helper to a published 1.0.0 and caller."""
+        base = with_lock({**self.helper(("1.0.0", ">=22")), **caller})
+        head = with_lock({**base, **self.helper(*versions)}, base)
+        failed, notes = sf.problems(base, head)
+        return [f for f in failed if "requires.engine" in f], [n for n in notes if "requires.engine" in n]
+
+    def test_a_new_version_in_a_published_callers_range_needs_no_higher_engine(self):
+        flows, said = {"helper": "^1.0.0"}, (
+            "brain/helper/1.1.0.json: requires.engine is higher than a published flow that may pick it declares: "
+            "helper@1.1.0 needs >=23, main-flow@1.0.0 declares >=22; publish it outside that range")
+        offers = [stage("finish", routes={"pass": {"end": "done", "next_flow": "helper"}})]
+        for how in ({"routes": {"tool_missing": "flow:helper"}}, {}, {"stages": offers}):
+            with self.subTest(how=how):
+                failed, notes = self.added(self.main(">=22", flows, **how), ("1.1.0", ">=23"))
+                self.assertEqual(failed, [said])
+                self.assertEqual(notes, ["brain/main-flow/1.0.0.json: requires.engine is lower than a flow it starts, offers or "
+                                         "routes to needs: main-flow@1.0.0 declares >=22, helper@1.1.0 needs >=23 (published)"])
+        # Not only the highest one, and one that another version in the change outdoes in number.
+        failed, _ = self.added(self.main(">=22", flows), ("1.1.0", ">=23"), ("1.2.0", ">=24"), ("1.3.0", ">=8"))
+        self.assertEqual([f.split(": ")[0] for f in failed], ["brain/helper/1.1.0.json", "brain/helper/1.2.0.json"])
+
+    def test_a_new_version_no_published_caller_may_pick(self):
+        flows = {"helper": "^1.0.0"}
+        for caller, version in ((self.main(">=22", flows), ("2.0.0", ">=23")), (self.main(">=22", flows), ("1.1.0", ">=22")),
+                                (self.main(">=22", {"helper": "1.0.0"}), ("1.1.0", ">=23")),
+                                # the step runs the version the lock pinned when the caller was published
+                                (self.main(">=22", flows, [stage("plan"), call_stage("help", call("helper", "^1.0.0", checklist="x"))]),
+                                 ("1.1.0", ">=23"))):
+            with self.subTest(version=version, caller=caller):
+                self.assertEqual(self.added(caller, version), ([], []))
+
+    def test_a_route_to_debugging_starts_no_flow(self):
+        """DesktopRefusals.FlowOf: debugging is the parent's or the client's to start."""
+        debug = self.helper(("1.0.0", ">=30"), id="desktop-debug")
+        self.assertEqual(self.found(debug, self.main(">=22", routes={"real_bug": "flow:desktop-debug"})), [])
+
+    def test_a_target_that_is_not_here_is_a_note(self):
+        offers = [stage("finish", routes={"pass": {"end": "done", "next_flow": "gone"}})]
+        for tree, said in ((self.main(">=22", routes={"tool_missing": "flow:gone"}), "gone"),
+                           (self.main(">=22", {"gone": "^1.0.0"}, offers), "gone")):
+            with self.subTest(tree=tree):
+                failed, notes = sf.problems({}, with_lock(tree))
+                self.assertEqual([f for f in failed if "engine" in f], [])
+                self.assertEqual([n for n in notes if "engine" in n], [
+                    f"brain/main-flow/1.0.0.json: offers or routes to {said}, and no version of it that fits is here: "
+                    "its engine is not checked"])
 
     def test_engines_compare_as_numbers(self):
         self.assertEqual(self.found(self.helper(("1.0.0", ">=9")), self.main(">=10", {"helper": "1.0.0"})), [])
@@ -1038,6 +1108,15 @@ class CalleeEngines(unittest.TestCase):
         self.assertEqual(self.found(self.helper(("1.0.0", ">=2")), self.main(None, {"helper": "1.0.0"})),
                          self.low("no engine", "helper@1.0.0", ">=2"))
 
+    def test_a_callee_engine_that_cannot_be_read_is_no_low_one(self):
+        helper, caller = self.helper(("1.0.0", "secret")), self.main(">=22", {"helper": "1.0.0"})
+        said = "brain/helper/1.0.0.json: requires.engine of helper@1.0.0 cannot be read, so main-flow@1.0.0 cannot be checked against it"
+        failed, _ = sf.problems({}, with_lock({**helper, **caller}))
+        self.assertIn(said, failed)
+        failed, notes = sf.problems(helper, with_lock({**helper, **caller}))
+        self.assertNotIn(said, failed)
+        self.assertIn(said + " (published)", notes)
+
     def test_an_engine_that_cannot_be_read_is_not_repeated(self):
         got = self.found(self.helper(("1.0.0", ">=2")), self.main("secret", {"helper": "1.0.0"}))
         self.assertEqual(got, self.low("no engine", "helper@1.0.0", ">=2"))
@@ -1047,6 +1126,15 @@ class CalleeEngines(unittest.TestCase):
         got = self.found(self.helper(("1.0.0", ">=23")), middle, self.main(">=22", {"middle": "1.0.0"}))
         self.assertEqual(sorted(got), ["main-flow@1.0.0 declares >=22, helper@1.0.0 needs >=23",
                                        "middle@1.0.0 declares >=2, helper@1.0.0 needs >=23"])
+
+    def test_a_refusal_route_counts_from_below_a_published_flow_and_an_offer_does_not(self):
+        """What a flow below may start is part of the run; what it only offers is a new run, after this one."""
+        helper = self.helper(("1.0.0", ">=23"))
+        offers = [stage("finish", routes={"pass": {"end": "done", "next_flow": "helper"}})]
+        for how, want in (({"routes": {"tool_missing": "flow:helper"}}, self.low(">=22", "helper@1.0.0", ">=23")), ({"stages": offers}, [])):
+            middle = self.main(">=2", {"helper": "^1.0.0"}, id="middle", **how)
+            with self.subTest(how=how):
+                self.assertEqual(self.found(helper, middle, self.main(">=22", {"middle": "1.0.0"}), base={**helper, **middle}), want)
 
     def test_a_desktop_flow(self):
         def flow(id, engine, flows=None):
