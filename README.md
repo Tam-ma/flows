@@ -373,23 +373,29 @@ stages reached only by `failed`, `denied` or `timed_out`, every stage reachable 
 a known `project_probe` among them) reading a stage the run can skip, a `when` included, or whose approval can be
 refused (undo and `finally` stages too), no stage whose questions or filled texts need such a stage, read or not,
 no `reads_stages` next to `sub_flow` (a sub-flow names its own in `sub_flow.reads_stages`), no named
-choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
+choices on an undo gate, `accepts_open_findings` (engine 23) only as `true`, only on a `goto` or an `end`, and only
+where a person picks the route (a choice of an ask, or the route of a gate's own choice, an `else` there included;
+never in `on_fail`), no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
 takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
 (a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
 checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
 without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
-question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule and the
-sub-flow reads rule here, on the routing graph tamma builds for those fields; the rest is tamma's own checker's, in
-the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
-feature when a stage sets `routes`, `result` or `choices` to a value.
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule, the
+sub-flow reads rule and the `accepts_open_findings` rules here, on the routing graph tamma builds for those fields;
+the rest is tamma's own checker's, in the product check. Such a version declares `requires.engine` `">=5"`, and the
+`routes` feature when a stage sets `routes`, `result` or `choices` to a value. The entries of tamma's engine table for a
+field on a route, or for a shape of the spec, are checked here as well. A version that uses one declares at least the
+engine it says: an ask with a `timeout` or a loop without `max` 8, an ask with `questions_from` 9, a `next_flow` 10, a
+`for_each` with a `sub_flow` 11, an ask with `answers` 15, a delivery whose `revise` route comes back to it with nobody
+asked 20, and `accepts_open_findings` 23.
 
 One route rule is this repository's own, on every new version that declares `requires.engine` `">=22"` or higher: an
 ask with `"answers": "orchestrator"` needs at least one choice the Orchestrator can pick in some state of the run, as
 tamma decides it from engine 22 on. Ending the run, `abort`, a `retry` with `attempts`, a `reset`, a loop without `max`, an undo
-stage and a second try of a call that changes something are always the person's, so an ask with nothing else does
-without `answers`.
+stage, a choice with `accepts_open_findings` and a second try of a call that changes something are always the
+person's, so an ask with nothing else does without `answers`.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
