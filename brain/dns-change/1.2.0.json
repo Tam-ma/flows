@@ -1,0 +1,1829 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "dns-change",
+  "name": "Safe DNS record change",
+  "description": "DNS change: states each record to change, identifies the provider and the zone, gathers where the records are defined and the recorded change procedure, reads every authoritative server and checks each new target's health, plans the exact change set, waits and way back from the recorded procedure for approval (a change set that deletes or replaces a record set goes to the person and is handed over), checks nothing changed since, lowers the TTL and waits the old one out, applies the saved change set and confirms it on every server and through the service, sets the final TTL and confirms it, and reports; the records are saved to a file just before the change, and when a command or check fails it reports the way back, built from that file, for a person to run.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "understand-target": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "dns-change",
+      "max_steps": 300,
+      "hashes": [
+        "plan",
+        "ttl"
+      ],
+      "outcomes": {
+        "completed": "complete",
+        "person_must_act": "escalate"
+      },
+      "loops": {
+        "recheck": {},
+        "replan": {},
+        "person": {},
+        "step_retries": {
+          "max": 2
+        }
+      },
+      "stages": [
+        {
+          "stage_id": "scope_dns",
+          "title": "State the DNS change",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "From the request, state each record to change: its name, its type, its zone, what it must hold afterwards, and whether it is created, changed or deleted, with the reason. Do not change anything. Reply data: `changes` (list of (name, type, zone, action: create | update | delete, values: list of string, reason)): each record to change; always present; `done_when` (list of string): what must hold once the change is done; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no record or no value. Return `failed` when the request cannot be read.",
+          "acceptance_checks": [
+            "Every change names its record, type and zone",
+            "values is empty only for a delete",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "scope_dns",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "scope_dns",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "understand_target",
+          "title": "Identify the DNS provider and the zone",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "understand-target",
+            "version": "1.0.0",
+            "inputs": {
+              "kind": "the DNS provider and zone that serve the records the request names, with the project's recorded procedure for changing records there and its read-only commands"
+            },
+            "reads_stages": [
+              "scope_dns"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the DNS change",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "where the zone's records are defined (infrastructure code or zone files), the recorded procedure for changing a record and for putting one back, and the health checks of the services the records point to"
+            },
+            "reads_stages": [
+              "scope_dns"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "read_current",
+          "title": "Read the records as they are now",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. For each record of scope_dns, ask every authoritative name server of its zone directly and record what each answers: every value of that name and type, the TTL, and the zone's serial, with the time read. Read the same record with the provider's recorded read-only command, and say whether infrastructure code manages it. For a create or an update, check that each new value's service answers on its port, and that a certificate it serves is valid for the name. Report `target`: ready when every record could be read and every new value's service is healthy; not_ready otherwise, with what is not. Reads from `scope_dns`: `changes`; from `understand_target`: `targets`, `identities`, `methods` and its files; from `gather_repo_facts`: `facts`, `unknowns` and its files. Open the files with read. Reply data: `target` (ready | not_ready): the reported result; always present; `before` (list of (name, type, values: list of string, ttl, serial, read_at, servers: list of string)): each record as every authoritative server answers it; values empty when the record does not exist; `managed_by_code` (list of (name, path)): each record the infrastructure code manages; empty when none is; `health` (list of (value, port, answers: boolean, certificate_valid, read_at)): each new value's service; empty for a delete; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Records now' with the sections 'Authoritative answers', 'Provider', 'New targets'. Return `blocked` when something only the person can supply is missing. Return `failed` when no authoritative server of the zone answers.",
+          "acceptance_checks": [
+            "Every record of scope_dns is in before",
+            "Every reading has its time",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_dns",
+            "understand_target",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "ready",
+            "not_ready"
+          ],
+          "output": {
+            "report": {
+              "target": {
+                "enum": [
+                  "ready",
+                  "not_ready"
+                ]
+              }
+            },
+            "result_from": "target"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "ready": "next",
+            "not_ready": {
+              "ask": {
+                "timeout": "none",
+                "reason": "target_not_ready",
+                "choices": {
+                  "recheck": {
+                    "goto": "read_current",
+                    "loop": "recheck"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "plan_dns",
+          "title": "Plan the DNS change from the recorded procedure",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "write",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Find the project's recorded procedure for changing a record at this provider (a runbook, a script or a pipeline) and read the provider's documentation for it, and cite both. A record that infrastructure code manages is changed in that code, not here: return `blocked` and say so. With no recorded procedure, return `blocked` and say what is missing. Write the exact commands the procedure gives for: lowering the TTL of the record as it is now, the change itself, setting the TTL to its final value, and the way back, which puts back the record exactly as read_current read it. Default: lower the TTL to 300 seconds first when it is higher, and wait the old TTL out before the change; after the change, wait up to twice the lowered TTL for every authoritative server to answer the new values; the final TTL is the one the record had before. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Save the change itself as the provider's own change set, in the form its tool or interface reads (for example a change batch file), in the run's folder, and record the file's path and its SHA-256; a command run here only reads and changes no record. Then read that change set back and list every record set it deletes or replaces with one of another name or type; changing the values or TTL of a record set that keeps answering under the same name and type is not a removal. Report `next_step`: removes when the change set deletes or replaces a record set, or cannot be read back in full; otherwise lower when any record's TTL is above the lowered one, already_low otherwise. In values, list every record the change set touches with its old and new values, and each value it drops from a set, whatever next_step is. Write summary for the person who approves the change, in at most 500 characters: how many records change, each record's name and type, and every value the change drops from a set; it is shown in the approval question. Act on the person's notes, or on what changed, when the plan comes back. With no note, keep it as it is and ask in open_questions what to change. Reads from `scope_dns`: `changes`, `done_when`; from `understand_target`: `identities`, `methods` and its files; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `read_current`: `before`, `managed_by_code`, `health`; from `recheck_records`: `now`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `next_step` (removes | lower | already_low): the reported result; always present; `removes` (list of (name, type, action: delete | replace)): each record set the change set deletes or replaces; empty unless removes; `change_set` (object (path, sha256)): the saved change set the change applies; always present; `before` (list of (name, type, values: list of string, ttl)): each record as read_current read it; always present; `after` (list of (name, type, values: list of string, ttl)): each record as it must be afterwards; always present; `values` (list of (name, type, old: list of string, new: list of string, dropped: list of string, old_ttl, new_ttl)): every record the change set touches, with its old and new values and each value dropped from its set; always present; `commands` (object (lower_ttl, change, final_ttl, way_back)): the exact commands of the recorded procedure; lower_ttl empty when already_low; always present; `procedure` (object (source, doc_citation)): where the procedure is recorded and the documentation it follows; always present; `waits` (object (old_ttl_s, propagation_s)): how long the run waits, and why; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change plan' with the sections 'Removes', 'Old and new values', 'Commands', 'Way back', 'Waits'. Return `blocked` when a record is managed by infrastructure code, or the provider has no recorded procedure. Return `failed` when read_current gave no records.",
+          "acceptance_checks": [
+            "Every command comes from the recorded procedure",
+            "way_back puts back every record of before exactly",
+            "No credential is in the plan",
+            "next_step is removes whenever removes is not empty or the change set cannot be read back in full",
+            "The change command applies change_set and nothing else",
+            "values holds every record of the change set, with each dropped value",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_dns",
+            "understand_target",
+            "gather_repo_facts",
+            "read_current",
+            "recheck_records"
+          ],
+          "result": [
+            "removes",
+            "lower",
+            "already_low"
+          ],
+          "output": {
+            "report": {
+              "next_step": {
+                "enum": [
+                  "removes",
+                  "lower",
+                  "already_low"
+                ]
+              }
+            },
+            "result_from": "next_step",
+            "local": {
+              "summary": {
+                "max_chars": 500
+              }
+            }
+          },
+          "hash": {
+            "lock": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "removes": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_removes",
+                "choices": {
+                  "yes": {
+                    "goto": "report"
+                  },
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "lower": "next",
+            "already_low": "next"
+          }
+        },
+        {
+          "stage_id": "approve_dns",
+          "title": "Approve the DNS change",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "dns.apply",
+          "human_approval_question": {
+            "fill": "Apply exactly the saved change set of 'DNS change plan': lower the TTL, wait the old one out, make the change, set the final TTL? {plan_dns.summary} Every old and new value is in the plan's 'Old and new values'. It removes no record set. On a failure the run stops and reports the way back for a person to run. Stop changes nothing."
+          },
+          "timeout": "none",
+          "choices": {
+            "go": "Make the change",
+            "change": "Change the plan",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "change": {
+              "goto": "plan_dns",
+              "loop": "person"
+            },
+            "stop": {
+              "goto": "record_ttl"
+            },
+            "failed": "escalate"
+          },
+          "max_retries": 0,
+          "binds": "plan",
+          "reads_stages": [
+            "plan_dns"
+          ]
+        },
+        {
+          "stage_id": "recheck_records",
+          "title": "Check that the records did not change since the plan",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "write",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Just before the first change, ask every authoritative name server again for each record and compare with the plan's before. A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Report `records`: same when every record still matches; changed when any differs, with what it holds now: the way back would no longer put it back as it is. When they match, save the records as the servers answer them now (every value and the TTL of each) to a file in the run's folder before anything is changed, and record its path and SHA-256. Reads from `plan_dns`: `before`. Reply data: `records` (same | changed): the reported result; always present; `now` (list of (name, type, values: list of string, ttl, read_at)): each record as the servers answer it now; always present; `saved_before` (object (path, sha256) or null): the file the old records were saved to; null when changed; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when no authoritative server of the zone answers.",
+          "acceptance_checks": [
+            "Every record of the plan is in now",
+            "saved_before holds every record of now when same",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns"
+          ],
+          "result": [
+            "same",
+            "changed"
+          ],
+          "output": {
+            "report": {
+              "records": {
+                "enum": [
+                  "same",
+                  "changed"
+                ]
+              }
+            },
+            "result_from": "records"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "same": "next",
+            "changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "records_changed",
+                "choices": {
+                  "plan": {
+                    "goto": "plan_dns",
+                    "loop": "replan"
+                  },
+                  "stop": {
+                    "goto": "record_ttl"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "lower_ttl",
+          "title": "Lower the TTL before the change",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the lower_ttl command of `plan_dns`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Report in old_ttls each record's TTL as plan_dns's before gives it, for the records the command lowers, and lowered_to, the TTL the command sets. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl, lowered_to)): each lowered record's TTL as plan_dns's before gives it, and the TTL it was lowered to; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved command",
+            "old_ttls holds every record the command lowered, with its TTL from plan_dns's before",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns"
+          ],
+          "hash": {
+            "match": "plan"
+          },
+          "when": [
+            {
+              "stage": "plan_dns",
+              "in": [
+                "lower"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "plan_dns",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "record_ttl"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate",
+                  "plan_again": {
+                    "goto": "plan_dns",
+                    "loop": "person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "wait_ttl",
+          "title": "Confirm the lowered TTL and wait the old one out",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the lowered TTL with the values of before, then wait the old TTL of plan_dns out from that time. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `before`, `waits`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `waited_until` (string (time)): when the old TTL ran out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server still answers the old TTL after the wait, or answers other values.",
+          "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
+            "Every authoritative server answers the lowered TTL",
+            "waited_until is the old TTL after the last server answered",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns"
+          ],
+          "when": [
+            {
+              "stage": "plan_dns",
+              "in": [
+                "lower"
+              ]
+            }
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "wait_ttl",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
+          }
+        },
+        {
+          "stage_id": "apply_record",
+          "title": "Make the approved record change",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs dns.apply by the recorded procedure. First check that the saved change set of `plan_dns` still has its recorded SHA-256; when it does not, run nothing and return `failed`. Then run exactly the change command of `plan_dns`, as approved, which applies that saved change set, and nothing else. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended, and the change id the provider reports. Reads from `plan_dns`: `commands`, `after`, `change_set`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `change_id` (string or null): the id the provider reports; null when it reports none; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved command",
+            "The saved change set's SHA-256 was checked before the change",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns"
+          ],
+          "hash": {
+            "match": "plan"
+          },
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_propagation",
+          "title": "Confirm the change on every server and the service through it",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the values of after, waiting up to the plan's propagation time. Then check each service through the name: it answers on its port, and a certificate it serves is valid for the name. Also ask a few public resolvers and record what they answer, as information: they may still hold the old values until the lowered TTL runs out. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `after`, `waits`; from `apply_record`: `ran`, `change_id`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each authoritative reading; always present; `health` (list of (name, port, answers: boolean, certificate_valid, at)): each service checked through the name; empty for a delete; `public` (list of (resolver, name, values: list of string, at)): what public resolvers answered; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server does not answer the new values in time, or a service fails through the name.",
+          "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
+            "Every authoritative server answers every value of after",
+            "Every service answers through the name",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns",
+            "apply_record"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report_failed"
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_propagation",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
+          }
+        },
+        {
+          "stage_id": "restore_ttl",
+          "title": "Set the final TTL",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the final_ttl command of `plan_dns`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_dns`: `commands`, `after`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved command",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns"
+          ],
+          "hash": {
+            "match": "plan"
+          },
+          "routes": {
+            "failed": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_final",
+          "title": "Confirm the records as they end",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record and confirm it answers the values of after with the final TTL. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `after`; from `restore_ttl`: `ran`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers other values or another TTL.",
+          "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
+            "Every authoritative server answers the values and TTL of after",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns",
+            "restore_ttl"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report"
+            },
+            "confirmed": {
+              "goto": "report"
+            },
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_final",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
+          }
+        },
+        {
+          "stage_id": "record_ttl",
+          "title": "Record the TTL to put back",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run stops before the final TTL is set. Record what the TTL must go back to: for each record lower_ttl lowered, its old TTL exactly as lower_ttl recorded it, and the command of the recorded procedure that sets it, from plan_dns's procedure. Report `ttl_back`: needed when lower_ttl lowered any record; none when it did not run. This record stands on its own: it does not change when the plan does. Reads from `lower_ttl`: `ran`, `old_ttls` (absent when the TTL was not lowered); from `plan_dns`: `procedure` (absent when the run stopped before the plan). Reply data: `ttl_back` (needed | none): the reported result; always present; `ttls` (list of (name, type, ttl)): each record's TTL to put back; empty when none; `commands` (list of string): the commands that set each TTL back, from the recorded procedure; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'TTL to put back' with the sections 'Records', 'Commands'. Return `failed` when lower_ttl ran but recorded no old TTL.",
+          "acceptance_checks": [
+            "ttls holds exactly old_ttls of lower_ttl",
+            "No credential is in the commands",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "lower_ttl",
+            "plan_dns"
+          ],
+          "result": [
+            "needed",
+            "none"
+          ],
+          "output": {
+            "report": {
+              "ttl_back": {
+                "enum": [
+                  "needed",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "ttl_back"
+          },
+          "hash": {
+            "lock": "ttl"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "ttl_not_recorded",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "needed": "next",
+            "none": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "approve_ttl_back",
+          "title": "Approve putting the TTL back",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "dns.apply",
+          "human_approval_question": "The run stops before the final TTL is set, and the TTL is still lowered. Put each TTL back to the value in 'TTL to put back', which lower_ttl recorded, by running exactly its commands? Leave it keeps the lowered TTL; a person then sets it.",
+          "timeout": "none",
+          "choices": {
+            "go": "Put it back",
+            "leave": "Leave it"
+          },
+          "routes": {
+            "go": "next",
+            "leave": {
+              "goto": "report"
+            },
+            "failed": "escalate"
+          },
+          "max_retries": 0,
+          "binds": "ttl"
+        },
+        {
+          "stage_id": "put_ttl_back",
+          "title": "Put the TTL back",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the commands of `record_ttl`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `record_ttl`: `ttls`, `commands`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved commands",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "record_ttl"
+          ],
+          "hash": {
+            "match": "ttl"
+          },
+          "routes": {
+            "failed": {
+              "goto": "report"
+            },
+            "hash_changed": {
+              "goto": "report"
+            },
+            "denied": {
+              "goto": "report"
+            }
+          }
+        },
+        {
+          "stage_id": "check_ttl_back",
+          "title": "Confirm the TTL is back",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record of record_ttl and confirm it answers that TTL. Record each reading with its server, the values it answers and the time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `record_ttl`: `ttls`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers another TTL.",
+          "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
+            "Every authoritative server answers each TTL of record_ttl",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "record_ttl"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "report"
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_ttl_back",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the change from the earlier steps' results alone: each record before and after with its TTL, when each command ran, what every authoritative server answered, the health of each service through the name, and what public resolvers still answered; or why nothing changed (the target was not ready, the change set would delete or replace a record set, or the person stopped). When the change set would delete or replace a record set, hand it over: name the saved change set and list each removal, for a person to apply; nothing was changed. Say plainly when the TTL is still lowered: when lower_ttl ran and neither check_final nor check_ttl_back confirmed the TTL, name each record, the TTL it is lowered to now (lower_ttl's lowered_to) and the TTL to put it back to (its ttl), as the first item of left. The `ending` is done when the change was made and confirmed, or nothing was changed and nothing is left to do; person_must_act when the TTL is still lowered, a change set was handed over, or a step failed, was refused or could not be checked. Reads from `scope_dns`: `changes`, `done_when`, `open_questions`; from `read_current`: `before`, `health`, `open_questions`; from `plan_dns`: `after`, `removes`, `change_set`, `policy_used`, `open_questions` (absent when the run stopped before the plan); from `check_propagation`: `readings`, `health`, `public`, `open_questions` (absent when nothing changed); from `check_final`: `readings`, `open_questions` (absent when nothing changed); from `lower_ttl`: `old_ttls` (absent unless the TTL was lowered); from `record_ttl`: `ttl_back`, `ttls` (absent unless the run stopped before the final TTL); from `check_ttl_back`: `readings` (absent unless the TTL was put back). Reply data: `ending` (done | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Before', 'After', 'Checks', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "Every record of scope_dns is in done or not_done",
+            "When the TTL is still lowered, left starts with each record's lowered TTL and the TTL to put back",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_dns",
+            "read_current",
+            "plan_dns",
+            "check_propagation",
+            "check_final",
+            "lower_ttl",
+            "record_ttl",
+            "check_ttl_back"
+          ],
+          "result": [
+            "done",
+            "person_must_act"
+          ],
+          "output": {
+            "report": {
+              "ending": {
+                "enum": [
+                  "done",
+                  "person_must_act"
+                ]
+              }
+            },
+            "result_from": "ending"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "done": "complete",
+            "person_must_act": {
+              "end": "person_must_act"
+            }
+          }
+        },
+        {
+          "stage_id": "report_failed",
+          "title": "Report the failed change",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, and what a person must do now, from the steps' evidence only. Give the exact way back for a person to run: read the file of recheck_records's saved_before, check its SHA-256, and build from it, with the way_back command form of plan_dns's recorded procedure, the commands that put every record back with its old values and TTL. When that file is missing or its SHA-256 does not match, say so and give plan_dns's way_back as it stands. When lower_ttl ran, say plainly that the TTL is still lowered: name each record, the TTL it is lowered to (lower_ttl's lowered_to) and the TTL to put it back to. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `procedure`, `open_questions`; from `recheck_records`: `saved_before` (absent unless the records were checked before the change); from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `way_back` (object (commands: list of string, from_file: boolean)): the exact commands that put every record back; from_file false when the saved file could not be used; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "left starts with the way back",
+            "No credential is in the way back",
+            "When lower_ttl ran, the report names each record's lowered TTL and the TTL to put back",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_dns",
+            "recheck_records",
+            "lower_ttl",
+            "apply_record",
+            "check_propagation"
+          ],
+          "only_on_fail": true,
+          "routes": {
+            "failed": "escalate",
+            "denied": "escalate"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
