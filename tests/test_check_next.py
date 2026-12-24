@@ -198,6 +198,7 @@ class Main(unittest.TestCase):
              unittest.mock.patch.object(cr, "above", return_value=self.later), \
              unittest.mock.patch.object(cr, "brain_versions", return_value=versions), \
              unittest.mock.patch.object(cr, "outcome_code_check", return_value=([], [])), \
+             unittest.mock.patch.object(cr.call_engines, "tamma_problems", return_value=([], [])), \
              unittest.mock.patch.object(cr, "product_check", return_value=PASSED) as pc, \
              unittest.mock.patch.object(cr, "problems", return_value=[]), \
              unittest.mock.patch.object(cr, "changed_modes", return_value={}), \
