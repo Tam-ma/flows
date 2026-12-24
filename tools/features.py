@@ -283,8 +283,8 @@ TRACKER_READ = "a read_only stage's allowed_tools include tracker_read"
 
 
 def reads_tracker_read_only(spec: dict) -> bool:
-    """A read_only stage of `spec` may use tracker_read (read-only-tracker-read): Desktop 0.1.71 holds a read_only
-    step to reading, but its tracker_read reaches only GitHub issues there; the local tracker comes in 0.1.72."""
+    """A read_only stage of `spec` may use tracker_read (read-only-tracker-read): Desktop doesn't hold a
+    read_only step to reading yet (tamma-desktop#1174)."""
     return any(isinstance(st, dict) and st.get("read_only") is True and isinstance(st.get("allowed_tools"), list)
                and "tracker_read" in st["allowed_tools"]
                for st in (spec.get("stages") if isinstance(spec.get("stages"), list) else []))
