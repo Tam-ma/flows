@@ -207,7 +207,7 @@ def has(obj: dict, path: str) -> bool:
 
 
 STAGES = "stages."
-ANSWERS = "stages.routes.ask.answers"
+ANSWERS = routes.ANSWERS_FIELD
 DELIVERY_KEYS = ("push", "open_pull_request", "merge")
 DELIVERY = "stages.reads_stages names a push, open_pull_request or merge call"
 
@@ -707,10 +707,13 @@ CALL_FIELD = re.compile(r"([a-z_]+) (\S+)")
 def spec_field_used(spec: dict, field: str) -> bool:
     """A spec uses an entry of tamma's engines table: a field path ("stages.reads_stages"), or a call by its type and
     key ("tracker_action git.release.publish", BrainEngine.SpecReleasePublish), sent as a `call` or in `after`. An
-    entry for a group of calls ("tracker_action data_calls") names no one key, so no spec matches it here."""
+    entry for a group of calls ("tracker_action data_calls") names no one key, so no spec matches it here. A field on
+    a route (routes.ROUTE_FIELDS) sits under a key the flow names, so tools/routes.py looks for it."""
     m = CALL_FIELD.fullmatch(field)
     if m:
         return sends_call(spec, m[1], m[2])
+    if field in routes.ROUTE_FIELDS:
+        return field in routes.fields_used(spec)
     return spec_uses(spec, field.split("."))
 
 

@@ -502,6 +502,136 @@ class AnAskTheOrchestratorMayAnswer(Base):
         self.assertEqual(routes.required_engine(json.loads(Flow("", S("a", ' "routes": {"failed": "ask"} '))), table), 5)
 
 
+class AChoiceThatAcceptsOpenFindings(Base):
+    """tamma#889 (engine 23): `"accepts_open_findings": true` on a goto or an end that a person picks (CatalogRoutes.cs,
+    ValidateRoute and ValidateNobodyChoosesOnFail at Tam-ma/tamma 5d2dfb92)."""
+    LOOPS = ' "loops": {"again": {"max": 2}} '
+    END = '{"end": "completed", "accepts_open_findings": true}'
+    GOTO = '{"goto": "b", "accepts_open_findings": true}'
+    ONLY = "only a person's choice may accept open findings; put an ask before it"
+    TRUE = "accepts_open_findings is true, or left out"
+    # Without and with a field of a later engine, for which findings() applies fewer rules.
+    TIMEOUTS = ("", ', "timeout": "none"')
+
+    @staticmethod
+    def ask(choices, more=""):
+        return '{"ask": {"choices": {%s}%s}}' % (choices, more)
+
+    def found(self, route, key="failed", engine=">=23", fields="", kind="work", top=None):
+        a = S("a", ' "routes": {"%s": %s} ' % (key, route) + fields, kind)
+        return routes.findings(brain_file(Flow(self.LOOPS if top is None else top, a, S("b")), engine))
+
+    def test_a_choice_of_an_ask_may_have_it(self):
+        for more in self.TIMEOUTS:
+            for route in (self.END, self.GOTO, '{"goto": "a", "loop": "again", "else": %s}' % self.END,
+                          '{"goto": "a", "loop": "again", "accepts_open_findings": true, "else": "ask"}',
+                          self.ask('"y": ' + self.GOTO)):
+                with self.subTest(route=route, more=more):
+                    self.assertEqual(self.found(self.ask('"x": ' + route, more)), [])
+
+    def test_the_else_of_a_loop_may_lead_to_such_an_ask(self):
+        for more in self.TIMEOUTS:
+            with self.subTest(more=more):
+                self.assertEqual(self.found('{"goto": "a", "loop": "again", "else": %s}' % self.ask('"x": ' + self.END, more)), [])
+
+    def test_a_gates_own_choice_may_have_it(self):
+        for fields in ("", ', "timeout": "none"'):
+            for route in (self.END, self.GOTO, '{"goto": "a", "loop": "again", "else": %s}' % self.GOTO):
+                with self.subTest(route=route, fields=fields):
+                    spec = Flow(self.LOOPS, Gate("a", ' "choices": {"x": "X", "y": "Y"}, "routes": {"x": %s, "y": "next"} ' % route + fields), S("b"))
+                    self.assertEqual(routes.findings(brain_file(spec, ">=23")), [])
+
+    def test_next_to_next_flow(self):
+        self.assertEqual(self.found(self.ask('"x": {"end": "completed", "next_flow": "other", "accepts_open_findings": true}')), [])
+        for value in ("false", "null"):
+            route = self.ask('"x": {"end": "completed", "next_flow": "other", "accepts_open_findings": %s}' % value)
+            self.assertEqual(self.found(route), [f"routes: stage 1: routes.failed: {self.TRUE}"])
+
+    def test_not_on_a_route_nobody_chooses(self):
+        for fields in ("", ', "output": {"local": {"notes": {"max_items": 5}}}'):
+            for key in ("pass", "failed"):
+                for route in (self.GOTO, '{"end": "left", "accepts_open_findings": true}',
+                              '{"goto": "a", "loop": "again", "else": %s}' % self.GOTO):
+                    with self.subTest(key=key, route=route, fields=fields):
+                        self.assertEqual(self.found(route, key=key, fields=fields, top=self.LOOPS + ', "outcomes": {"left": "escalate"}'),
+                                         [f"routes: stage 1: routes.{key}: {self.ONLY}"])
+
+    def test_not_on_a_result_or_a_plain_gates_pass(self):
+        for fields in ("", ', "output": {"local": {"notes": {"max_items": 5}}}'):
+            self.assertEqual(self.found(self.GOTO, key="good", fields=', "result": ["good"]' + fields),
+                             [f"routes: stage 1: the route of result 1: {self.ONLY}"])
+        for fields in ("", ', "timeout": "none"'):
+            self.assertEqual(self.found(self.GOTO, key="pass", kind="gate", fields=fields),
+                             [f"routes: stage 1: routes.pass: {self.ONLY}"])
+
+    def test_not_on_on_fail(self):
+        # tamma refuses the field there whatever its value, whether or not the version uses routes.
+        for kind in ("work", "gate"):
+            for value in ("true", "false", "null"):
+                for more in ("", ', "routes": {"pass": "next"}', ', "timeout": "none"' if kind == "gate" else ', "after": []'):
+                    with self.subTest(kind=kind, value=value, more=more):
+                        spec = Flow("", S("a", ' "on_fail": {"goto": "u", "accepts_open_findings": %s}%s ' % (value, more), kind),
+                                    S("b"), S("u", UNDO))
+                        because = f"stage 1: on_fail: {self.ONLY}"
+                        self.assertEqual(routes.findings(brain_file(spec, ">=23")), ["routes: " + because])
+                        self.assertEqual(routes.validate(spec), [because])
+
+    def test_it_is_true_or_left_out(self):
+        for more in self.TIMEOUTS:
+            for value in ("false", "null", '"true"', "1"):
+                for route in ('{"goto": "b", "accepts_open_findings": %s}', '{"end": "completed", "accepts_open_findings": %s}'):
+                    with self.subTest(value=value, route=route, more=more):
+                        self.assertEqual(self.found(self.ask('"x": ' + route % value, more)), [f"routes: stage 1: routes.failed: {self.TRUE}"])
+
+    def test_only_on_a_goto_or_an_end(self):
+        for route, because in (('{"retry": {"attempts": 1}, "accepts_open_findings": true}', "only retry may be used together here"),
+                               ('{"ask": {"choices": {"y": "retry"}}, "accepts_open_findings": true}', "only ask may be used together here"),
+                               ('{"ask": {"choices": {"y": "retry"}, "accepts_open_findings": true}}', "may be used together here"),
+                               ('{"accepts_open_findings": true}', "a route object holds goto, end, ask or retry")):
+            for more in self.TIMEOUTS:
+                with self.subTest(route=route, more=more):
+                    found = self.found(self.ask('"x": ' + route, more))
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn(because, found[0])
+
+    def test_it_needs_engine_23(self):
+        because = "routes: requires.engine is >=22, but its catalog spec uses fields from engine 23"
+        for more in self.TIMEOUTS:
+            for route in (self.ask('"x": ' + self.END, more), self.ask('"x": ' + self.GOTO, more),
+                          self.ask('"x": {"goto": "a", "loop": "again", "else": %s}' % self.END, more),
+                          '{"goto": "a", "loop": "again", "else": %s}' % self.ask('"x": ' + self.END, more),
+                          self.ask('"x": ' + self.ask('"y": ' + self.END), more)):
+                with self.subTest(route=route):
+                    self.assertEqual(self.found(route, engine=">=22"), [because])
+                    self.assertEqual(self.found(route), [])
+
+    def test_the_catalog_decides_its_engine(self):
+        def catalog(engine):
+            return {"engines": CATALOG["engines"] + [{"engine": engine, "spec_fields_added": ["stages.routes.accepts_open_findings"]}]}
+        self.assertEqual(routes.catalog_problems(catalog(23)), [])
+        self.assertEqual(routes.catalog_problems(catalog(24)),
+                         ["tamma's catalog puts stages.routes.accepts_open_findings at engine 24, not 23; update tools/routes.py"])
+
+    def test_the_orchestrator_may_not_pick_it(self):
+        def picks(choices):
+            spec = json.loads(Flow(self.LOOPS, S("a", ' "routes": {"failed": %s} ' % self.ask(choices, ', "answers": "orchestrator"')), S("b")))
+            return routes.orchestrator_options(spec, "a", "failed")
+        self.assertEqual(picks('"x": %s, "y": {"goto": "b"}' % self.GOTO), {"x": False, "y": True})
+        self.assertEqual(picks('"x": {"goto": "a", "loop": "again", "accepts_open_findings": true, "else": "next"}'), {"x": False})
+        self.assertEqual(picks('"x": {"goto": "a", "loop": "again", "else": %s}' % self.GOTO), {"x": False}, "once the loop has run out")
+
+    def test_a_mark_on_an_ask_with_only_such_choices_does_nothing(self):
+        idle = ["routes: stage 1: routes.failed: " + AnAskMarkedForTheOrchestratorHasAChoiceItCanPick.BECAUSE]
+        for more in self.TIMEOUTS:
+            marked = more + ', "answers": "orchestrator"'
+            with self.subTest(more=more):
+                self.assertEqual(self.found(self.ask('"x": %s, "y": %s' % (self.GOTO, self.END), marked)), idle)
+                self.assertEqual(self.found(self.ask('"x": {"goto": "a", "loop": "again", "accepts_open_findings": true}', marked)), idle)
+                self.assertEqual(self.found(self.ask('"x": %s, "y": {"goto": "b"}' % self.GOTO, marked)), [])
+                self.assertEqual(self.found(self.ask('"x": {"goto": "a", "loop": "again", "else": %s}' % self.GOTO, marked)), [],
+                                 "a round may be left")
+
+
 class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
     """An ask with `"answers": "orchestrator"` whose every choice is the person's in every state of the run: the mark
     does nothing (MayPickItself and KeepsGoing, CatalogFlowPolicy.Routes.cs:485-516 at Tam-ma/tamma eaf749c4)."""
@@ -509,7 +639,7 @@ class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
     WHEN = ' "when": [{"input": "size", "in": ["l"]}] '
     PUSH = ' "call": {"type": "git_action", "key": "push"} '
     BECAUSE = ("answers is orchestrator, but every choice of this ask is always the person's; leave answers out, or add "
-               "a choice that keeps the run going within its limits")
+               "a choice without accepts_open_findings that keeps the run going within its limits")
 
     def marks(self, choices, *more, key="failed", fields="", kind="work", loops=None):
         """The findings of stage a's marked ask, followed by the stages `more`."""
