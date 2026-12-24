@@ -858,6 +858,47 @@ class Activation(unittest.TestCase):
                                  ({"add-logging": "1.0.0", "review-and-fix": "1.1.0"}, {"add-logging@1.1.0": ["review-and-fix"]}))
                 self.assertEqual(self.off(tree)[0]["add-logging"], "1.1.0")
 
+    def named(self, tree, before, after, messages="", desktop="0.1.69"):
+        """cr.activation_problems for a change that moves enabled.json from `before` off to `after` off."""
+        def flags(off):
+            return json.dumps({"brain": dict.fromkeys(off, False)}).encode()
+        tree = {**tree, "engine-features.json": registry(desktop)}
+        return cr.activation_problems({**tree, "enabled.json": flags(before)}, {**tree, "enabled.json": flags(after)}, messages)
+
+    def test_a_flag_that_lets_another_flows_version_in_names_it(self):
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": caller("1.1.0")}, with_lock(plain))
+        found = self.named(tree, ("review-and-fix",), ())
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("Activates: brain/add-logging@1.1.0", found[0])
+        for said in ("Switch it on\n\nActivates: brain/add-logging@1.1.0\n", "Activates: brain/add-logging@1.1.0"):
+            self.assertEqual(self.named(tree, ("review-and-fix",), (), said), [])
+        for said in ("Activates: brain/add-logging@1.0.0", "this activates brain/add-logging@1.1.0", "Activates: brain/add-logging@1.1.0-no"):
+            self.assertEqual(len(self.named(tree, ("review-and-fix",), (), said)), 1, said)
+
+    def test_only_the_flag_that_lets_it_in_asks_for_the_name(self):
+        both = {**CHILD, "brain/other/1.0.0.json": brain("other"), "brain/add-logging/1.0.0.json": brain("add-logging")}
+        flows = {"review-and-fix": "^1.0.0", "other": "^1.0.0"}
+        tree = with_lock({**both, "brain/add-logging/1.1.0.json": brain("add-logging", "1.1.0", flows=flows)}, with_lock(both))
+        off = ("other", "review-and-fix")
+        self.assertEqual(self.named(tree, off, ("other",)), [])
+        self.assertEqual(self.named(tree, off, ("review-and-fix",)), [])
+        self.assertEqual(len(self.named(tree, ("other",), ())), 1)
+        self.assertEqual(self.named(tree, (), off), [])  # switching off releases nothing
+        self.assertEqual(self.named(tree, off, off), [])
+
+    def test_the_flow_switched_on_needs_no_name_for_its_own_versions(self):
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": caller("1.1.0")}, with_lock(plain))
+        self.assertEqual(self.named(tree, ("add-logging", "review-and-fix"), ()), [])
+
+    def test_a_version_that_also_waits_for_a_feature_is_named_at_the_flag(self):
+        """The flag is the last change in this repo before a Desktop release activates the version."""
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        new = needing(caller("1.1.0"), "step-outputs")
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": new}, with_lock(plain))
+        self.assertEqual(len(self.named(tree, ("review-and-fix",), ())), 1)
+
     def test_a_flow_switched_off_holds_at_any_depth(self):
         def top(v, listed):
             return brain("top", v, flows={"middle": "^1.0.0"} if listed else None)

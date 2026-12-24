@@ -358,6 +358,25 @@ def switched_off(flows: dict, held: set, docs: dict, flags: dict[str, bool]) -> 
     return {k: sorted(ids) for k, ids in found.items() if ids and (k in held or not kept(k[0]))}
 
 
+def let_in_by_switches(base: Tree, head: Tree, sources) -> list[tuple[str, str]]:
+    """(flow, version): the newest version of each flow that stops waiting for a switched-off flow (switched_off)
+    because of what this change does to enabled.json, leaving out the flows the change itself switches on. A version
+    that also waits for a Desktop feature counts: a release then activates it with no further change to the list."""
+    if enabled.FILE not in base or base[enabled.FILE] == head.get(enabled.FILE):
+        return []
+
+    def waiting(tree: Tree) -> set[tuple[str, str]]:
+        return {(h["flow"], h["version"]) for h in build_flows(tree, sources, "brain")[2] if "switched_off" in h}
+
+    let_in = waiting({**head, enabled.FILE: base[enabled.FILE]}) - waiting(head)
+    before = enabled.read(base).get("brain", {})
+    newest: dict[str, str] = {}
+    for flow, version in sorted(let_in, key=lambda k: semver(k[1])):
+        if before.get(flow, True):
+            newest[flow] = version
+    return sorted(newest.items())
+
+
 def is_named_prompt(path: str) -> bool:
     """prompts/<role>/<action>.md, with or without a channel before it: the object Desktop's index names, which is
     written over when the prompt changes. prompts/<role>/<action>/<sha256>.md never changes."""
