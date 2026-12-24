@@ -1,0 +1,1876 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "docs-task",
+  "name": "Documentation authoring and PR impact check",
+  "description": "Documentation: scopes the documents and their reader, gathers the repository's docs conventions, collects every fact from the code and runs each example, plans the sections for approval, writes the documents, builds them and checks links and examples, reviews them for the reader, re-checks every citation, commits, pushes and opens a pull request, confirms it, and reports.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "verify-citations": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "docs-task",
+      "max_steps": 500,
+      "hashes": [
+        "plan"
+      ],
+      "loops": {
+        "doc_rounds": {
+          "max": 3
+        },
+        "person": {},
+        "redeliver_rounds": {
+          "max": 2
+        },
+        "step_retries": {
+          "max": 2
+        }
+      },
+      "stages": [
+        {
+          "stage_id": "scope_docs",
+          "title": "Scope the documentation request",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "From the request, state which documents to write or update, for whom, and what each must let its reader do. Find the existing documents and where new ones belong in the docs' structure. Do not write any document yet. Reply data: `doc_type` (user | api | readme | contributing | migration_guide | architecture | code_comments | runbook): the kind of document; always present; `audience` (string): who reads it and what they already know; always present; `targets` (list of (path, action: create | update, purpose)): each document to write or update; always present; `done_when` (list of string): each thing a reader must be able to do once it is written; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names neither the subject nor the audience. Return `failed` when the request cannot be read.",
+          "acceptance_checks": [
+            "Every target has a path in the repository and a purpose",
+            "done_when has at least one task a reader can do",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "scope_docs",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "scope_docs",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_stopped"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the documents",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the docs folder, its build and link-check commands, style guide and templates, and the code, commands and configuration the documents describe"
+            },
+            "reads_stages": [
+              "scope_docs"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_worktree",
+          "title": "Check the worktree before changing it",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read from git the run's branch, its HEAD commit, and every file `git status` shows changed or new, before this run changes anything. Report `worktree`: clean when nothing is changed, so that the run's commit takes only its own work; dirty otherwise, listing what is changed. Change nothing. Reply data: `worktree` (clean | dirty): this step's result; always present; `start_point` (object (branch, commit)): the branch and HEAD before the run changes anything; always present; `changed` (list of (path, status)): every file git shows changed or new; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "start_point gives the branch and HEAD as git gives them",
+            "worktree is clean only when changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "clean",
+            "dirty"
+          ],
+          "output": {
+            "report": {
+              "worktree": {
+                "enum": [
+                  "clean",
+                  "dirty"
+                ]
+              }
+            },
+            "result_from": "worktree"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_worktree",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_worktree",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_stopped"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "clean": "next",
+            "dirty": {
+              "ask": {
+                "timeout": "none",
+                "reason": "worktree_has_changes",
+                "choices": {
+                  "recheck": {
+                    "goto": "check_worktree",
+                    "loop": "person"
+                  },
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_code_facts",
+          "title": "Gather the facts the documents need and plan them",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "First sort every example and command into safe or unsafe. Safe: it only reads, runs on this machine without the network, and writes nothing outside a temporary folder of the run. Unsafe: it writes anywhere else, removes anything, changes a running service, a database or a shared environment, reaches another machine over the network, needs a credential, or can cost money. Run only safe ones, in a temporary folder or a disposable copy, or with the project's own dry-run flag. Do not run an unsafe one: list it with run not_run and the reason, so the person sees it in the plan. For each target, collect from the code, and by running the safe commands, the facts each section needs: behaviour, commands with their output, flags, defaults, errors and versions, each with the file and line or the command and its exit code. Run each safe example the documents will show. Then outline each document: its sections, and the fact ids each section uses, and list every file the change may touch: each target, and each supporting file it needs, such as the docs' navigation, index or redirects. Change no file. Act on the person's notes when the plan comes back from approval. With no note, keep it as it is and ask in open_questions what to change. Reads from `scope_docs`: `doc_type`, `audience`, `targets`, `done_when`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `facts` (list of (id, statement, source: (path, line) or (command, exit_code))): every fact the documents will state, ids C1, C2, ...; always present; `outline` (list of (target, sections: list of (title, fact_ids))): one per target; always present; `files` (list of (path, why: target | supporting, what)): every file the change may touch: each target and each supporting file; always present; `examples` (list of (id, command, safety: safe | unsafe, run: ran | not_run, output, exit_code, reason)): each example the documents will show; output and exit_code only when ran, reason only when not_run; empty when the documents show none; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Docs plan' with the sections 'Targets', 'Outline', 'Facts', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when the code the documents describe cannot be found.",
+          "acceptance_checks": [
+            "Every fact has a source with a file and line or a command and exit code",
+            "files holds every target of scope_docs",
+            "Every section of the outline names the facts it uses",
+            "No unsafe example or command was run",
+            "Every example that ran has its exit code",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_docs",
+            "gather_repo_facts"
+          ],
+          "hash": {
+            "lock": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_plan",
+          "title": "Approve the documentation plan",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": "Write the documents in 'Docs plan' with these sections and facts? Change sends it back with your notes; Stop ends the run with nothing written.",
+          "timeout": "none",
+          "choices": {
+            "go": "Go ahead",
+            "change": "Change the plan",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "change": {
+              "goto": "gather_code_facts",
+              "loop": "person"
+            },
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "plan"
+        },
+        {
+          "stage_id": "write_docs",
+          "title": "Write the documents",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "edit",
+            "write"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Write or update each target as the approved outline lays it out, stating only the plan's facts and showing only its run examples. Default: write for the audience the request names, in the docs' existing structure and voice; every statement about behaviour, a command, a flag or a default cites the code or the command output it comes from; every example is one that was run, or is marked in the text as not run here (an unsafe one); and a page that is replaced keeps its address or leaves a redirect. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Change only the files of the plan's `files`. Do not commit: the flow commits after the checks. When a check sends the work back, act on its issues and record each in changes_made. When the person sends it back after check_scope, every file check_scope lists with in_plan false is one this run must not change: put a changed one back to its content at HEAD (`git show HEAD:<path>`), and name each new one in `unplanned` for the person to remove. Reads from `scope_docs`: `audience`, `targets`; from `gather_repo_facts`: `facts`, `open_questions` and its files; from `gather_code_facts`: `facts`, `outline`, `examples`, `files` and its files; from `check_scope`: `changed` (absent unless a file outside the plan changed); from `check_docs`: `issues`, `open_questions` (absent on the first pass); from `review_docs`: `issues`, `open_questions` (absent on the first pass); from `check_citations`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `written` (list of (target, sections: list of (title, fact_ids))): one per target; always present; `changed_files` (list of string): every file written or edited; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `unplanned` (list of string): each new file outside the plan, for the person to remove; empty when none; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a target cannot be written where the plan puts it.",
+          "acceptance_checks": [
+            "Every target is in written with the outline's sections",
+            "Every statement of behaviour cites a fact id",
+            "Every issue sent back is answered in changes_made",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_docs",
+            "gather_repo_facts",
+            "gather_code_facts",
+            "check_scope",
+            "check_docs",
+            "review_docs",
+            "check_citations"
+          ],
+          "hash": {
+            "match": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "gather_code_facts",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_docs",
+          "title": "Build the documents and check their links and examples",
+          "role": "tester",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Run the docs build, the link check and the docs linter that gather_repo_facts records, and run again every example the plan marks safe, as the plan ran it. Never run one it marks unsafe. A configured check that fails is an issue. A check the project does not have is not an issue: list it in `not_configured`, and do its job by hand instead: open the target of every relative link and anchor, fetch every external link with web_fetch, and read each page for markup the docs' format would reject. Approve only when every configured check passes, every hand check holds, and every safe example gives the output the documents show. Each issue's owner is `write_docs`. Reads from `gather_repo_facts`: `facts`, `open_questions` and its files; from `gather_code_facts`: `examples`; from `write_docs`: `written`, `changed_files`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every check passes; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per failure; owner is write_docs; empty when approved is true; `runs` (list of (command, exit_code, summary)): each configured check and safe example run; always present; `not_configured` (list of (check, hand_check, verdict: holds | fails)): each of build, link check and linter the project does not have, with the hand check done instead; empty when all three are configured; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a check that cannot run is an issue. Return `failed` when write_docs gave nothing to check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "Each of build, link check and linter is in runs or in not_configured",
+            "No example the plan marks unsafe was run",
+            "approved is true only when every run passed and every hand check holds",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "gather_repo_facts",
+            "gather_code_facts",
+            "write_docs"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "write_docs",
+              "loop": "doc_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "write_docs",
+                      "loop": "person",
+                      "reset": [
+                        "doc_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_docs",
+          "title": "Review the documents for their reader",
+          "role": "tech_writer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Read each document as its audience would. Approve only when it lets the reader do everything in done_when, every statement matches a fact of the plan, the structure and voice match the docs around it, and nothing is left for the reader to guess. Each issue's owner is `write_docs`. Reads from `scope_docs`: `audience`, `done_when`; from `gather_code_facts`: `facts`, `outline` and its files; from `write_docs`: `written`, `changed_files`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is write_docs; empty when approved is true; `tasks` (list of (task, verdict: can_do | cannot_do, where)): one per item of done_when; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be judged is an issue. Return `failed` when write_docs gave nothing to review; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "tasks has one entry per item of done_when",
+            "approved is true only when every task is can_do",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_docs",
+            "gather_code_facts",
+            "write_docs"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_docs",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_docs",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "write_docs",
+              "loop": "doc_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "write_docs",
+                      "loop": "person",
+                      "reset": [
+                        "doc_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_citations",
+          "title": "Verify every cited fact",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "verify-citations",
+            "version": "1.0.0",
+            "inputs": {
+              "evidence": "gather_repo_facts, gather_code_facts, write_docs"
+            },
+            "reads_stages": [
+              "gather_repo_facts",
+              "gather_code_facts",
+              "write_docs"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_citations",
+          "title": "Check the documents' own claims held",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "verify_citations succeeds while its stale rule holds for the evidence as a whole, which can still leave a claim of the documents dropped or unverified. Look at every claim whose source_step is write_docs. Report `claims`: hold when each is confirmed, or moved and the document already cites the new place; fix when any is dropped or unverified, or moved and the document cites the old place. Each issue's owner is `write_docs`. Change nothing. Reads from `verify_citations`: `claims`, `counts`, `verified_at`; from `write_docs`: `written`, `changed_files`. Reply data: `claims` (hold | fix): the reported result; always present; `issues` (list of (id, owner, where, problem, change)): one per claim to correct, ids V1, V2, ...; owner is write_docs; empty when hold; `checked` (list of (claim_id, class, verdict: holds | correct_it)): one per claim of write_docs; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a claim that cannot be judged is one to correct. Return `failed` when verify_citations gave no claims list.",
+          "acceptance_checks": [
+            "checked has one entry per claim whose source_step is write_docs",
+            "claims is hold only when every entry holds",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "verify_citations",
+            "write_docs"
+          ],
+          "result": [
+            "hold",
+            "fix"
+          ],
+          "output": {
+            "report": {
+              "claims": {
+                "enum": [
+                  "hold",
+                  "fix"
+                ]
+              }
+            },
+            "result_from": "claims"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_citations",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_citations",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "hold": "next",
+            "fix": {
+              "goto": "write_docs",
+              "loop": "doc_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "write_docs",
+                      "loop": "person",
+                      "reset": [
+                        "doc_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_scope",
+          "title": "Check what git shows changed against the plan",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one a file of gather_code_facts' files names. Report `scope`: in_scope when that holds; out_of_scope when another file changed or the branch or HEAD moved. Change nothing. Reads from `check_worktree`: `start_point`; from `gather_code_facts`: `files`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "changed lists every file git shows changed or new",
+            "scope is in_scope only when every changed file is in the plan and the branch and HEAD have not moved",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "check_worktree",
+            "gather_code_facts"
+          ],
+          "result": [
+            "in_scope",
+            "out_of_scope"
+          ],
+          "output": {
+            "report": {
+              "scope": {
+                "enum": [
+                  "in_scope",
+                  "out_of_scope"
+                ]
+              }
+            },
+            "result_from": "scope"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_scope",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_scope",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "in_scope": "next",
+            "out_of_scope": {
+              "ask": {
+                "timeout": "none",
+                "reason": "file_outside_the_plan",
+                "choices": {
+                  "write_again": {
+                    "goto": "write_docs",
+                    "loop": "person"
+                  },
+                  "recheck": {
+                    "goto": "check_scope",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "commit_docs",
+          "title": "Commit the documents",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "push_branch",
+          "title": "Push the branch",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "push"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "check_remote"
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "revise": {
+              "ask": {
+                "timeout": "none",
+                "reason": "change_not_verified",
+                "choices": {
+                  "verify_again": {
+                    "goto": "check_docs",
+                    "loop": "redeliver_rounds",
+                    "else": "escalate"
+                  },
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_remote",
+          "title": "Check the remote branch has the commit",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the push's saved result, then ask the remote itself (`git ls-remote`) for the branch's head. This step also runs when the push failed, to find out whether it reached the remote. Report `remote`: pushed when the remote branch's head is the local HEAD, the commit just made; not_pushed otherwise. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed). Reply data: `remote` (pushed | not_pushed): the reported result; always present; `local_head` (string): the local HEAD; always present; `remote_head` (object (remote, branch, sha)): the remote branch's head as the remote gives it; empty object when it has none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the remote cannot be read.",
+          "acceptance_checks": [
+            "remote is pushed only when remote_head.sha equals local_head",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "push_branch"
+          ],
+          "result": [
+            "pushed",
+            "not_pushed"
+          ],
+          "output": {
+            "report": {
+              "remote": {
+                "enum": [
+                  "pushed",
+                  "not_pushed"
+                ]
+              }
+            },
+            "result_from": "remote"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_remote",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_remote",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pushed": "next",
+            "not_pushed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "not_pushed",
+                "choices": {
+                  "push_again": {
+                    "goto": "push_branch",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "open_pr",
+          "title": "Open the pull request",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "open_pull_request"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_delivery"
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "revise": {
+              "ask": {
+                "timeout": "none",
+                "reason": "change_not_verified",
+                "choices": {
+                  "verify_again": {
+                    "goto": "check_docs",
+                    "loop": "redeliver_rounds",
+                    "else": "escalate"
+                  },
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "confirm_delivery",
+          "title": "Confirm the pull request on the forge",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; empty object when the push's result is absent; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
+          "acceptance_checks": [
+            "pr is open only when the forge's head commit is the local HEAD and the pull request is open",
+            "pull_request has its number and url when pr is open",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "push_branch",
+            "check_remote",
+            "open_pr"
+          ],
+          "result": [
+            "open",
+            "missing"
+          ],
+          "output": {
+            "report": {
+              "pr": {
+                "enum": [
+                  "open",
+                  "missing"
+                ]
+              }
+            },
+            "result_from": "pr"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "confirm_delivery",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "confirm_delivery",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "open": "next",
+            "missing": {
+              "ask": {
+                "timeout": "none",
+                "reason": "pull_request_missing",
+                "choices": {
+                  "open_again": {
+                    "goto": "open_pr",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_stopped",
+          "title": "Report why the run stopped before the plan was approved",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `scope_docs`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `gather_code_facts`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "stopped_at names a step of this run",
+            "changed lists every file git shows changed by the run",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_docs",
+            "check_worktree",
+            "gather_code_facts"
+          ],
+          "only_on_fail": true
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone: the documents written and where, what a reader can now do, the citation counts, and the pull request's link; or why nothing was written (the person stopped the plan). Reads from `scope_docs`: `targets`, `done_when`, `open_questions`; from `gather_code_facts`: `unknowns`, `open_questions` and its files; from `verify_citations`: `counts`, `unknowns` (absent when nothing was written); from `check_remote`: `remote`, `remote_head` (absent when nothing was pushed); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "The pull request's link is in done when one was opened",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_docs",
+            "gather_code_facts",
+            "verify_citations",
+            "check_remote",
+            "confirm_delivery"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report that the documents were not delivered",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the documents are committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `write_docs`: `written`, `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "committed lists every file of write_docs' changed_files",
+            "where is pushed_without_pr only when the push's saved result has a remote",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "write_docs",
+            "push_branch"
+          ],
+          "only_on_fail": true
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "delivery-result",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

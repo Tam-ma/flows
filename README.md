@@ -55,6 +55,23 @@ older versions still work there. `main` must accept every version. An existing f
 versions; a new flow that needs a newer engine is simply unavailable in older products until they update. When a product releases, move
 `released` in a pull request.
 
+Brain also has `next` in `flows.json`: a commit of tamma's `main` after `released`. While the pin stays where the live
+cells are, a Brain version whose `requires.engine` is above the pin's engine goes to `next`, and so does every version
+that calls one of them by the version `subflows/lock.json` pins (a caller runs where its sub-flow does). Those versions'
+tamma validator tests, dry runs and scenarios run at `next`, and `--record` records them there. The other runs leave them
+out, so they cannot change the other versions' results. `next` never makes a version active: it stays held by its
+engine and the feature table, as before, and a deploy never reads `next`.
+
+Which commit a version is compared at depends on the `main` being checked (`--main`; in a pull request, the tamma main
+of the last passing run of main, and in the weekly check tamma's newest main). When that main is older than the pin,
+the pin's run compares the other versions, and `next` compares the later ones. When that main is newer than the pin
+but does not contain `next`, main's run compares the other versions, and `next` the later ones. When that main contains
+`next`, `next` has no run, and main's run compares every version, the later ones too. When `released` moves to `next`
+or past it, `next` changes nothing: the pin then checks those versions like any other. `next` has to be on tamma's
+`main`, and either come after `released` or be behind it: a `released` that has neither relation to `next` (one off
+main, say) stops the check until one of the two moves. CI's `brain-runners` job builds the runner at `next` beside the
+others, from the same checkout of tamma's main, when a version needs it.
+
 Brain flows are also dry-run: each new version, or the newest of every flow when only the tooling changed.
 A dry run has to end at `complete`, not at an escalation.
 Each flow is run a second time fanned out. The sub-flows those runs start have to be exactly the ones the flow
@@ -315,6 +332,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `release-publish` | Full engine 16: a step sends a `git.release.publish` call, which publishes a release at an exact tag and commit (the client declares `release_publish`; no Desktop release has it yet) | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=16` (checked against tamma's engine table, which must name the call at the released pin) |
 | `pr-delivery` | Engine 18: a step merges the run's own pull request on the code host at the checked head (`git_action merge_pull_request`), or waits for a pull request's checks in one step (`tracker_action forge.pr.checks.wait`) (the client declares `pr_delivery`; no Desktop release has it yet) | a stage's `call` or `after` that sends either (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=18`, which the check enforces |
 | `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
+| `read-only-steps` | Full engine 17: a stage with `read_only` true, whose model turn the client holds to reading (no Desktop release has it yet) | `read_only` on a catalog spec's stage (Brain only) |
 | `read-only-tracker-read` | Desktop 0.1.72: a `read_only` step that reads the tracker. Desktop 0.1.71 holds a read_only step to reading, but its `tracker_read` reaches only GitHub issues there; Tamma's local tracker comes in 0.1.72 (no Desktop release has it yet) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:

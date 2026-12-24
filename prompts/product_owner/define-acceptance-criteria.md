@@ -2,7 +2,7 @@
 variables: workItemJson, contextFindings, conventions
 enableTools: true
 maxTokens: 8192
-version: 4
+version: 5
 ---
 Write the acceptance criteria for the work item below: the testable conditions that define when the work is done. The criteria are checked before merge and again at final acceptance. This is not a task breakdown; say when the work is done, not how to do it.
 
@@ -54,5 +54,7 @@ Field rules, which the reply is validated against:
 - A `given-when-then` criterion has non-empty `given`, `when` and `then`. A `checklist` criterion has a non-empty `statement`.
 - Every criterion carries `"verifiable": true`. That is your statement that it can be checked on its own; rewrite a criterion until that is true.
 - `scopeRef` is optional. Include it only to name a planned subtask id that appears in the context; a `scopeRef` naming a subtask that is not there is rejected.
+
+Open points. Only when the step's own contract asks for `openPoints` and `assumptions`: each open point is a point only the person can settle and has not. A question the person answered in an earlier round is settled by that answer, an answer that leaves it to Tamma included ("no preference", "use your judgment"): apply that answer, and for one left to Tamma state the concrete decision you take, in line with the project's existing behaviour, under `assumptions`. A question asked but not answered stays an open point, with `restates`. Never list a question already asked as an open point in new words without `restates`. An open point that asks again a question already asked, in any wording, must name that question's id in `restates`: the id shown as `Question <id>:` in the accepted clarification of this request, for example `r1q5`, so the person's answer settles it and they are not asked again. Write such an open point as an object with `point` (the point), `restates` (that id) and `description` (the point again, in one sentence); always give `description`, since a reader that does not know `restates` keeps the point by its `description` alone. Write every other open point as a plain string. A question with no id there takes no `restates`. A new question that an answer raised, and that the answer does not settle, is a new open point without `restates`. An open point without `restates` is one no earlier question covered.
 
 You are done when every behaviour the work item asks for, and every point the clarification settled, is covered by a criterion in `criteria` that someone can check on its own.
