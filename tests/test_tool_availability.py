@@ -95,6 +95,16 @@ class ToolAvailability(Contract, unittest.TestCase):
         for gate in self.GATES:
             self.assertEqual({w for _, s, _, w in ends(self.spec) if s == gate}, {"gate", "ask"})
 
+    def test_a_usable_tool_is_known_as_an_agents_word_or_after_a_persons_answer(self):
+        """The engine asks the person, not this flow, when a tool is missing again that only an agent said can be used.
+        It goes by whether a person answered in this run, so each such end needs a case with and one without an answer."""
+        asked = {}
+        for name, stubs in cases(self.FLOW).items():
+            end, _, path = follow(self.spec, stubs)
+            if end in ("available", "alternative"):
+                asked.setdefault(end, set()).add(bool(set(path) & set(self.GATES)))
+        self.assertEqual(asked, {"available": {False, True}, "alternative": {False, True}})
+
 
 if __name__ == "__main__":
     unittest.main()
