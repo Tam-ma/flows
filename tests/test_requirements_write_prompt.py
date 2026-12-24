@@ -31,6 +31,17 @@ class OpenPointsRestate(unittest.TestCase):
                       "shown with the answer it rests on, and the person still approves the document", body())
         self.assertNotIn("the person's answer settles it", body())
 
+    def test_the_link_is_the_question_the_point_repeats_and_an_unlinked_point_is_asked_again(self):
+        self.assertIn("`restates` holds the id of the round question the point repeats, and a point without that link is "
+                      "asked again.", body())
+
+    def test_an_assumption_that_decides_an_asked_point_copies_it_and_names_the_question(self):
+        # Only where the contract asks for objects: a release that asks for plain strings drops an object that has no
+        # `description`.
+        self.assertIn("Where the step's own contract asks for each assumption as an object with `about`, an assumption "
+                      "that decides such a point has that point's exact text as `about`, copied and not reworded, and as "
+                      "`ask_id` the id of the question the person answered.", body())
+
     def test_an_answered_question_never_comes_back_unlinked(self):
         self.assertIn("Never list a question already asked as an open point in new words without `restates`", body())
 
