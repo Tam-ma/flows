@@ -1176,6 +1176,8 @@ def wait_options(marks: dict[str, bool]) -> list[dict]:
 # --- marks that do nothing (Tam-ma/tamma eaf749c4, tamma#880, engine 22) ---------------------------------------
 # keeps_going above is the released cell's rule. From tamma#880 on the Orchestrator starts no limit over, so more
 # choices are the person's. idle_marks finds an ask whose every choice is the person's whatever the run's state is.
+# findings asks it only of a version that declares that engine: an older cell may still let the Orchestrator pick there.
+IDLE_MARKS_ENGINE = 22
 
 # The calls that change nothing (CatalogCalls.cs:238 and :249 at eaf749c4) that came after CALLS_THAT_CHANGE_NOTHING.
 LATER_CALLS_THAT_CHANGE_NOTHING = {("tracker_action", "forge.pr.checks.wait"), ("tracker_action", "local_flow.run")}
@@ -1192,8 +1194,9 @@ def _changes_again(stage: Stage) -> bool:
 def may_keep_going(raw: dict, stages: list[Stage], index: int, route: Route | None) -> bool:
     """Whether KeepsGoing (CatalogFlowPolicy.Routes.cs:502-516 at eaf749c4) can be true in some state of the run.
     What the run holds counts as in the Orchestrator's favour: a try left (HasTryLeft, :492-495), a round left
-    (HasRoundLeft, :250-251), an approved hash (MatchProblem) and a repeatable sub-flow. Of RepeatsAChange (:514,
-    :993) only a goto to the stage itself is mirrored; a longer way back over a stage that changes something passes
+    (HasRoundLeft, :250-251; a max of 0 never has one), an approved hash (MatchProblem) and a repeatable sub-flow.
+    So a plain retry passes on a sub-flow, and on a failed route whose tries are mostly used up by then.
+    Of RepeatsAChange (:514, :993) only a goto to the stage itself is mirrored; a longer way back over a stage that changes something passes
     here. tamma's checker refuses it in a version that declares engine 20 or later (OrchestratorRepeatProblems,
     :928-933); in an older one the run leaves that choice to the person."""
     if route is None:
@@ -1205,10 +1208,11 @@ def may_keep_going(raw: dict, stages: list[Stage], index: int, route: Route | No
     if route.kind == "next":  # :507
         return not may_run_nothing(stages, next_normal(stages, index))
     if route.kind == "goto":
-        if route.reset or (route.loop is not None and ((raw.get("loops") or {}).get(route.loop) or {}).get("max") is None):
+        most = ((raw.get("loops") or {}).get(route.loop) or {}).get("max") if route.loop is not None else None
+        if route.reset or (route.loop is not None and most is None):
             return False  # :509
         to = _index(stages, route.target)  # :512-514
-        if (to >= 0 and not stages[to].only_on_fail and not may_run_nothing(stages, to)
+        if ((route.loop is None or most > 0) and to >= 0 and not stages[to].only_on_fail and not may_run_nothing(stages, to)
                 and not (to == index and _changes_again(stages[index]))):
             return True
         return route.loop is not None and may_keep_going(raw, stages, index, route.other)  # :510, no round left
@@ -1245,13 +1249,13 @@ def idle_marks(spec) -> list[str]:
     stages = [Stage(s) for s in raw.get("stages") or []]
     out = []
     for i, stage in enumerate(stages):
-        for key, route in (stage.routes or {}).items():
-            if key in RESERVED:
-                at = f"routes.{key}"
+        for n, (key, route) in enumerate((stage.routes or {}).items(), 1):
+            if key in RESERVED or (stage.sub_flow and key in CHILD_ENDINGS):
+                at = f"routes.{key}"  # the engine's own names
             elif key in declared_keys(stage):
                 at = f"the route of {_key_name(stage, key)}"
             else:
-                at = "the route of a result"  # a sub-flow's ending, which the stage itself does not list
+                at = f"route {n}"  # an ending the child flow declares: its name is a definition's own value
             out += [f"stage {i + 1}: {at}: answers is orchestrator, but every choice of this ask is always the person's; "
                     "leave answers out, or add a choice that keeps the run going within its limits"
                     ] * _idle_asks(raw, stages, i, route, key)
@@ -1328,15 +1332,18 @@ def catalog_specs(doc: dict) -> list:
 
 
 def declared_engine(doc: dict) -> int | None:
-    m = re.fullmatch(r">=\s*([0-9]+)", str((doc.get("requires") or {}).get("engine", ">=1")).strip())
+    needs = doc.get("requires") or {}
+    m = re.fullmatch(r">=\s*([0-9]+)", str(needs.get("engine", ">=1")).strip()) if isinstance(needs, dict) else None
     return int(m[1]) if m else None
 
 
 def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
     """What tamma's checker refuses in a Brain flow version that uses routes, and a catalog spec it cannot read at
-    all; [] for a readable one without routes (the older rules are checked elsewhere). Also a mark that does nothing
-    (idle_marks), which tamma itself accepts. With `table` (engine_fields of tamma's catalog), also a `requires.engine` below what its fields need."""
+    all; [] for a readable one without routes (the older rules are checked elsewhere). Also, from engine 22
+    on, a mark that does nothing (idle_marks), which tamma itself accepts. With `table` (engine_fields of tamma's catalog), also a `requires.engine` below what its fields need."""
     out = []
+    have = declared_engine(doc)
+    idle = idle_marks if have is not None and have >= IDLE_MARKS_ENGINE else lambda _: []
     if not isinstance((doc.get("customProperties") or {}).get("tamma:catalogSpec"), (dict, str, type(None))):
         # BrainFlowCatalog does not load such a file.
         out.append("routes: customProperties.tamma:catalogSpec must be an object or JSON string")
@@ -1345,7 +1352,7 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
             continue
         if later_fields(spec):
             # Fields of engine 6 and later: tamma's checker, in the product check, applies the other rules.
-            out += [f"routes: {e}" for e in reach_problems(spec) + idle_marks(spec)]
+            out += [f"routes: {e}" for e in reach_problems(spec) + idle(spec)]
             continue
         try:
             parsed = read(spec)
@@ -1354,9 +1361,8 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
             continue
         if not uses_routes(parsed):
             continue  # the older rules are checked elsewhere
-        out += [f"routes: {e}" for e in validate(parsed) or idle_marks(parsed)]
+        out += [f"routes: {e}" for e in validate(parsed) or idle(parsed)]
         need = required_engine(parsed, table or KNOWN_ENGINES)
-        have = declared_engine(doc)
         if have is not None and have < need:
             out.append(f"routes: requires.engine is >={have}, but its catalog spec uses fields from engine {need}")
     return out

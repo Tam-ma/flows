@@ -554,6 +554,12 @@ class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
         self.idle('"x": {"goto": "u", "loop": "capped", "else": "halt"}', S("b"), S("u", UNDO))
         self.idle('"x": {"goto": "u", "loop": "capped"}', S("b"), S("u", UNDO))
 
+    def test_a_loop_with_max_0_never_has_a_round_left(self):
+        zero = ' "loops": {"z": {"max": 0}} '
+        self.idle('"x": {"goto": "a", "loop": "z"}', S("b"), loops=zero)
+        self.idle('"x": {"goto": "a", "loop": "z", "else": "halt"}', S("b"), loops=zero)
+        self.works('"x": {"goto": "a", "loop": "z", "else": "next"}', S("b"), loops=zero)
+
     def test_an_ask_without_choices_offers_a_retry(self):
         self.works(None)
         self.works(None, fields=' "max_retries": 2 ')
@@ -612,14 +618,35 @@ class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
         spec = Flow("", S("a", ' "result": ["good", "secret-marker"], "routes": {"good": "next", "secret-marker": {"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}} '))
         self.assertEqual(routes.idle_marks(json.loads(spec)), ["stage 1: the route of result 2: " + self.BECAUSE])
 
-    def test_a_sub_flows_own_ending_is_not_printed(self):
-        spec = Flow("", S("a", ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"}, "routes": {"secret-marker": {"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}} '))
-        self.assertEqual(routes.idle_marks(json.loads(spec)), ["stage 1: the route of a result: " + self.BECAUSE])
+    def test_a_sub_flows_endings_are_told_apart(self):
+        # The engine's own endings by name (s_childEndings); one the child declares by its place, never its name.
+        ask = '{"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}'
+        spec = Flow("", S("a", ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"}, "routes": '
+                               '{"escalated": %s, "halted": %s, "secret-marker": %s} ' % (ask, ask, ask)))
+        self.assertEqual(routes.idle_marks(json.loads(spec)), [
+            "stage 1: routes.escalated: " + self.BECAUSE, "stage 1: routes.halted: " + self.BECAUSE,
+            "stage 1: route 3: " + self.BECAUSE])
+
+    def test_only_a_version_for_engine_22_or_later(self):
+        # An older cell lets the Orchestrator go round a loop without max (keeps_going), so there the mark works.
+        ask = ' "routes": {"failed": {"ask": {"answers": "orchestrator", "choices": {"retry": {"goto": "a", "loop": "open"}, "stop": "halt"}}}} '
+        for fields in ("", ', "timeout_seconds": 60', ' ,"when": [{"input": "size", "in": ["l"]}] '):
+            spec = Flow(self.LOOPS, S("a", ask + fields), S("b"))
+            self.assertTrue(routes.orchestrator_options(json.loads(spec), "a", "failed")["retry"])
+            for engine in (">=16", ">=21"):
+                with self.subTest(engine=engine, fields=fields):
+                    self.assertEqual(routes.findings(brain_file(spec, engine)), [])
+            for engine in (">=22", ">=23"):
+                with self.subTest(engine=engine, fields=fields):
+                    self.assertEqual(routes.findings(brain_file(spec, engine)), ["routes: stage 1: routes.failed: " + self.BECAUSE])
 
     def test_a_spec_that_cannot_be_read_is_left_to_the_other_rules(self):
         for spec in ("{", "[]", '{"stages": 1}', '{"stages": [1]}', '{"stages": []}', '{}'):
             with self.subTest(spec=spec):
                 self.assertEqual(routes.idle_marks(spec), [])
+
+    def test_a_requires_that_is_not_an_object_is_left_to_the_other_rules(self):
+        self.assertEqual(routes.findings({"requires": [">=22"], "customProperties": {}}), [])
 
     def test_check_refuses_it_in_a_new_version_only(self):
         import check
@@ -627,7 +654,7 @@ class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
         for fields in ("", self.PUSH):  # with a field of a later engine the other rules are tamma's
             def file(choices):
                 ask = ' "routes": {"failed": {"ask": {"answers": "orchestrator", "choices": {%s}}}} ' % choices
-                return {"brain/sample/1.0.0.json": json.dumps(brain_file(Flow("", S("a", ask + ("," + fields if fields else "")), S("b")), ">=15")).encode()}
+                return {"brain/sample/1.0.0.json": json.dumps(brain_file(Flow("", S("a", ask + ("," + fields if fields else "")), S("b")), ">=22")).encode()}
             with self.subTest(fields=fields):
                 self.assertEqual(check.route_problems({}, file(idle)),
                                  ["brain/sample/1.0.0.json: routes: stage 1: routes.failed: " + self.BECAUSE])

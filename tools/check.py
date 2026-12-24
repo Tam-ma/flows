@@ -42,8 +42,8 @@ week CI runs everything with --all.
    shared sub-flow instead of calling it are listed as warnings.
 7. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
-   to put those fields at the engine routes.py expects. An ask a new version marks for the Orchestrator needs a
-   choice it can pick (routes.idle_marks).
+   to put those fields at the engine routes.py expects. An ask a new version for engine 22 or later
+   marks for the Orchestrator needs a choice it can pick (routes.idle_marks).
 8. Prompts (tools/prompts.py): names, front matter, variables, size, no secret or machine path, a
    _system.md for every role; every prompt a flow version's stage names exists, with its role's
    _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
