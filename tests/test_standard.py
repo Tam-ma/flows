@@ -288,6 +288,10 @@ class Failure(unittest.TestCase):
         both = {"ask": {"timeout": "none", "choices": {"retry": "retry"}}, "else": {"goto": "put_back"}}
         ok = brain(ai("write", routes={"pass": "next", "failed": both}), undo("put_back"))
         self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
+        # A choice that accepts open findings (engine 23) is a goto like any other.
+        accepts = {"ask": {"timeout": "none", "choices": {"retry": "retry", "restore": {"goto": "put_back", "accepts_open_findings": True}}}}
+        ok = brain(ai("write", routes={"pass": "next", "failed": accepts}), undo("put_back"))
+        self.assertEqual(rule(ok[0] + ok[1], "failure"), [])
         # A malformed goto reaches nothing and is no error, in a choice or in the route itself: a goto that is not a
         # stage name, or one with a field a goto does not have.
         for bad in ({"goto": {"x": 1}}, {"goto": ["put_back"]}, {"goto": 3}, {"goto": None}, {"goto": "put_back", "bogus": 1}):
