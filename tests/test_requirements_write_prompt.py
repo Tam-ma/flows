@@ -27,8 +27,9 @@ class OpenPointsRestate(unittest.TestCase):
 
     def test_a_linked_answered_point_becomes_an_assumption_the_person_approves(self):
         # tamma-desktop#1109: the answer no longer settles the point by itself.
-        self.assertIn("so they are not asked again: a linked point on an answered question becomes Tamma's assumption, "
-                      "shown with the answer it rests on, and the person still approves the document", body())
+        self.assertIn("A linked point on an answered question is not asked again once you state your decision for it under "
+                      "`assumptions`: that decision is Tamma's assumption, shown with the answer it rests on, and the person "
+                      "still approves the document.", body())
         self.assertNotIn("the person's answer settles it", body())
 
     def test_the_link_is_the_question_the_point_repeats_and_an_unlinked_point_is_asked_again(self):
@@ -39,8 +40,9 @@ class OpenPointsRestate(unittest.TestCase):
         # Only where the contract asks for objects: a release that asks for plain strings drops an object that has no
         # `description`.
         self.assertIn("Where the step's own contract asks for each assumption as an object with `about`, an assumption "
-                      "that decides such a point has that point's exact text as `about`, copied and not reworded, and as "
-                      "`ask_id` the id of the question the person answered.", body())
+                      "that decides a linked point has that point's exact text as `about`, copied and not reworded, and as "
+                      "`ask_id` the id of the question the person answered. Where it asks for plain strings, write the "
+                      "assumption as one.", body())
 
     def test_an_answered_question_never_comes_back_unlinked(self):
         self.assertIn("Never list a question already asked as an open point in new words without `restates`", body())
