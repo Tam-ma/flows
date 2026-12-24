@@ -502,6 +502,139 @@ class AnAskTheOrchestratorMayAnswer(Base):
         self.assertEqual(routes.required_engine(json.loads(Flow("", S("a", ' "routes": {"failed": "ask"} '))), table), 5)
 
 
+class AnAskMarkedForTheOrchestratorHasAChoiceItCanPick(Base):
+    """An ask with `"answers": "orchestrator"` whose every choice is the person's in every state of the run: the mark
+    does nothing (MayPickItself and KeepsGoing, CatalogFlowPolicy.Routes.cs:485-516 at Tam-ma/tamma eaf749c4)."""
+    LOOPS = ' "loops": {"capped": {"max": 2}, "spare": {"max": 1}, "open": {}} '
+    WHEN = ' "when": [{"input": "size", "in": ["l"]}] '
+    PUSH = ' "call": {"type": "git_action", "key": "push"} '
+    BECAUSE = ("answers is orchestrator, but every choice of this ask is always the person's; leave answers out, or add "
+               "a choice that keeps the run going within its limits")
+
+    def marks(self, choices, *more, key="failed", fields="", kind="work", loops=None):
+        """The findings of stage a's marked ask, followed by the stages `more`."""
+        ask = '{"ask": {"answers": "orchestrator"%s}}' % ("" if choices is None else ', "choices": {%s}' % choices)
+        a = S("a", ' "routes": {"%s": %s} ' % (key, ask) + ("," + fields if fields else ""), kind)
+        return routes.idle_marks(json.loads(Flow(self.LOOPS if loops is None else loops, a, *more)))
+
+    def idle(self, choices, *more, **kw):
+        self.assertEqual(self.marks(choices, *more, **kw), [f"stage 1: routes.{kw.get('key', 'failed')}: {self.BECAUSE}"])
+
+    def works(self, choices, *more, **kw):
+        self.assertEqual(self.marks(choices, *more, **kw), [])
+
+    def test_an_ask_whose_every_choice_is_the_persons(self):
+        self.idle('"stop": "halt", "give_up": "escalate", "done": "complete", "over": {"end": "completed"}, "abort": "next"', S("b"))
+
+    def test_a_mixed_ask_is_fine(self):
+        self.works('"stop": "halt", "redo": "retry"', S("b"))
+        self.works('"stop": "halt", "go": "next"', S("b"))
+        self.works('"over": {"goto": "a", "loop": "open"}, "go": {"goto": "b"}', S("b"))
+
+    def test_each_choice_alone(self):
+        for choice in ('"halt"', '"escalate"', '"complete"', '{"end": "completed"}', '{"retry": {"attempts": 1}}',
+                       '{"goto": "b", "reset": ["capped"]}', '{"goto": "a", "loop": "capped", "reset": ["capped"], "else": "next"}',
+                       '{"goto": "a", "loop": "open"}', '{"goto": "u"}'):
+            with self.subTest(persons=choice):
+                self.idle(f'"x": {choice}', S("b"), S("u", UNDO))
+        for choice in ('"retry"', '"next"', '"ask"', '{"ask": {"choices": {"y": "halt"}}}', '{"goto": "b"}'):
+            with self.subTest(orchestrators=choice):
+                self.works(f'"x": {choice}', S("b"), S("u", UNDO))
+
+    def test_abort_is_the_persons_wherever_it_goes(self):
+        self.idle('"abort": "next"', S("b"))
+
+    def test_a_loop_with_a_max_may_have_a_round_left(self):
+        for other in ("", ', "else": "escalate"', ', "else": "next"'):
+            with self.subTest(other=other):
+                self.works('"x": {"goto": "a", "loop": "capped"%s}' % other, S("b"))
+
+    def test_a_loop_that_ran_out_takes_its_else(self):
+        self.works('"x": {"goto": "u", "loop": "capped", "else": "next"}', S("b"), S("u", UNDO))
+        self.idle('"x": {"goto": "u", "loop": "capped", "else": "halt"}', S("b"), S("u", UNDO))
+        self.idle('"x": {"goto": "u", "loop": "capped"}', S("b"), S("u", UNDO))
+
+    def test_an_ask_without_choices_offers_a_retry(self):
+        self.works(None)
+        self.works(None, fields=' "max_retries": 2 ')
+
+    def test_a_next_or_goto_that_may_run_nothing_more(self):
+        self.idle('"go": "next"')
+        self.idle('"go": "next"', S("t", ' "finally": true '))
+        self.idle('"go": "next"', S("b", self.WHEN))
+        self.idle('"go": {"goto": "b"}', S("b", self.WHEN))
+        self.works('"go": "next"', S("b", self.WHEN), S("c"))
+
+    def test_a_retry_that_would_change_something_again(self):
+        each = ' "for_each": {"from_stage": "z", "max": 3} '
+        self.idle(None, fields=self.PUSH)
+        self.idle('"x": {"goto": "a", "loop": "capped"}', S("b"), fields=self.PUSH)
+        self.idle(None, fields=each + EDITS)
+        self.works(None, fields=each)
+        self.idle(None, fields=each + ', "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ')  # a flow per target
+        self.idle(None, fields=each + EDITS + ', "after": [{"type": "tracker_action", "key": "local_flow.run"}] ')
+        self.works('"go": "next"', S("b"), fields=self.PUSH)
+        self.works(None, fields=' "sub_flow": {"workflow_id": "x", "version": "1.0.0"} ')  # the run knows whether it repeats
+
+    def test_a_call_that_changes_nothing_may_be_tried_again(self):
+        for kind, key in (("project_probe", "git_status"), ("git_action", "propose"),
+                          ("tracker_action", "forge.pr.checks.wait"), ("tracker_action", "local_flow.run")):
+            with self.subTest(key=key):
+                self.works(None, fields=f' "call": {{"type": "{kind}", "key": "{key}"}} ')
+        self.works(None, fields=' "call": {"type": "verify_gate", "checks": ["tests"]} ')
+
+    def test_a_retry_of_a_step_with_a_hash_to_match(self):
+        self.works(None, fields=' "hash": {"match": "h"} ')  # its approval is in the run
+
+    def test_what_follows_a_persons_no_to_a_gate(self):
+        self.idle('"go": "next"', S("b"), key="denied", kind="gate")
+        self.works('"go": "next"', S("b"), key="timed_out", kind="gate")
+        self.works('"go": "next"', S("b"), key="denied")  # also refused by the client, which is nobody's no
+
+    def test_a_needs_approval_ask(self):
+        self.idle('"go": "next"', S("b"), key="needs_approval")
+
+    def test_every_ask_on_a_route_is_looked_at(self):
+        ask = '{"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}'
+        for route in (ask, '{"goto": "a", "loop": "capped", "else": %s}' % ask, '{"ask": {"choices": {"more": %s}}}' % ask,
+                      '{"ask": {"choices": {"more": {"goto": "a", "loop": "capped", "else": %s}}}}' % ask):
+            with self.subTest(route=route):
+                spec = json.loads(Flow(self.LOOPS, S("z"), S("a", ' "routes": {"failed": %s} ' % route), S("b")))
+                self.assertEqual(routes.idle_marks(spec), ["stage 2: routes.failed: " + self.BECAUSE])
+        nested = '"more": {"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}'
+        self.assertEqual(len(self.marks(nested, S("b"))), 1, "the outer ask leads to another ask; the inner one is idle")
+
+    def test_an_ask_that_is_not_marked(self):
+        spec = json.loads(Flow("", S("a", ' "routes": {"failed": {"ask": {"choices": {"x": "halt"}}}} ')))
+        self.assertEqual(routes.idle_marks(spec), [])
+
+    def test_a_result_is_named_by_its_place(self):
+        spec = Flow("", S("a", ' "result": ["good", "secret-marker"], "routes": {"good": "next", "secret-marker": {"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}} '))
+        self.assertEqual(routes.idle_marks(json.loads(spec)), ["stage 1: the route of result 2: " + self.BECAUSE])
+
+    def test_a_sub_flows_own_ending_is_not_printed(self):
+        spec = Flow("", S("a", ' "sub_flow": {"workflow_id": "x", "version": "1.0.0"}, "routes": {"secret-marker": {"ask": {"answers": "orchestrator", "choices": {"x": "halt"}}}} '))
+        self.assertEqual(routes.idle_marks(json.loads(spec)), ["stage 1: the route of a result: " + self.BECAUSE])
+
+    def test_a_spec_that_cannot_be_read_is_left_to_the_other_rules(self):
+        for spec in ("{", "[]", '{"stages": 1}', '{"stages": [1]}', '{"stages": []}', '{}'):
+            with self.subTest(spec=spec):
+                self.assertEqual(routes.idle_marks(spec), [])
+
+    def test_check_refuses_it_in_a_new_version_only(self):
+        import check
+        idle, mixed = '"x": "halt"', '"x": "halt", "go": "next"'
+        for fields in ("", self.PUSH):  # with a field of a later engine the other rules are tamma's
+            def file(choices):
+                ask = ' "routes": {"failed": {"ask": {"answers": "orchestrator", "choices": {%s}}}} ' % choices
+                return {"brain/sample/1.0.0.json": json.dumps(brain_file(Flow("", S("a", ask + ("," + fields if fields else "")), S("b")), ">=15")).encode()}
+            with self.subTest(fields=fields):
+                self.assertEqual(check.route_problems({}, file(idle)),
+                                 ["brain/sample/1.0.0.json: routes: stage 1: routes.failed: " + self.BECAUSE])
+                self.assertEqual(check.route_problems({}, file(mixed)), [])
+                self.assertEqual(check.route_problems(file(idle), file(idle)), [])
+
+
 class ARefusedOrUnansweredApprovalLeavesNoOutput(Base):
     def test(self):
         for routes_ in (' "denied": "next" ', ' "timed_out": "next" ', ' "denied": {"ask": {"choices": {"skip": "next"}}} ',

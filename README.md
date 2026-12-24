@@ -385,6 +385,12 @@ sub-flow reads rule here, on the routing graph tamma builds for those fields; th
 the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
 feature when a stage sets `routes`, `result` or `choices` to a value.
 
+One route rule is this repository's own, on every new version, whichever fields it uses: an ask with
+`"answers": "orchestrator"` needs at least one choice the Orchestrator can pick in some state of the run, as tamma
+decides it from engine 22 on. Ending the run, `abort`, a `retry` with `attempts`, a `reset`, a loop without `max`, an undo
+stage and a second try of a call that changes something are always the person's, so an ask with nothing else does
+without `answers`.
+
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
 `requires` the pinned release does not meet is held back too, in every target. A deploy has no product clone, so
