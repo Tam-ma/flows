@@ -657,6 +657,11 @@ A part that repeats across flows, like review-and-fix or open-pr-and-wait-for-ch
 its own id and versions, declared inputs and outputs, tests and a page. A flow calls it from a step instead of
 copying its steps. [`tools/subflows.py`](tools/subflows.py) has the rules; `check.py` runs them.
 
+**`tool-availability` waits for the person without a deadline**, and has no route for one. The engine refuses a
+`timed_out` route on a wait without a deadline, so the flow cannot carry it unused. A version that sets a deadline has
+to route it to `report_not_available`, which ends as `not_available`; `tests/test_tool_availability.py` holds a copy
+with a deadline to that.
+
 **A call** is the agreed format: a step's `sub_flow` (Brain and Desktop) or an entry of its `spawn` (Lite) with
 `workflow_id`, `version`, `inputs` and, optionally, `reads_stages`. `version` is exact (`1.2.0`) or a range
 (`^1.2`, `^1.2.0`, `~1.2`, the ranges tamma-brain takes). `inputs` are values written in the flow, never ones a
