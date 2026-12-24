@@ -1,0 +1,1466 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "tech-debt-triage",
+  "name": "Technical debt scan and triage",
+  "description": "Tech-debt triage. Gathers the repository facts, scans churn, complexity, debt markers, deprecated dependencies and filed debt by stated rules, ranks the debt by a stated score, has the ranking reviewed, drafts an issue per item to file and files them after a person approves the exact list with the ranking, reads them back and reports.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0",
+      "file-tracker-issues": "1.1.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "tech-debt-triage",
+      "max_steps": 500,
+      "loops": {
+        "retries": {
+          "max": 2
+        },
+        "rounds": {
+          "max": 2
+        }
+      },
+      "outcomes": {
+        "stopped_by_person": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "state_scope",
+          "title": "State what to scan",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "State what this run scans: the paths or modules the request names, else the whole repository less vendored, generated and third-party folders; and the commit scanned. Reply data: `paths` (list of string): what is scanned; always present; `excluded` (list of (path, why)): what is left out; empty when nothing is; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the repository cannot be read.",
+          "acceptance_checks": [
+            "Every exclusion says why",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "state_scope",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "state_scope",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the most-changed modules, their tests, pinned dependencies and the tech-debt issues already filed"
+            },
+            "reads_stages": [
+              "state_scope"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "depth_limit": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "scan_debt",
+          "title": "Scan for technical debt",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "List the debt candidates with their evidence: churn hotspots, complex functions, debt markers, deprecated dependencies in use, and tech-debt issues already filed. Default: churn is the number of commits touching a file in the last 90 days; a function is complex above 15 branches or 80 lines; markers are TODO, FIXME, HACK and XXX; a dependency is deprecated when the lockfile, the package metadata in the repository or the project's notes mark its pinned version deprecated; a dependency whose status cannot be read from these goes in unknowns, never on the list; on a large repository the complexity scan covers at most 2,000 files, the most-churned first, and the files left out are counted in unknowns. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). A candidate already filed names its issue. Act on the issues of `review_ranking` whose owner is `scan_debt`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_scope`: `paths`, `excluded`, `commit`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `review_ranking`: `issues`, `sampled`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `scan_result` (string): some when at least one candidate is found; none when no candidate is found; always present; `candidates` (list of (id, kind: churn | complexity | marker | deprecated | filed, where, evidence, existing_issue)): ids D1, D2, ...; empty when none is found; `commit` (string): the HEAD SHA scanned; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every candidate has file:line or an issue link as evidence",
+            "The scan rules are in policy_used",
+            "The complexity scan covers at most the file limit in policy_used, and the files left out are in unknowns",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_scope",
+            "gather_repo_facts",
+            "review_ranking"
+          ],
+          "result": [
+            "some",
+            "none"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "scan_debt",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "scan_debt",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "some": "next",
+            "none": {
+              "goto": "report"
+            }
+          },
+          "output": {
+            "report": {
+              "scan_result": {
+                "enum": [
+                  "some",
+                  "none"
+                ]
+              }
+            },
+            "result_from": "scan_result"
+          }
+        },
+        {
+          "stage_id": "rank_debt",
+          "title": "Rank the debt",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Rank the candidates. Default: score = impact (1 to 3: drag on delivery, risk of defects, security) x churn rank (1 to 3: lowest, middle and top third), effort S up to 1 day, M up to 3 days, L more than 3; priority p1 for a score of 6 to 9, p2 for 3 or 4, p3 for 1 or 2; ties go to the smaller effort, then the higher churn, then the path in alphabetical order; file the top 10 not already filed. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Group candidates that one change would fix. Act on the issues of `review_ranking` whose owner is `rank_debt`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `scan_debt`: `candidates`, `commit`, `policy_used`, `open_questions`; from `review_ranking`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `ranked` (list of (rank, ids, title, impact, churn_rank, score, effort, priority, why)): always present; `to_file` (list of int): the ranks to file; empty when every one is filed; `cutoff` (string): the rule that set which ranks are filed, and the first rank left out; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review owned by this step, saying what changed; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Debt ranking' with the sections 'Ranking', 'To file', 'Already filed'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every score is impact x churn rank",
+            "priority, effort and ties follow the rules in policy_used",
+            "A candidate with an unknown impact or churn is in unknowns, not ranked",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scan_debt",
+            "review_ranking"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "rank_debt",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "rank_debt",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_ranking",
+          "title": "Review the ranking",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the candidates and the ranking: reopen the evidence of sampled candidates. Approve only if the evidence holds, every score follows the rule, nothing already filed is filed again, and grouped items really share one fix. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Each issue's owner is the step that must make the change: `scan_debt`, `rank_debt`. Reads from `scan_debt`: `candidates`, `unknowns`, `policy_used`, `open_questions`; from `rank_debt`: `ranked`, `to_file`, `cutoff`, `unknowns`, `policy_used`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scan_debt",
+            "rank_debt"
+          ],
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "scan_debt",
+              "loop": "rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "retry": {
+                      "goto": "scan_debt",
+                      "loop": "rounds",
+                      "reset": [
+                        "rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": {
+                      "end": "stopped_by_person"
+                    }
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "review_ranking",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_ranking",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "draft_issues",
+          "title": "Draft the debt issues",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Draft one issue per rank to file: the debt, its evidence with file:line, its score and effort, and what done looks like; labels `tech-debt` and its priority (`tamma:p1` to `tamma:p3`). Write the ranking and the cutoff as filing notes (one line per rank: score, priority, effort, filed or not), so the person approves the list knowing the ranking. Reads from `scan_debt`: `candidates`, `commit`, `open_questions`; from `rank_debt`: `ranked`, `to_file`, `cutoff`, `open_questions` and its files. Open the files with read. Reply data: `drafts` (list of (ref, title, body, labels, assignees, parent, blocked_by, source)): the issues to file, in tracker.issue.create's item fields plus source; ref is this list's own id; body is at most 20,000 characters and title at most 200; empty when there is nothing to file; source names the debt itself, the same on every scan: the kind and where of the rank's first candidate in path order (for example 'complexity src/billing/invoice.py:render'), never the commit or the rank; `filing_notes` (list of string): the cutoff, then one line per rank; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "One draft per rank to file, each with evidence and a done criterion",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scan_debt",
+            "rank_debt"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "draft_issues",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "draft_issues",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "file_debt",
+          "title": "Debt issues (shared filing part)",
+          "role": "orchestrator",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "file-tracker-issues",
+            "version": "1.1.0",
+            "inputs": {
+              "purpose": "ranked tech-debt items, with the ranking"
+            },
+            "reads_stages": [
+              "rank_debt",
+              "draft_issues"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "file_debt",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "file_debt",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "file_debt",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "file_debt",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "file_debt",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "file_debt",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "report": {
+                          "goto": "report"
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "depth_limit": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "unconfirmed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "not_received": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "stopped_by_person": {
+              "end": "stopped_by_person"
+            },
+            "nothing_filed": "next",
+            "drafts_kept": "next"
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the ranking and, per rank to file, the issue created (with its link), the issue created with fields that differ from the approved list (mismatched, with each field, for a person to fix; never counted as filed), or why it was not filed; and the items already filed. When the scan found nothing, say what was scanned and by which rules. Say what the filing part's filing_result is: not_received when it took no draft, nothing_filed when it filed nothing, unconfirmed when some issues may exist, drafts_kept when the project's tracker did not run the create: then Tamma filed nothing; give blocked_reason, and keep each draft in drafts_kept exactly as approved, in the report's 'Not posted' section, for a person to file by hand. An issue in unconfirmed may exist: give it state unconfirmed, never not_filed, for a person to check before filing again. A step this run reached but that gave no result had its action refused: name it in not_done with what it would have done (a label, a comment, a post) and that nothing of it was done. Add nothing the steps read do not say. Reads from `scan_debt`: `candidates`, `policy_used`, `open_questions`; from `rank_debt`: `ranked`, `policy_used`, `open_questions` and its files; from `file_debt`: `filing_result`, `created`, `mismatched`, `unconfirmed`, `duplicates`, `not_filed`, `drafts_kept`, `blocked_reason`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `per_rank` (list of (rank, issue, link, state: filed | mismatched | unconfirmed | draft_kept | duplicate | not_filed, why)): one per rank to file; empty when the scan found nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Not posted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+          "acceptance_checks": [
+            "Every item of not_done says why",
+            "Every open question of the steps read is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scan_debt",
+            "rank_debt",
+            "file_debt"
+          ],
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "abort": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "choices": {
+                        "retry": "retry",
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
