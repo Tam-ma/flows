@@ -1,0 +1,4625 @@
+{
+ "directives": {
+  "read_escalation #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "read_escalation",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Read what is escalated: the issue, pull request or run this run was started for, why it needs a person, its labels, its comments and every earlier notice and reminder, and who owns it. When it is not a tracker issue, find the tracker issue linked to it, with that issue's labels. Check whether the tracker has the escalation label (by default `needs-person`, or the one the project's notes record); this flow never creates a label. Note whether a person stopped the run; this flow never resumes or restarts a run. Reply data: `subject` (object (kind: issue | pull_request | run, id, link, reason)): what is escalated; always present; `history` (list of (at, event, by, link)): opened, notices, reminders, tier changes, answers; always present; `labels` (list of string): its labels now; empty when it has none; `linked_issue` (object (id, link, labels)): the tracker issue linked to a pull request or run; empty when the subject is a tracker issue or none is linked; `owner` (object (name, source)): who owns it and where that is recorded; name is empty when nobody can be found; `stopped_by_person` (bool): true when a person stopped the run; always present; `label` (object (name, exists, source: default | project)): the escalation label and whether the tracker has it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when nothing escalated can be identified.",
+    "acceptance_checks": [
+     "Every history entry has a link",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "tracker_read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "classify #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "classify",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Give the escalation its tier and response time, and decide what is due now: a first notice, a reminder or a tier bump (notice), clearing it because the question was answered or the blocker removed (resolved), or nothing until the response time passes (waiting). Default: tiers S1 production down or data at risk, S2 a release or a team blocked, S3 one person's work blocked, S4 a question that can wait; first response within 1 hour, 4 hours, 1 working day and 3 working days; an escalation unanswered past its response time goes up one tier, once per response time, and gets one reminder each time it passes; the clock runs from the latest notice, reminder or tier change in the history, else from when it was raised, in working days of the team's working hours when the notes record them (else 9:00 to 17:00, Monday to Friday, UTC); S1 counts real time, every hour of every day, since production down does not wait for working hours; S1 is the top tier and is never raised, only reminded each hour; the label is `needs-person`, used only when the tracker has it; the owner is the issue's assignee, else the code owner of the area, else the team. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Reads from `read_escalation`: `subject`, `history`, `labels`, `label`, `owner`, `stopped_by_person`, `open_questions`. Reply data: `action_kind` (string): notice when a first notice, a reminder or a tier bump is due now; resolved when a history entry answers the reason or removes the blocker; waiting when nothing is due before due_by; always present; `tier` (string): S1 to S4; always present; `due_by` (string): when a response is due, ISO 8601; always present; `bumped` (bool): true when this run raises the tier; always present; `action` (string): notice, resolved or waiting, with the reason; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "The tier, response time, bump and label rules are in policy_used",
+     "resolved only with a history entry that answers the reason",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_escalation"
+    ],
+    "output": {
+     "report": {
+      "action_kind": {
+       "enum": [
+        "notice",
+        "resolved",
+        "waiting"
+       ]
+      }
+     },
+     "result_from": "action_kind"
+    }
+   }
+  },
+  "write_update #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "write_update",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Write what classify decided is due. For a notice: the notice to the owner (or the team when there is no owner): what is escalated, why, its tier, the response time, what has been tried, and the link; a reminder says how long it has waited, a bump says the new tier. The notice is posted as a comment on the subject when it is a tracker issue, else on the tracker issue linked to it, and the label change adds the escalation label when that issue lacks it and the tracker has the label (read_escalation's label): the label marks it as waiting on a person. For a resolution: the comment that closes the escalation (what answered it, by whom, with the link, and that any stopped run stays stopped until a person restarts it) and the label change that removes the label when the issue has it. When neither the subject nor a linked issue is in the tracker, nothing can be posted or labelled, and the text goes to the report for a person. A comment body is at most 20,000 characters: when longer, shorten what has been tried and keep the rest. The text is also given as a message for a person to send to the owner's channel. No step of this flow can send a message: the text goes in the result for a person to send, and the result says it was not sent. Reads from `read_escalation`: `subject`, `history`, `labels`, `linked_issue`, `label`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`. The app locks this step's saved reply as `update` and shows its for_approval at the approval, so the reply holds every item in full. Give no hash yourself. Reply data: `update_kind` (string): notice_with_label when a notice is due and the label is to be added; notice_only when a notice is due and no label is to be added (already there, or the tracker has none); notice_untracked when a notice is due and there is no tracker issue to post on; resolve_with_label when a resolution is due and the label is to be removed; resolve_comment_only when a resolution is due and there is no label to remove; no_issue when a resolution is due and there is no tracker issue to post on; always present; `kind` (string): notice or resolution, as classify decided; always present; `message` (object (text, destination)): the notice for a person to send; destination is the owner's or the team's channel when the project's notes record one, else empty; empty on a resolution; `labels` (list of (issue, add, remove)): tracker.issue.label's item fields, adding the label on a notice or removing it on a resolution; empty when there is nothing to change or the tracker has no such label; `comments` (list of (issue, body)): tracker.issue.comment's item fields, one entry: the notice, or the closing comment; empty when no tracker issue is the subject or linked to it; `text` (string): the comment's text; always present; `for_approval` (string): the exact items the approval covers, as the person will read them, one item per line, at most 700 characters; when they do not fit, as many whole items as fit, then a last line with the count of the rest, which this step's reply, the one the approval is bound to, holds in full; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Escalation update' with the sections 'Notice', 'Comment', 'Label change'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "A notice links the subject and states tier and response time",
+     "A resolution's comment links what answered the escalation; comments is empty only when no tracker issue is the subject or linked to it",
+     "labels never names a label the tracker does not have",
+     "for_approval gives the issue, the label change and the comment's first lines",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_escalation",
+     "classify"
+    ],
+    "output": {
+     "report": {
+      "update_kind": {
+       "enum": [
+        "notice_with_label",
+        "notice_only",
+        "notice_untracked",
+        "resolve_with_label",
+        "resolve_comment_only",
+        "no_issue"
+       ]
+      }
+     },
+     "result_from": "update_kind",
+     "local": {
+      "for_approval": {
+       "max_chars": 700
+      }
+     }
+    },
+    "hash": {
+     "lock": "update"
+    }
+   }
+  },
+  "label_escalated #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "label_escalated",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.label in the project's own tracker once for each item of `write_update`.labels; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.label",
+      "params": {
+       "items": {
+        "from": "write_update.labels"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_update"
+    ]
+   }
+  },
+  "approve_notice #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_notice-1",
+    "stage_id": "approve_notice",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the notice comment: what should happen next?",
+    "question_fill": {
+     "fill": "Post this notice as a comment on the issue?\n{write_update.for_approval}\nThe full list is in the result of write_update."
+    },
+    "reads_stages": [
+     "write_update"
+    ],
+    "options": [
+     {
+      "id": "post",
+      "label": "Post it"
+     },
+     {
+      "id": "keep",
+      "label": "Post nothing"
+     }
+    ],
+    "action_key": "tracker.issue.comment",
+    "expires": "never",
+    "binds": {
+     "name": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "post_notice #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "post_notice",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.comment in the project's own tracker once for each item of `write_update`.comments; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.comment",
+      "params": {
+       "items": {
+        "from": "write_update.comments"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_update"
+    ],
+    "hash": {
+     "match": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_escalation #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_escalation",
+    "role": "orchestrator",
+    "recommended_tier": "balanced",
+    "brief": "Read the tracker issue this run changed (the subject, or the issue linked to it) now and check each change write_update wrote: on a notice, its comment is there word for word and its label is there; on a resolution, its comment is there word for word and its label is gone. Go by the issue as read, never by what a step says it did: list each change found in found and each change not there in missing. A change can be missing because a person kept it at an approval, or because its post was refused or failed: this step does not tell which, the report does. Return not_sent, never not_as_meant, when changes are missing and nothing found differs: posting again would not help. Change nothing: what is not as meant goes in the report for a person. Reads from `read_escalation`: `subject`, `labels`, `linked_issue`, `open_questions`; from `classify`: `action`, `open_questions`; from `write_update`: `kind`, `comments`, `labels`, `open_questions`. Reply data: `verify_result` (string): as_meant when every change write_update wrote is on the issue as written; not_as_meant when a change found on the issue differs from what write_update wrote; not_sent when a change write_update wrote is not on the issue, and nothing found differs; unknown when the tracker or the document could not be read, so nothing is confirmed either way; always present; `found` (list of (what, link)): each change of write_update that is on the issue as written; always present; `missing` (list of string): each change of write_update that is not there; empty when none is missing; `issue` (string): the tracker issue read: the subject, or the issue linked to it; always present; `labels_now` (list of string): that issue's labels as read; always present; `comment` (object (link, matches)): the notice or resolution comment found; link is empty when none was; `as_meant` (bool): true when that issue is as this run meant; always present; `not_as_meant` (list of (what, expected, found)): each difference; empty when as_meant is true; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+    "acceptance_checks": [
+     "as_meant is true only with the labels and comment read now",
+     "found and missing come from the issue as read",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "orchestrator",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "tracker_read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_escalation",
+     "classify",
+     "write_update"
+    ],
+    "output": {
+     "report": {
+      "verify_result": {
+       "enum": [
+        "as_meant",
+        "not_as_meant",
+        "not_sent",
+        "unknown"
+       ]
+      }
+     },
+     "result_from": "verify_result"
+    }
+   }
+  },
+  "report #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the tier, what was due and what was done: the notice comment and label, with the notice in full marked not sent as a message, for a person to send, or the resolution and label (with the comment's text when there was no tracker issue to post it on), what verify_escalation found not as meant, or that it is waiting until due_by. Go by the post steps and verify_escalation's found and missing lists: a change in missing whose post step was not reached was kept by a person at its approval; one whose post step gave no result was not posted; a post step that gave no result is unconfirmed unless verify_escalation found its change. The label is added before the notice is approved: when label_escalated ran and the notice was not posted (kept, refused or failed), say plainly that the label stays on the issue, for a person to remove if it should not. When the read-back returned not_sent, say plainly that nothing of it was posted, and give the full text of each comment, label change or document for a person to post by hand. The label removal runs after post_resolution: when post_resolution gave a result and verify_escalation did not run, the label removal ended blocked: keep it as a draft too. Say that a stopped run stays stopped and who can restart it. When a post, label or publish step it reads ended blocked (the project's tracker did not run the action), Tamma did not post it: say so plainly, give the reason that came back, and keep the exact text and its target (the issue or document) in the 'Not posted' section of the run report, as a draft for a person to post by hand. Nothing was read back after it. A call step that gave no result may have been refused or may have failed part way: when the read-back after it ran and gave a result, go by what it found; otherwise list what the call would have done as unconfirmed (it may exist; check before running it again), never as done and never as not done. Add nothing the steps read do not say. Reads from `read_escalation`: `subject`, `owner`, `stopped_by_person`, `open_questions`; from `classify`: `tier`, `due_by`, `bumped`, `action`, `policy_used`, `open_questions`; from `write_update`: `update_kind`, `kind`, `message`, `text`, `labels`, `open_questions`; from `label_escalated`: its files (absent when it did not run); from `post_notice`: its files (absent when it did not run); from `post_resolution`: its files (absent when it did not run); from `post_resolution_only`: its files (absent when it did not run); from `verify_escalation`: `verify_result`, `found`, `missing`, `issue`, `labels_now`, `comment`, `not_as_meant`, `open_questions`. Open the files with read. Reply data: `done` (list of string): what this run did, one line each, with links; always present; `not_done` (list of (item, why)): what it did not do and why; empty when nothing was left undone; `left` (list of (item, who)): what is left and who should act, where the evidence names them; empty when nothing is left; `ended` (string): notice_posted, resolved, waiting, kept (the person posted nothing), untracked (no tracker issue to post on), not_sent, not_as_meant, unconfirmed (the read-back could not confirm), or not_finished (a step failed and a person chose the report); always present; `not_posted` (list of (step, target, text, reason)): each post, label or publish that ended blocked, with the exact text or label change and the reason that came back; empty when none did; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left', 'Not posted'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step it reads gave a result.",
+    "acceptance_checks": [
+     "Every item of not_done says why",
+     "Every open question of the steps read is in left or open_questions",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "read_escalation",
+     "classify",
+     "write_update",
+     "label_escalated",
+     "post_notice",
+     "post_resolution",
+     "post_resolution_only",
+     "verify_escalation"
+    ]
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "read_escalation #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-1",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the escalation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-2",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the escalation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "read_escalation",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "read_escalation #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-1",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Read the escalation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "read_escalation #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "read_escalation",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'read_escalation'."
+   }
+  },
+  "read_escalation #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-1",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Read the escalation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_resolution #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_resolution-1",
+    "stage_id": "approve_resolution",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve closing the escalation: what should happen next?",
+    "question_fill": {
+     "fill": "Post this comment and remove the escalation label?\n{write_update.for_approval}\nThe full list is in the result of write_update."
+    },
+    "reads_stages": [
+     "write_update"
+    ],
+    "options": [
+     {
+      "id": "post",
+      "label": "Close it"
+     },
+     {
+      "id": "keep",
+      "label": "Keep it open"
+     }
+    ],
+    "action_key": "tracker.issue.comment",
+    "expires": "never",
+    "binds": {
+     "name": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "post_resolution #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "post_resolution",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.comment in the project's own tracker once for each item of `write_update`.comments; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.comment",
+      "params": {
+       "items": {
+        "from": "write_update.comments"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_update"
+    ],
+    "hash": {
+     "match": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "clear_label #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "clear_label",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.label in the project's own tracker once for each item of `write_update`.labels; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.label",
+      "params": {
+       "items": {
+        "from": "write_update.labels"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_update"
+    ],
+    "hash": {
+     "match": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_escalation #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-2",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "redo",
+      "label": "Redo"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-2",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "check_again",
+      "label": "Check again"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_comment_only #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_comment_only-1",
+    "stage_id": "approve_comment_only",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the closing comment: what should happen next?",
+    "question_fill": {
+     "fill": "Post this comment? The issue has no escalation label to remove.\n{write_update.for_approval}\nThe full list is in the result of write_update."
+    },
+    "reads_stages": [
+     "write_update"
+    ],
+    "options": [
+     {
+      "id": "post",
+      "label": "Close it"
+     },
+     {
+      "id": "keep",
+      "label": "Keep it open"
+     }
+    ],
+    "action_key": "tracker.issue.comment",
+    "expires": "never",
+    "binds": {
+     "name": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "post_resolution_only #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "post_resolution_only",
+    "role": "orchestrator",
+    "recommended_tier": "fast",
+    "brief": "Run tracker.issue.comment in the project's own tracker once for each item of `write_update`.comments; nothing else.",
+    "acceptance_checks": [],
+    "exact_calls": [
+     {
+      "type": "tracker_action",
+      "action": "tracker.issue.comment",
+      "params": {
+       "items": {
+        "from": "write_update.comments"
+       }
+      }
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "write_update"
+    ],
+    "hash": {
+     "match": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "classify #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-1",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Classify and decide the next action' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-2",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Classify and decide the next action' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "classify",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "write_update #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-1",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the notice or the resolution' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-2",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the notice or the resolution' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "write_update",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "verify_escalation #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-2",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the subject back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-3",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_escalation",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "report #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "read_escalation #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-2",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the escalation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-3",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the escalation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-3",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the escalation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-4",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the escalation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "read_escalation #12": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-2",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Read the escalation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'read_escalation' was not answered in time."
+   }
+  },
+  "read_escalation #13": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-read_escalation-2",
+    "stage_id": "read_escalation",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Read the escalation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_notice #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_notice-3",
+    "stage_id": "approve_notice",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve the notice comment: what should happen next?",
+    "question_fill": {
+     "fill": "Post this notice as a comment on the issue?\n{write_update.for_approval}\nThe full list is in the result of write_update."
+    },
+    "reads_stages": [
+     "write_update"
+    ],
+    "options": [
+     {
+      "id": "post",
+      "label": "Post it"
+     },
+     {
+      "id": "keep",
+      "label": "Post nothing"
+     }
+    ],
+    "action_key": "tracker.issue.comment",
+    "expires": "never",
+    "binds": {
+     "name": "update",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_escalation #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-4",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "redo",
+      "label": "Redo"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-3",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "check_again",
+      "label": "Check again"
+     },
+     {
+      "id": "leave",
+      "label": "Leave"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-2",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Classify and decide the next action' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-3",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Classify and decide the next action' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-3",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Classify and decide the next action' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "classify #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-classify-4",
+    "stage_id": "classify",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Classify and decide the next action' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-2",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the notice or the resolution' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-3",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the notice or the resolution' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-3",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Write the notice or the resolution' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_update #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_update-4",
+    "stage_id": "write_update",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Write the notice or the resolution' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-3",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the subject back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-4",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-4",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Read the subject back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_escalation #12": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_escalation-5",
+    "stage_id": "verify_escalation",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Read the subject back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-5",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Report what was done and what is left' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  }
+ },
+ "receipts": {
+  "read_escalation succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "orchestrator"
+  },
+  "classify succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "report": {
+    "action_kind": "notice"
+   },
+   "executed_role": "orchestrator"
+  },
+  "write_update succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "report": {
+    "update_kind": "notice_with_label"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "label_escalated succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done"
+  },
+  "post_notice succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "verify_escalation succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "report": {
+    "verify_result": "as_meant"
+   },
+   "executed_role": "orchestrator"
+  },
+  "report succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "read_escalation failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "read_escalation blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "read_escalation failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "read_escalation needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "classify needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "report": {
+    "action_kind": "notice"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "classify failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "report": {
+    "action_kind": "notice"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "write_update needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "report": {
+    "update_kind": "notice_with_label"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "write_update failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "report": {
+    "update_kind": "notice_with_label"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "label_escalated needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "post_notice needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "verify_escalation needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "report": {
+    "verify_result": "as_meant"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_escalation failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "report": {
+    "verify_result": "as_meant"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "orchestrator"
+  },
+  "report needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "classify succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the question was answered"
+    }
+   ],
+   "report": {
+    "action_kind": "resolved"
+   },
+   "executed_role": "orchestrator"
+  },
+  "write_update succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "comment and label removal"
+    }
+   ],
+   "report": {
+    "update_kind": "resolve_with_label"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "post_resolution succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "clear_label succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "classify succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "within response time"
+    }
+   ],
+   "report": {
+    "action_kind": "waiting"
+   },
+   "executed_role": "orchestrator"
+  },
+  "write_update succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "label already present"
+    }
+   ],
+   "report": {
+    "update_kind": "notice_only"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "verify_escalation succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the notice comment on the issue is not the approved text"
+    }
+   ],
+   "report": {
+    "verify_result": "not_as_meant"
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_escalation succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker could not be read"
+    }
+   ],
+   "report": {
+    "verify_result": "unknown"
+   },
+   "executed_role": "orchestrator"
+  },
+  "verify_escalation succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the tracker action was not run, so nothing is there"
+    }
+   ],
+   "report": {
+    "verify_result": "not_sent"
+   },
+   "executed_role": "orchestrator"
+  },
+  "write_update succeeded #4": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the subject is a run with no linked issue"
+    }
+   ],
+   "report": {
+    "update_kind": "notice_untracked"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "write_update succeeded #5": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "no label to remove"
+    }
+   ],
+   "report": {
+    "update_kind": "resolve_comment_only"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "post_resolution_only succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "write_update succeeded #6": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the subject is a run with no linked issue"
+    }
+   ],
+   "report": {
+    "update_kind": "no_issue"
+   },
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "tech_writer"
+  },
+  "post_notice blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "blocked: the tracker action is not supported here"
+    }
+   ],
+   "action_outcome": "done",
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   }
+  },
+  "label_escalated failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  },
+  "post_notice failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "update": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   }
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "read_escalation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "read_escalation",
+       "stage_label": "read_escalation",
+       "waiting_for": "step",
+       "decision": "read_escalation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "classify",
+       "stage_label": "classify",
+       "waiting_for": "step",
+       "decision": "classify #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> classify succeeded #1",
+   "write_update #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "write_update",
+       "stage_label": "write_update",
+       "waiting_for": "step",
+       "decision": "write_update #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "label_escalated",
+       "stage_label": "label_escalated",
+       "waiting_for": "step",
+       "decision": "label_escalated #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "approve_notice",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_notice #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> post",
+   "post_notice #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "post_notice",
+       "stage_label": "post_notice",
+       "waiting_for": "step",
+       "decision": "post_notice #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "verify_escalation",
+       "stage_label": "verify_escalation",
+       "waiting_for": "step",
+       "decision": "verify_escalation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "escalation",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "read_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "read_escalation",
+       "to_stage": "read_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "classify",
+       "from_stage": "read_escalation",
+       "to_stage": "classify"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "write_update",
+       "from_stage": "classify",
+       "to_stage": "write_update"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "label_escalated",
+       "from_stage": "write_update",
+       "to_stage": "label_escalated"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "label_escalated",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_notice",
+       "from_stage": "label_escalated",
+       "to_stage": "approve_notice"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_notice",
+       "action_key": "tracker.issue.comment",
+       "wait_id": "approve-approve_notice-1"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_notice",
+       "wait_id": "approve-approve_notice-1",
+       "choice": "post",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "post_notice",
+       "from_stage": "approve_notice",
+       "to_stage": "post_notice"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "post_notice",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_escalation",
+       "from_stage": "post_notice",
+       "to_stage": "verify_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_escalation",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation blocked #1",
+   "read_escalation #5",
+   "  -> abort",
+   "read_escalation #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #7",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation needs_revision #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify needs_revision #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update needs_revision #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated needs_revision #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "read_escalation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "read_escalation",
+       "stage_label": "read_escalation",
+       "waiting_for": "step",
+       "decision": "read_escalation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "classify",
+       "stage_label": "classify",
+       "waiting_for": "step",
+       "decision": "classify #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> classify succeeded #1",
+   "write_update #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "write_update",
+       "stage_label": "write_update",
+       "waiting_for": "step",
+       "decision": "write_update #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "label_escalated",
+       "stage_label": "label_escalated",
+       "waiting_for": "step",
+       "decision": "label_escalated #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "approve_notice",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_notice #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> post",
+   "post_notice #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "post_notice",
+       "stage_label": "post_notice",
+       "waiting_for": "step",
+       "decision": "post_notice #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "verify_escalation",
+       "stage_label": "verify_escalation",
+       "waiting_for": "step",
+       "decision": "verify_escalation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "escalation",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "read_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "read_escalation",
+       "to_stage": "read_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "classify",
+       "from_stage": "read_escalation",
+       "to_stage": "classify"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "write_update",
+       "from_stage": "classify",
+       "to_stage": "write_update"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "label_escalated",
+       "from_stage": "write_update",
+       "to_stage": "label_escalated"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "label_escalated",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_notice",
+       "from_stage": "label_escalated",
+       "to_stage": "approve_notice"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_notice",
+       "action_key": "tracker.issue.comment",
+       "wait_id": "approve-approve_notice-1"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_notice",
+       "wait_id": "approve-approve_notice-1",
+       "choice": "post",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "post_notice",
+       "from_stage": "approve_notice",
+       "to_stage": "post_notice"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "post_notice",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_escalation",
+       "from_stage": "post_notice",
+       "to_stage": "verify_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_escalation",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "read_escalation #1",
+   "  -> read_escalation blocked #1",
+   "read_escalation #5",
+   "  -> abort",
+   "read_escalation #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #7",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "read_escalation #1",
+   "  -> read_escalation needs_revision #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify needs_revision #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update needs_revision #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated needs_revision #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "read_escalation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "read_escalation",
+       "stage_label": "read_escalation",
+       "waiting_for": "step",
+       "decision": "read_escalation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "classify",
+       "stage_label": "classify",
+       "waiting_for": "step",
+       "decision": "classify #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> classify succeeded #1",
+   "write_update #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "write_update",
+       "stage_label": "write_update",
+       "waiting_for": "step",
+       "decision": "write_update #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "label_escalated",
+       "stage_label": "label_escalated",
+       "waiting_for": "step",
+       "decision": "label_escalated #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "approve_notice",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_notice #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> post",
+   "post_notice #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "post_notice",
+       "stage_label": "post_notice",
+       "waiting_for": "step",
+       "decision": "post_notice #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "verify_escalation",
+       "stage_label": "verify_escalation",
+       "waiting_for": "step",
+       "decision": "verify_escalation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "escalation",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "escalation",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "read_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "read_escalation",
+       "to_stage": "read_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "classify",
+       "from_stage": "read_escalation",
+       "to_stage": "classify"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "write_update",
+       "from_stage": "classify",
+       "to_stage": "write_update"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "label_escalated",
+       "from_stage": "write_update",
+       "to_stage": "label_escalated"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "label_escalated",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_notice",
+       "from_stage": "label_escalated",
+       "to_stage": "approve_notice"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_notice",
+       "action_key": "tracker.issue.comment",
+       "wait_id": "approve-approve_notice-1"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_notice",
+       "wait_id": "approve-approve_notice-1",
+       "choice": "post",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "post_notice",
+       "from_stage": "approve_notice",
+       "to_stage": "post_notice"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "post_notice",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_escalation",
+       "from_stage": "post_notice",
+       "to_stage": "verify_escalation"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_escalation",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "escalation",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation blocked #1",
+   "read_escalation #5",
+   "  -> abort",
+   "read_escalation #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #7",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation needs_revision #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify needs_revision #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update needs_revision #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated needs_revision #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the escalation was answered": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "approve_resolution #1",
+   "  -> post",
+   "post_resolution #1",
+   "  -> post_resolution succeeded #1",
+   "clear_label #1",
+   "  -> clear_label succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the escalation is still within its response time": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the subject already has the label": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the notice comment differs from the one approved": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #2",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the tracker cannot be read when the subject is checked": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, the notice is not sent": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, a notice with no tracker issue": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, answered, and the label is already gone": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #5",
+   "approve_comment_only #1",
+   "  -> post",
+   "post_resolution_only #1",
+   "  -> post_resolution_only succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, answered, and no tracker issue to post on": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #6",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, posting the notice is blocked": [
+   "started as v1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the escalation was answered": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "approve_resolution #1",
+   "  -> post",
+   "post_resolution #1",
+   "  -> post_resolution succeeded #1",
+   "clear_label #1",
+   "  -> clear_label succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the escalation is still within its response time": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #3",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the subject already has the label": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the notice comment differs from the one approved": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #2",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the subject is checked": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the notice is not sent": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, a notice with no tracker issue": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, answered, and the label is already gone": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #5",
+   "approve_comment_only #1",
+   "  -> post",
+   "post_resolution_only #1",
+   "  -> post_resolution_only succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, answered, and no tracker issue to post on": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #6",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the notice is blocked": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice blocked #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, read_escalation fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, classify fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_update fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> stop",
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, label_escalated fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated failed #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, post_notice fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, verify_escalation fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #4",
+   "  -> ask_person",
+   "verify_escalation #5",
+   "  -> stop",
+   "verify_escalation #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, pass, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, fail, read_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #8",
+   "  -> ask_person",
+   "read_escalation #9",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, read_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #10",
+   "  -> ask_person",
+   "read_escalation #11",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, fail, read_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, blocked, read_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation blocked #1",
+   "read_escalation #5",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation blocked #1",
+   "read_escalation #12",
+   "  -> abort",
+   "read_escalation #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, read_escalation expired": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation blocked #1",
+   "read_escalation #5",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, denied, read_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #7",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #2",
+   "read_escalation #13",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation needs_revision #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify needs_revision #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update needs_revision #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated needs_revision #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation needs_revision #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report needs_revision #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the escalation was answered, approve_resolution answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #2",
+   "approve_resolution #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the subject already has the label, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #3",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the notice comment differs from the one approved, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #2",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the notice comment differs from the one approved, verify_escalation answered redo": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #2",
+   "  -> redo",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #2",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #2",
+   "verify_escalation #7",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the subject is checked, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #3",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the tracker cannot be read when the subject is checked, verify_escalation answered check_again": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #3",
+   "  -> check_again",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #3",
+   "verify_escalation #8",
+   "  -> leave",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, the notice is not sent, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #4",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, answered, and the label is already gone, approve_comment_only answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #2",
+   "write_update #1",
+   "  -> write_update succeeded #5",
+   "approve_comment_only #1",
+   "  -> keep",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, posting the notice is blocked, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, read_escalation fails, read_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #8",
+   "  -> ask_person",
+   "read_escalation #9",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_escalation fails, read_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> retry",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #10",
+   "  -> ask_person",
+   "read_escalation #11",
+   "  -> stop",
+   "read_escalation #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, read_escalation fails, read_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #1",
+   "  -> read_escalation failed #1",
+   "read_escalation #2",
+   "  -> ask_person",
+   "read_escalation #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, classify fails, classify answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #2",
+   "  -> retry",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #5",
+   "  -> ask_person",
+   "classify #6",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, classify fails, classify (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> retry",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #7",
+   "  -> ask_person",
+   "classify #8",
+   "  -> stop",
+   "classify #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, classify fails, classify (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #1",
+   "  -> classify failed #1",
+   "classify #2",
+   "  -> ask_person",
+   "classify #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, write_update fails, write_update answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #2",
+   "  -> retry",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #5",
+   "  -> ask_person",
+   "write_update #6",
+   "  -> stop",
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_update fails, write_update (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> retry",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #7",
+   "  -> ask_person",
+   "write_update #8",
+   "  -> stop",
+   "write_update #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, write_update fails, write_update (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #1",
+   "  -> write_update failed #1",
+   "write_update #2",
+   "  -> ask_person",
+   "write_update #3",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, label_escalated fails, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated failed #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, post_notice fails, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, verify_escalation fails, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #4",
+   "  -> ask_person",
+   "verify_escalation #5",
+   "  -> stop",
+   "verify_escalation #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_escalation fails, verify_escalation answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #4",
+   "  -> retry",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #9",
+   "  -> ask_person",
+   "verify_escalation #10",
+   "  -> stop",
+   "verify_escalation #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_escalation fails, verify_escalation (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #4",
+   "  -> ask_person",
+   "verify_escalation #5",
+   "  -> retry",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #11",
+   "  -> ask_person",
+   "verify_escalation #12",
+   "  -> stop",
+   "verify_escalation #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, verify_escalation fails, verify_escalation (time 2) answered report": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #1",
+   "  -> verify_escalation failed #1",
+   "verify_escalation #4",
+   "  -> ask_person",
+   "verify_escalation #5",
+   "  -> report",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, report fails, approve_notice answered keep": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> keep",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #5",
+   "  -> ask_person",
+   "report #6",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, report fails, report (time 2) answered retry": [
+   "started as v3",
+   "read_escalation #1",
+   "  -> read_escalation succeeded #1",
+   "classify #1",
+   "  -> classify succeeded #1",
+   "write_update #1",
+   "  -> write_update succeeded #1",
+   "label_escalated #1",
+   "  -> label_escalated succeeded #1",
+   "approve_notice #1",
+   "  -> post",
+   "post_notice #1",
+   "  -> post_notice succeeded #1",
+   "verify_escalation #1",
+   "  -> verify_escalation succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> ask_person",
+   "report #3",
+   "  -> retry",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #7",
+   "  -> ask_person",
+   "report #8",
+   "  -> stop",
+   "report #4",
+   "finished: escalate:stopped_by_person"
+  ]
+ }
+}
