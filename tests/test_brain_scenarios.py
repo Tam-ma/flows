@@ -597,6 +597,15 @@ impl ExactCall {
         self.assertIn("alpha@1.0.0: its cases are not JSON", out)
         self.assertNotIn("SECRET-MARKER", out)
 
+    def test_a_case_can_say_what_the_client_can_do(self):
+        step = {"green": {"receipt": {}}}
+        self.assertEqual(b.started({"$capabilities": ["one", "two"], "$inputs": {"a": "b"}, **step}),
+                         (["--input", "a=b", "--capability", "one", "--capability", "two"], step))
+        self.assertEqual(b.started(step), ([], step))
+        before = b.run_code()
+        with unittest.mock.patch.object(b, "CAPABILITIES", "$can"):
+            self.assertNotEqual(b.run_code(), before)
+
     def test_how_inputs_become_runner_options_is_part_of_the_run_cache_key(self):
         before = b.run_code()
 
@@ -694,6 +703,10 @@ impl ExactCall {
                              {"wait_id": "<generated>", "elsa_instance_id": "<id 1>"})
         for wait in ("wait-design-1", "wait-triage.mark-2"):
             self.assertEqual(b.clean({"wait_id": wait}, {}, {}), {"wait_id": wait})
+        refusal = {"refusal_id": "rf-bf56465f3153b49d", "code": "tests_not_passing", "step_seq": 3, "dispute_allowed": True}
+        self.assertEqual(b.clean({"refusal": refusal}, {}, {}), {"refusal": {**refusal, "refusal_id": "<generated>"}})
+        for other in ("rf-bf56465f3153b49", "rf-of-mine", "0123456789abcdef"):
+            self.assertEqual(b.clean({"refusal_id": other}, {}, {}), {"refusal_id": other})
 
     def test_a_child_run_keeps_one_name_for_its_ids(self):
         # The engine gives a child run a new instance id each time; the parent's step and the fan-in both name it.
