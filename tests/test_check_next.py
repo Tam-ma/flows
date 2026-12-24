@@ -1,5 +1,7 @@
 """flows.json's brain `next`: a tamma commit after the released pin. The Brain versions that need a newer engine than
 the pin offers are checked and recorded there, and left out of the pin's runs. Nothing else changes."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -189,7 +191,7 @@ class Main(unittest.TestCase):
         self.released = cr.load_layout(cr.ROOT)["sources"]["brain"]["tooling"]["released"]
         self.later = {"brain/alpha/9.0.0.json"}
 
-    def main(self, argv, versions, newer=True, older=True):
+    def main(self, argv, versions, newer=True, older=True, calls=([], []), code=0):
         with unittest.mock.patch.object(cr, "changed_tiers", return_value=["brain"]), \
              unittest.mock.patch.object(cr, "load_layout", return_value=layout_with_next("c" * 40)), \
              unittest.mock.patch.object(cr, "main_older", return_value=older), \
@@ -198,11 +200,12 @@ class Main(unittest.TestCase):
              unittest.mock.patch.object(cr, "above", return_value=self.later), \
              unittest.mock.patch.object(cr, "brain_versions", return_value=versions), \
              unittest.mock.patch.object(cr, "outcome_code_check", return_value=([], [])), \
+             unittest.mock.patch.object(cr.call_engines, "tamma_problems", return_value=calls) as self.calls_check, \
              unittest.mock.patch.object(cr, "product_check", return_value=PASSED) as pc, \
              unittest.mock.patch.object(cr, "problems", return_value=[]), \
              unittest.mock.patch.object(cr, "changed_modes", return_value={}), \
              unittest.mock.patch.object(cr, "git", return_value=b"m\n"):
-            self.assertEqual(cr.main(argv), 0)
+            self.assertEqual(cr.main(argv), code)
         return [(c[0][2], c[0][3], c[1]) for c in pc.call_args_list]
 
     def test_the_pin_leaves_the_later_versions_to_next(self):
@@ -233,6 +236,14 @@ class Main(unittest.TestCase):
         calls = self.main(["--record", "--tooling", "brain=x"], None)
         self.assertEqual([c[:2] for c in calls], [(self.released, False), ("c" * 40, False)])
         self.assertTrue(all(c[2]["record"] for c in calls))
+
+    def test_the_calls_table_is_compared_with_tammas(self):
+        argv = ["--only", "brain", "--tooling", "brain=x", "--main", "m"]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.main(argv, {"beta@1.0.0"}, calls=(["XX differs"], ["YY note"]), code=1)
+        self.assertIn("FAIL  XX differs", err.getvalue())
+        self.assertIn("note  YY note", err.getvalue())
+        self.assertEqual(self.calls_check.call_args[0][1:], (Path("x"), "m"))
 
     def test_product_next_alone(self):
         calls = self.main(["--only", "brain", "--product", "next", "--tooling", "brain=x", "--main", "m"], {"alpha@9.0.0"})
