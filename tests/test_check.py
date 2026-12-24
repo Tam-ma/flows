@@ -226,6 +226,16 @@ class CheckRepo(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             check("bc", "b", "c", (4, {"type": "run.finished", "status": "bridge_error", "detail": "500 fan_out_failed"}))
 
+    def test_a_dry_run_cannot_start_the_flows_of_a_disputed_refusal(self):
+        def doc(*listed, routes=None):
+            return {"requires": {"flows": dict.fromkeys(listed, "^1.0.0")}, "root": {"activities": [
+                {"refusalRoutes": {"typeName": "String", "expression": {"type": "Literal", "value": json.dumps(routes or {})}}}]}}
+        routes = {"tool_missing": "flow:b", "real_bug": "flow:desktop-debug", "refusal_agreed": "same_stage"}
+        self.assertEqual(cr.flow_list_problems(doc("b", routes=routes), set()), (set(), set()))
+        self.assertEqual(cr.flow_list_problems(doc("b", "c", routes=routes), set()), (set(), {"c"}))  # only the routed ones
+        self.assertEqual(cr.flow_list_problems(doc("b"), set()), (set(), {"b"}))
+        self.assertEqual(cr.flow_list_problems(doc(routes=routes), {"b"}), ({"b"}, set()))  # still has to be listed
+
     def test_a_new_version_is_replayed_against_one_that_escalated(self):
         def out(code, **event):
             return subprocess.CompletedProcess([], code, json.dumps(event).encode(), b"")
