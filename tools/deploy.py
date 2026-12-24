@@ -200,6 +200,7 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     A flow none of whose versions can be active yet is left out of the index; its versions are stored all the same.
     A caller declares at least what every version it pins needs (tools/subflows.py, floor_problems), so a caller
     that pins a held sub-flow is held by the same rule, and a product that cannot run the sub-flow skips it.
+    For the Brain index a version also waits while a flow it starts, at any depth, is off in enabled.json (switched_off).
     """
     flows: dict = {}
     objects: dict[str, bytes] = {}
@@ -210,6 +211,7 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
     except ValueError as e:
         raise Failed(f"{features.REGISTRY} or {features.NEEDS} is not valid: {e}") from None
     own: dict[tuple[str, str], dict | None] = {}  # (flow, version): why it is held by itself, or None
+    docs: dict[tuple[str, str], dict] = {}
     found = [m for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] in sources]
     for m in sorted(found, key=lambda m: (m[2], semver(m[3]))):
         source, flow, version = m.groups()
@@ -232,14 +234,21 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
         if oldest:
             entry["versions"][version]["min_desktop"] = oldest
         own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
-        objects[path] = data
+        objects[path], docs[flow, version] = data, doc
     sub_flow_min_desktop(flows)
     blocked = held_sub_flows(flows, own)
+    try:
+        flags = enabled.read(tree).get("brain", {}) if target == "brain" else {}
+    except enabled.Invalid as e:
+        raise Failed(str(e)) from None
+    off = switched_off(flows, {k for k, why in own.items() if why} | blocked.keys(), docs, flags)
     for flow, entry in flows.items():
         for version in sorted(entry["versions"], key=semver):  # the newest it can be: a rollback is a new version
             why = own[flow, version]
             if blocked.get((flow, version)):
                 why = {**(why or {"waiting_for": [], "requires": {}}), "sub_flows": blocked[flow, version]}
+            if off.get((flow, version)):
+                why = {**(why or {"waiting_for": [], "requires": {}}), "switched_off": off[flow, version]}
             if why:
                 held.append({"flow": flow, "version": version, **why})
             else:
@@ -300,6 +309,53 @@ def held_sub_flows(flows: dict, own: dict) -> dict[tuple[str, str], list[str]]:
         if waits:
             out[key] = waits
     return out
+
+
+def switched_off(flows: dict, held: set, docs: dict, flags: dict[str, bool]) -> dict[tuple[str, str], list[str]]:
+    """(flow, version): the flows it would start, at any depth, that enabled.json has off. tamma refuses every start of
+    a version with one (BrainCellBridgeService.SwitchedOffBelowAsync at 4f6b6f9), so an older version stays active until
+    they are on. `held` are the versions that wait for another reason.
+
+    What counts is as there: a flow an end only offers may be off, and a flow is looked into at the version the cell
+    starts: the lock's pin for one a `sub_flow` stage starts, and for any other the newest up to `active`, in range, of
+    the caller's pool. A pin that waits holds its caller in either case, as in held_sub_flows.
+
+    Two flows are left as they are: one that is off itself, as nobody can start it, and one with no version to go back
+    to, as it would drop out of the index, and tamma refuses its starts anyway."""
+    if all(flags.values()):
+        return {}
+    keys = [k for k in docs if flags.get(k[0], True)]
+    calls = {k: subflows.calls("brain", docs[k]) for k in keys}
+    exact = {k: subflows.run_pinned("brain", docs[k]) for k in keys}
+    pools = {k: subflows.pools_of("brain", doc) for k, doc in docs.items()}
+    found = {k: {c.workflow_id for c in calls[k] if not flags.get(c.workflow_id, True)} for k in keys}
+
+    def kept(flow: str) -> bool:
+        """Every version of it that could be active starts a flow that is off."""
+        return all((flow, v) in held or found.get((flow, v)) for v in flows[flow]["versions"])
+
+    def starts(key: tuple[str, str]):
+        """The versions that stand for the flows a run of it starts."""
+        pins = flows[key[0]]["versions"][key[1]].get("calls", {})
+        for c in calls[key]:
+            child = c.workflow_id
+            if child in pins:
+                yield child, pins[child]
+            if child in exact[key] or child not in flows:
+                continue
+            able = [v for v in flows[child]["versions"]
+                    if (child, v) not in held and (kept(child) or not found.get((child, v)))]
+            top, rng = max(able, key=semver, default=None), subflows.range_of("brain", c)
+            for pool in pools[key]:
+                fit = [v for v in flows[child]["versions"] if top and semver(v) <= semver(top) and pool in pools[child, v]]
+                if rng and (pick := rng.best(fit)):
+                    yield child, pick
+
+    grew = True
+    while grew:  # sets only grow, so flows that list each other settle too
+        more = {k: found[k].union(*(found.get(c, set()) for c in starts(k))) for k in keys}
+        grew, found = more != found, more
+    return {k: sorted(ids) for k, ids in found.items() if ids and (k in held or not kept(k[0]))}
 
 
 def is_named_prompt(path: str) -> bool:
@@ -712,7 +768,8 @@ def main(argv: list[str] | None = None) -> int:
         for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
             print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
                   + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
-                              + [f"sub-flow {c}" for c in h.get("sub_flows", [])]))
+                              + [f"sub-flow {c}" for c in h.get("sub_flows", [])]
+                              + [f"{c} to be switched on" for c in h.get("switched_off", [])]))
     return 0 if report["ok"] else 1
 
 

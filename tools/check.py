@@ -48,7 +48,9 @@ week CI runs everything with --all.
    _system.md for every role; every prompt a flow version's stage names exists, with its role's
    _system, and both method parts pass; one that a published version names cannot be removed or renamed. A change to
    prompts alone runs no product check: those read flow files and pins, never a prompt.
-9. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
+9. Calls (tools/call_engines.py): a new Brain version declares at least the engine of every call its steps make, by a
+   copy of tamma's table; the product check compares the copy with tamma's catalogs.
+10. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
    its pin, and each prompt it covers matches it (contracts/tamma/).
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
@@ -81,6 +83,7 @@ import action_keys  # noqa: E402
 import approvals  # noqa: E402
 import brain_tools  # noqa: E402
 import bump  # noqa: E402
+import call_engines  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import cases  # noqa: E402
@@ -402,6 +405,7 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
            "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
+           "tools/call_engines.py", call_engines.FILE,
            "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py",
            "tools/known_findings.py", known_findings.FILE)
 
@@ -724,7 +728,8 @@ def flow_list_problems(doc: dict, ran: set[str]) -> tuple[set[str], set[str]]:
     offered = set().union(*(routes.offered_flows(s) for s in specs))
     children = {st["sub_flow"].get("workflow_id") for s in specs for st in s.get("stages") or []
                 if isinstance(st, dict) and isinstance(st.get("sub_flow"), dict)}
-    excused = offered - children
+    # The runner cannot dispute a refusal (its id is new in every run), so the flows of `refusalRoutes` never start either.
+    excused = (offered | subflows.coded_refusal_flows(doc)) - children
     return ran - listed, listed - excused - ran
 
 
@@ -1223,6 +1228,10 @@ def main(argv: list[str] | None = None) -> int:
     found += failed
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
+    failed, notes = call_engines.problems(base, head)
+    found += failed
+    for n in notes:
+        print(f"note  {n}", file=sys.stderr)
     copies = subflows.copies(head)
     for w in copies:  # only a warning: the sub-flow may not fit that flow yet
         print(f"warn  {w}", file=sys.stderr)
@@ -1252,8 +1261,9 @@ def main(argv: list[str] | None = None) -> int:
             if tier == "brain" and not a.structure_only and not shard(a.part):  # a shard leaves this to the tests part
                 commits = [("released", tool["released"]), ("next", tool.get("next")), ("main", main_commit)]
                 failed, notes = outcome_code_check(Path(tooling[tier]), [(n, c) for n, c in commits if c], base, head)
-                found += failed
-                for n in notes:
+                since, said = call_engines.tamma_problems(head, Path(tooling[tier]), main_commit)
+                found += failed + since
+                for n in notes + said:
                     print(f"note  {n}", file=sys.stderr)
             older = main_older(Path(tooling[tier]), main_commit, tool["released"])
             if older:

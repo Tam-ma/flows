@@ -79,7 +79,8 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
   or engine that release lacks (see "Engine features" in the README), and whose every pinned sub-flow version
-  (`calls`), and theirs, can be active too. In the `desktop` store that release is the floor
+  (`calls`), and theirs, can be active too. In the `brain` store it also starts no flow, at any depth, that is
+  switched off, unless the flow is off itself or has no other version that can run. In the `desktop` store that release is the floor
   (`targets.desktop.floor` and `floor_engine`), the oldest Desktop the store serves, so an app that reads only
   `active` never gets a version it cannot run. A newer one is listed but held back.
   A flow none of whose versions can be active yet is not in the index; its versions are stored all the same.
@@ -245,7 +246,9 @@ Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json
 - `held` lists the versions stored but not active: `waiting_for` the Desktop features the pinned Desktop
   (in the `desktop` store, the floor) lacks, `requires` what the pinned Desktop, tamma or tamma-brain engine
   does not meet, `min_desktop` when the version declares one above the floor, and `sub_flows` (only when
-  there are any) the pinned sub-flow versions, `<id>@<version>`, that are held back themselves or by one they pin. Every object written,
+  there are any) the pinned sub-flow versions, `<id>@<version>`, that are held back themselves or by one they pin.
+  In the `brain` target `switched_off` (only when there are any) has the ids of the flows it starts, at any depth,
+  that `enabled.json` has off. Every object written,
   held ones included, is read back.
 - `disabled` lists the ids the index read back has off: flow ids, or for Lite workflow ids.
 - `active`, `seq` and `commit` are read back from the store. They are `null` when that was not reached.

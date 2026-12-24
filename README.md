@@ -166,7 +166,7 @@ stubbed client: on protocols v1, v2 and full v3; with every step passing, failin
 step at a time failing or rejecting; with sub-flows; and with each other answer to, and the expiry of, every
 question it asks on v3. It lists each directive once, with its texts, limits and options, and each receipt, and
 then each run up to the way it ended. Normal runs also have their run events and active-run view. `expected/brain/<id>/cases.json` adds
-runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with. `expected/brain/<id>/cases/<version>.json`, when there is
+runs that need particular answers, as the runner's stub steps; a case's `"$inputs"` are the flow inputs it starts with, and its `"$capabilities"` what the client declares besides. `expected/brain/<id>/cases/<version>.json`, when there is
 one, takes its place for that version: a catalog version reports its results in `report`, which a coded version refuses. A case sets only receipt keys the
 engine reads for that stage (`receipt.result` only on a stage with `seats` or one with results but no declared output;
 with `output.result_from` it is `receipt.report.<result_from>`, and `receipt.report` holds only declared fields with
@@ -334,7 +334,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
 | `read-only-steps` | Full engine 17: a stage with `read_only` true, whose model turn the client holds to reading (no Desktop release has it yet) | `read_only` on a catalog spec's stage (Brain only) |
 | `refusal-flows` | Full engine 22, Desktop 0.1.72: a flow a disputed refusal of a coding run starts, `requirement-question` or `tool-availability`; the cell sends codes and Desktop adds the texts (the client declares `refusal_flows`; no Desktop release has it yet) | (no field: such a flow declares it; Brain only) |
-| `read-only-tracker-read` | Desktop 0.1.72: a `read_only` step that reads the tracker. Desktop 0.1.71 holds a read_only step to reading, but its `tracker_read` reaches only GitHub issues there; Tamma's local tracker comes in 0.1.72 (no Desktop release has it yet) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
+| `read-only-tracker-read` | A `read_only` step that reads the tracker. Desktop doesn't hold a read_only step to reading yet (tamma-desktop#1174; no Desktop release has it) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:
 - **Brain**: `customProperties["tamma:needsEngine"]`, a list of feature ids. tamma's schema allows other keys
@@ -365,6 +365,16 @@ questions; ids of letters, digits and `. _ - :`, at most 64 characters; no gate 
 repeats; at most 8; and a later stage only when revise steps (not a gate's) lead back within `max_revise_rounds`.
 A version that uses routes follows the routing rules below instead. A field set to `null` or `false` counts as
 not used, as in tamma.
+
+**Calls.** A new Brain version also declares at least the engine of every call its steps make, as `call` or in `after`:
+`tracker_action tracker.issue.comment` needs `>=14`, `forge_action forge.pr.comment` `>=21`. The structure check reads
+these from [`contracts/tamma/call-engines.json`](contracts/tamma/call-engines.json), a copy of the `since_engine` of each
+call in tamma's catalog at the released commit, `next` and main together. A key without one has its type's, and a call
+the table does not have fails, so none passes unchecked. So does a call under the type it had before it moved, from the
+engine of the move on: `tracker_action forge.pr.comment` is a `forge_action` from engine 21. In a published version each
+is a note. A change of either Brain pin needs the table written again, with a fetched tamma clone:
+`python3 tools/call_engines.py --tamma DIR`. The product check compares it with tamma's catalogs, and notes what tamma's
+main has added since.
 
 **Routes (Full engine 5).** A Brain catalog spec that has `loops`, `outcomes`, or a stage with `routes`, `result`,
 `choices` or `finally: true` routes its run itself. tamma's author docs are in its `flows/brain/README.md`
@@ -439,6 +449,9 @@ index target, and each maps the id a person starts to `true` or `false`:
 - **Deploy** copies the flag into the signed index entry, next to `active` (see
   [docs/STORE.md](docs/STORE.md#the-index)). The products refuse new starts of a flow that is off: the cells for
   Full, the gateway for Lite.
+- **A flow that others start:** Full refuses to start a flow while one it starts, at any depth, is off. So a Brain
+  version stays held while that is so, and an older one without that flow stays active ("Engine features"). Opening
+  the flow that is off can therefore also make a newer version of its callers active.
 - **To open a flow,** change `false` to `true` in a pull request, with proof that it runs. Nothing computes the
   flags, and nothing lifts one by itself.
 - **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.
@@ -731,7 +744,10 @@ file keeps its ranges byte for byte, and the deploy puts the pins into the store
 ([docs/STORE.md](docs/STORE.md)). The deploy refuses a caller the lock does not pin, a pin that does not fit or is
 not here, and a published version whose pins changed. A caller version is active in a target only when every
 sub-flow version it pins, and every one those pin, can be active there too ("Engine features"); otherwise it is held
-back with them, and the deploy report lists the pins it waits for under `sub_flows`. Holds spread to a fixed point,
+back with them, and the deploy report lists the pins it waits for under `sub_flows`. In the Brain index it is also
+held while a flow it starts, at any depth, is off in `enabled.json`: the report lists those flows under
+`switched_off`. A flow an end only offers may be off. A flow that is off itself, or has no version without such a
+flow, keeps the active version it would have. Holds spread to a fixed point,
 so flows that pin each other are held or active together. A sub-flow run uses its exact pin and is never moved to an
 older version; a product that cannot run the pin refuses the run. An older caller version can still pin a sub-flow
 that is held back and so not in the index; a product never falls back to it (`choose`). A Lite pack never waits on
