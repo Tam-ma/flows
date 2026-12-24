@@ -1194,7 +1194,8 @@ def may_keep_going(raw: dict, stages: list[Stage], index: int, route: Route | No
     What the run holds counts as in the Orchestrator's favour: a try left (HasTryLeft, :492-495), a round left
     (HasRoundLeft, :250-251), an approved hash (MatchProblem) and a repeatable sub-flow. Of RepeatsAChange (:514,
     :993) only a goto to the stage itself is mirrored; a longer way back over a stage that changes something passes
-    here, and tamma's checker refuses it (RepeatedChanges, :932)."""
+    here. tamma's checker refuses it in a version that declares engine 20 or later (OrchestratorRepeatProblems,
+    :928-933); in an older one the run leaves that choice to the person."""
     if route is None:
         return False
     if route.kind == "ask":  # :505
