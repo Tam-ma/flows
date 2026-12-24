@@ -321,6 +321,19 @@ def route_problems(base: Tree, head: Tree) -> list[str]:
     return out
 
 
+def activation_problems(base: Tree, head: Tree, messages: str) -> list[str]:
+    """A change to enabled.json that lets in a version of another flow names it, on a line of one of its commit
+    messages: `Activates: brain/<flow>@<version>`. So nobody releases that version by switching on a flow it starts."""
+    try:
+        let_in = deploy.let_in_by_switches(base, head, load_layout()["targets"]["brain"]["sources"])
+    except (deploy.Failed, enabled.Invalid) as e:
+        return [f"{enabled.FILE}: what else this change activates can't be told: {e}"]
+    named = {line.strip() for line in messages.splitlines()}
+    return [f"{enabled.FILE}: this change also activates brain {flow} {version} (now, or at the Desktop release that "
+            f"has its features). If that is meant, a commit message of the change has the line: Activates: brain/{flow}@{version}"
+            for flow, version in let_in if f"Activates: brain/{flow}@{version}" not in named]
+
+
 def beyond_a_publish(branch: str, base: Tree, head: Tree, modes: dict[str, str]) -> list[str]:
     """What a flow/* branch changes besides flow versions and their expected results. The flow editor merges
     those on its own, so everything else has to go through another branch and its review."""
@@ -1217,6 +1230,7 @@ def main(argv: list[str] | None = None) -> int:
 
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     found += enabled.problems(head) + action_keys.pin_problems(head)
+    found += activation_problems(base, head, git(ROOT, "log", "--format=%B", f"{a.base}..HEAD").decode("utf-8", "replace"))
     failed, review_notes = review_status.review(base, head)
     found += failed
     for n in review_notes:
