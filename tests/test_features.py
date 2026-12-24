@@ -766,6 +766,9 @@ class ProductCatalogs(unittest.TestCase):
             failed, notes = cr.outcome_code_check(Path(tmp), [("released", gone), ("next", new)], {}, head)
             self.assertEqual((failed, notes[0]), (wrong, f"brain: tamma's released {gone[:12]} has no engine table that can be read: "
                                                          "outcome codes are not checked by it"))
+            failed, notes = cr.outcome_code_check(Path(tmp), [("released", gone), ("main", gone)], {}, head)
+            self.assertEqual((failed, len(notes)), (["brain: tamma's engine table can be read at none of released, main: "
+                                                     "outcome codes cannot be checked"], 2))
 
     def test_lite_keys_come_from_tamma_brains_catalog(self):
         def found(**stage):
@@ -1198,6 +1201,27 @@ class TheReleasePublish(unittest.TestCase):
                 self.assertEqual(len(got), 1)
                 self.assertIn("names no tracker_action git.release.publish", got[0])
         self.assertEqual(len(ft.table_call_problems({"engine_version": 16}, REAL)), 1, "no table at all names nothing")
+
+
+class ARouteFieldInTheEngineTable(unittest.TestCase):
+    """A field on a route sits under a key the flow names (routes.<result>), so tamma's table path is not a literal one."""
+
+    def test_its_engine_is_checked(self):
+        accepts = {"end": "completed", "accepts_open_findings": True}
+        for field, since, ask in (
+                ("stages.routes.accepts_open_findings", 23, {"choices": {"x": accepts}}),
+                ("stages.routes.accepts_open_findings", 23, {"timeout": "none", "choices": {"x": {"ask": {"choices": {"y": accepts}}}}}),
+                ("stages.routes.ask.answers", 15, {"timeout": "none", "answers": "orchestrator"})):
+            catalog = {"engine_version": since, "engines": [{"engine": 1, "spec_fields_added": []},
+                                                            {"engine": since, "spec_fields_added": [field]}]}
+            for key, route in (("failed", {"ask": ask}), ("found", {"goto": "a", "loop": "l", "else": {"ask": ask}})):
+                stages = [{**stage("a"), "routes": {key: route}}]
+                with self.subTest(field=field, key=key):
+                    self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=stages, engine=since - 1)}),
+                                     [f"p: uses the catalog spec field {field}, from engine {since}; its requires.engine is lower"])
+                    self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=stages, engine=since)}), [])
+            plain = [{**stage("a"), "routes": {"failed": "ask"}}]
+            self.assertEqual(ft.catalog_problems("brain", catalog, {"p": brain(stages=plain, engine=1)}), [])
 
 
 class ThePreviewTeardown(unittest.TestCase):

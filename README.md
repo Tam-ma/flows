@@ -357,7 +357,7 @@ from the product clone. A Brain version using `reads_stages`, for example, needs
 field without a word. A version that can end with a code a coded flow honours only from an engine on
 declares that engine too: `install_requested` needs `>=23`, because `desktop-coding` honours it from there. These codes
 are the `coded_rules_added` of tamma's catalog at the released commit, `next` and main, taken together; a note names the
-commit when the released one lacks a code. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
+commit when the released one lacks a code, and the check fails when none of them can be read. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
 `work` and `review_vote` stages, a stage with `call`, a `sub_flow` stage and a gate that shows a filled text or
 questions; ids of letters, digits and `. _ - :`, at most 64 characters; no gate without `questions_from`, itself or
@@ -376,23 +376,29 @@ stages reached only by `failed`, `denied` or `timed_out`, every stage reachable 
 a known `project_probe` among them) reading a stage the run can skip, a `when` included, or whose approval can be
 refused (undo and `finally` stages too), no stage whose questions or filled texts need such a stage, read or not,
 no `reads_stages` next to `sub_flow` (a sub-flow names its own in `sub_flow.reads_stages`), no named
-choices on an undo gate, no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
+choices on an undo gate, `accepts_open_findings` (engine 23) only as `true`, only on a `goto` or an `end`, and only
+where a person picks the route (a choice of an ask, or the route of a gate's own choice, an `else` there included;
+never in `on_fail`), no `max_retries` above 0 next to `on_fail` (leaving it out means 2, so write `0`; tamma
 takes `-1` too), and no `hash_changed`, `depth_limit` or `next_flow` yet. A route object, an `ask`, its `choices`
 and a `retry` may not name a field twice; elsewhere the last of two counts, as in tamma. A spec tamma cannot read
 (a wrong type, an unknown loop field, a number as text) is refused whether or not it uses routes, and so is a
 `tamma:catalogSpec` that is neither an object nor a JSON string. A spec written on the `InitCatalogFlow` activity is
 checked too, an object value as its JSON. A spec that also uses a field of engine 6 to 11 (`sub_flow`, `for_each`, `inputs`, `hashes`, a loop
 without `max`, a stage's `when`, `output`, `hash`, `binds`, `timeout`, `call`, `after`, `questions_from`, `seats` or `pass`, a `fill` brief or
-question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule and the
-sub-flow reads rule here, on the routing graph tamma builds for those fields; the rest is tamma's own checker's, in
-the product check. Such a version declares `requires.engine` `">=5"`, and the `routes`
-feature when a stage sets `routes`, `result` or `choices` to a value.
+question, an ask's `timeout` or `questions_from`, or a route's `next_flow`) gets only that reach rule, the
+sub-flow reads rule and the `accepts_open_findings` rules here, on the routing graph tamma builds for those fields;
+the rest is tamma's own checker's, in the product check. Such a version declares `requires.engine` `">=5"`, and the
+`routes` feature when a stage sets `routes`, `result` or `choices` to a value. The entries of tamma's engine table for a
+field on a route, or for a shape of the spec, are checked here as well. A version that uses one declares at least the
+engine it says: an ask with a `timeout` or a loop without `max` 8, an ask with `questions_from` 9, a `next_flow` 10, a
+`for_each` with a `sub_flow` 11, an ask with `answers` 15, a delivery whose `revise` route comes back to it with nobody
+asked 20, and `accepts_open_findings` 23.
 
 One route rule is this repository's own, on every new version that declares `requires.engine` `">=22"` or higher: an
 ask with `"answers": "orchestrator"` needs at least one choice the Orchestrator can pick in some state of the run, as
 tamma decides it from engine 22 on. Ending the run, `abort`, a `retry` with `attempts`, a `reset`, a loop without `max`, an undo
-stage and a second try of a call that changes something are always the person's, so an ask with nothing else does
-without `answers`.
+stage, a choice with `accepts_open_findings` and a second try of a call that changes something are always the
+person's, so an ask with nothing else does without `answers`.
 
 **What the targets have.** `targets` in `engine-features.json` pins what each target's released commit offers:
 Desktop's version and engine API version, tamma's engine, and tamma-brain's engine and gateway. A version whose
@@ -690,15 +696,18 @@ The same in a published version is a note. `requires.flows` alone, as Brain's fa
 first two.
 
 **The engine of a caller.** A version's `requires.engine` is at least that of every flow version it starts, offers
-(`next_flow`) or sends a disputed refusal to (`refusalRoutes`, a `flow:<id>` target), and of what those start in turn. A
-cell applies a flow's rules by the engine that version itself declares, so a lower one would lose them without a word.
+(`next_flow`) or sends a disputed refusal to (`refusalRoutes`, a `flow:<id>` target), and of what those start in the
+same run. A cell applies a flow's rules by the engine that version itself declares, so a lower one would lose them without a word.
 - A flow a `sub_flow` stage starts counts at the version the lock pins. For any other, a Brain cell picks the newest
-  version in range that runs in its pool, whatever the lock says. So the highest engine of all versions in range counts,
-  whatever their pools, and of every version when `requires.flows` does not list it.
-- A published caller below that is a note. A new version that a published caller may pick, and that needs a higher engine
+  version in range that runs in its pool, whatever the lock says. So the highest engine of the versions in range that
+  run in a pool of the caller counts.
+- Of a flow that neither a `sub_flow` stage nor a refusal route starts, the cell starts only the flows of its own refusal
+  routes, so only those count below it.
+- A published caller that declares less gets a note. A new version that a published caller may pick, and that needs a higher engine
   than the caller declares, fails: publish it outside that range, as a new major version for `^1.0.0`.
 - A refusal route to `desktop-debug` starts no flow (debugging is the parent's or the client's to start), so it does not
-  count. A target or an offer with no fitting version here is a note, as nothing can be compared.
+  count. A target or an offer that `requires.flows` does not list (tamma refuses such a version), or that has no
+  fitting version here or none for the caller's pools, is a note, as nothing can be compared.
 - A version that declares no engine counts as the lowest. One whose engine cannot be read fails, or is a note when it is
   published.
 

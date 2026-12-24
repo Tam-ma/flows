@@ -978,7 +978,7 @@ def outcome_code_check(source: Path, commits: list[tuple[str, str]], base: Tree,
     """(failures, notes): each new Brain version declares the engine from which a coded flow honours a code it can end
     with (features.outcome_problems). Read from tamma's catalog at every commit this check knows, [(released, next or
     main, commit)], not only the one a run checks out: the pin's may lack the row of a newer engine. A note says when
-    a code comes from a newer commit than the pin, and when a commit's table cannot be read."""
+    a code comes from a newer commit than the pin, and when a commit's table cannot be read; when none can, it fails."""
     tables, notes = [], []
     for name, commit in commits:
         try:
@@ -989,8 +989,10 @@ def outcome_code_check(source: Path, commits: list[tuple[str, str]], base: Tree,
             notes.append(f"brain: tamma's {name} {commit[:12]} has no engine table that can be read: outcome codes are not checked by it")
         else:
             tables.append((name, commit, catalog))
+    if not tables:
+        return [f"brain: tamma's engine table can be read at none of {', '.join(n for n, _ in commits)}: outcome codes cannot be checked"], notes
     codes = features.outcome_codes(c for _, _, c in tables)
-    if tables and tables[0][0] == "released":
+    if tables[0][0] == "released":
         name, commit, pinned = tables[0]
         for code, (_, since) in sorted(codes.items()):
             if code not in features.outcome_codes([pinned]):

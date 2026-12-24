@@ -16,7 +16,8 @@ main still runs the real code; tests/test_routes.py holds the cases of tamma's B
 
 Engines: a field's engine comes from tamma's activity catalog (`engines[].spec_fields_added`). check.py reads
 it from the tamma clone with `engine_fields`; KNOWN_ENGINES is only what this module expects (R1_FIELDS at
-engine 5, `answers` at engine 15), and the product check fails when the catalog says otherwise.
+engine 5, and the entries no literal path finds, ROUTE_FIELDS and SHAPE_FIELDS), and the product check fails when the
+catalog says otherwise.
 """
 from __future__ import annotations
 
@@ -67,8 +68,19 @@ R1_ENGINE = 5
 R1_FIELDS = ("loops", "outcomes", "stages.result", "stages.routes", "stages.choices", "stages.finally")
 # BrainEngine.SpecAskAnswers (tamma#826): an ask the Orchestrator may answer.
 ANSWERS_FIELD, ANSWERS_ENGINE = "stages.routes.ask.answers", 15
+# BrainEngine.SpecAcceptsOpenFindings (tamma#889): a choice that goes on or finishes while something found is open.
+ACCEPTS = "accepts_open_findings"
+ACCEPTS_FIELD, ACCEPTS_ENGINE = f"stages.routes.{ACCEPTS}", 23
+# Entries of tamma's table that no literal path finds (BrainEngine.SpecFieldsIntroduced at 5d2dfb92).
+ASK_TIMEOUT_FIELD, ASK_QUESTIONS_FIELD = "stages.routes.ask.timeout", "stages.routes.ask.questions_from"
+NEXT_FLOW_FIELD = "stages.routes.end.next_flow"
+LOOP_WITHOUT_MAX_FIELD, FLOW_PER_TARGET_FIELD = "loops without max", "stages.for_each with sub_flow"
+REVISE_DELIVERY_FIELD = "stages.routes.revise back from a delivery"
+ONLY_A_PERSON_ACCEPTS = "only a person's choice may accept open findings; put an ask before it"  # OnlyAPersonAccepts
 # The engines this module expects, for a check without tamma's catalog (the structure check).
-KNOWN_ENGINES = {**{f: R1_ENGINE for f in R1_FIELDS}, ANSWERS_FIELD: ANSWERS_ENGINE}
+KNOWN_ENGINES = {**{f: R1_ENGINE for f in R1_FIELDS}, ASK_TIMEOUT_FIELD: 8, LOOP_WITHOUT_MAX_FIELD: 8, ASK_QUESTIONS_FIELD: 9,
+                 NEXT_FLOW_FIELD: 10, FLOW_PER_TARGET_FIELD: 11, ANSWERS_FIELD: ANSWERS_ENGINE, REVISE_DELIVERY_FIELD: 20,
+                 ACCEPTS_FIELD: ACCEPTS_ENGINE}
 
 
 # --- reading a spec as tamma's System.Text.Json does --------------------------------------------------------
@@ -204,11 +216,32 @@ LATER_STAGE = ("sub_flow", "for_each", "when", "output", "hash", "binds", "timeo
 FILLED = ("brief", "human_approval_question")
 
 
+def _within(route):
+    """Every route object in a route as written: itself, its else and an ask's choices, and theirs."""
+    if not isinstance(route, dict):
+        return
+    yield route
+    yield from _within(route.get("else"))
+    ask = route.get("ask")
+    if isinstance(ask, dict) and isinstance(ask.get("choices"), dict):
+        for r in ask["choices"].values():
+            yield from _within(r)
+
+
+def _has(route, field: str) -> bool:
+    return any(field in r for r in _within(route))
+
+
+def _asks(route, field: str) -> bool:
+    return any(isinstance(r.get("ask"), dict) and field in r["ask"] for r in _within(route))
+
+
 def later_fields(spec) -> list[str]:
     """The fields of engine 6 to 11 a spec uses (sub_flow, for_each, engine 8's values, conditions, locks and
     open waits, engine 9's calls, filled texts and local questions, and engine 10's seats and next_flow). For a
-    spec with any of them, findings() applies only the reach rule (reach_problems); tamma's own checker applies
-    the rest, in the product check. Engine 15's `answers` is checked here."""
+    spec with any of them, findings() applies only the rules of reach_problems and the engines of fields_used;
+    tamma's own checker applies the rest, in the product check. Engine 15's `answers` and engine 23's
+    `accepts_open_findings` are checked here, so neither is one of them."""
     try:
         spec = loads(spec) if isinstance(spec, (str, bytes)) else spec
     except (ValueError, RecursionError):
@@ -219,29 +252,15 @@ def later_fields(spec) -> list[str]:
     if isinstance(spec.get("loops"), dict) and any(isinstance(l, dict) and "max" not in l for l in spec["loops"].values()):
         found.add("loops without max")
 
-    def asks(route, field) -> bool:
-        if not isinstance(route, dict):
-            return False
-        ask = route.get("ask")
-        return (isinstance(ask, dict) and field in ask) or asks(route.get("else"), field) or (
-            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(asks(r, field) for r in ask["choices"].values()))
-
-    def offers(route) -> bool:
-        if not isinstance(route, dict):
-            return False
-        ask = route.get("ask")
-        return "next_flow" in route or offers(route.get("else")) or (
-            isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(offers(r) for r in ask["choices"].values()))
-
     for st in spec.get("stages") or []:
         if not isinstance(st, dict):
             continue
         found |= {f"stages.{k}" for k in LATER_STAGE if st.get(k) is not None}
         found |= {f"stages.{k}.fill" for k in FILLED if isinstance(st.get(k), dict)}
         for field in ("timeout", "questions_from"):
-            if isinstance(st.get("routes"), dict) and any(asks(r, field) for r in st["routes"].values()):
+            if isinstance(st.get("routes"), dict) and any(_asks(r, field) for r in st["routes"].values()):
                 found.add(f"stages.routes.ask.{field}")
-        if isinstance(st.get("routes"), dict) and any(offers(r) for r in st["routes"].values()):
+        if isinstance(st.get("routes"), dict) and any(_has(r, "next_flow") for r in st["routes"].values()):
             found.add("stages.routes.next_flow")
     return sorted(found)
 
@@ -299,12 +318,14 @@ class Route:
     """kind: next, goto, end, escalate, halt, ask, retry or invalid."""
 
     def __init__(self, kind, target=None, loop=None, other=None, reset=None, ask=None, choices=None,
-                 reason=None, attempts=None, problem=None, orchestrator=False, questions_from=None, no_timeout=False):
+                 reason=None, attempts=None, problem=None, orchestrator=False, questions_from=None, no_timeout=False,
+                 accepts=False):
         self.kind, self.target, self.loop, self.other, self.reset = kind, target, loop, other, reset
         self.ask, self.choices, self.reason, self.attempts, self.problem = ask, choices, reason, attempts, problem
         # "answers": "orchestrator" (engine 15): the client's Orchestrator may pick a choice that keeps the run going.
         self.orchestrator, self.questions_from = orchestrator, questions_from
         self.no_timeout = no_timeout  # CatalogAsk.NoTimeout: "timeout": "none"
+        self.accepts = accepts  # accepts_open_findings (engine 23), on a goto or an end
 
 
 WORDS = {"next": ("next", None), "complete": ("end", COMPLETED), "escalate": ("escalate", None), "halt": ("halt", None),
@@ -345,12 +366,17 @@ def _text(fields: dict, name: str) -> str:
     return fields[name]
 
 
+def _accepts(fields: dict) -> bool:
+    """CatalogRouteConverter.Accepts (CatalogRoutes.cs:228-230 at 5d2dfb92)."""
+    if ACCEPTS in fields and fields[ACCEPTS] is not True:
+        raise ValueError(f"{ACCEPTS} is true, or left out")
+    return ACCEPTS in fields
+
+
 def _parse_object(e: dict) -> Route:
     fields = _fields(e)
-    if "next_flow" in fields:
-        raise ValueError("next_flow is not supported by this engine yet")
     if "goto" in fields:
-        _only(fields, "goto", "loop", "else", "reset")
+        _only(fields, "goto", "loop", "else", "reset", ACCEPTS)
         target = _text(fields, "goto")
         loop = _text(fields, "loop") if "loop" in fields else None
         other = parse(fields["else"]) if "else" in fields else None
@@ -360,10 +386,12 @@ def _parse_object(e: dict) -> Route:
             if not (isinstance(r, list) and r and all(isinstance(x, str) for x in r)):
                 raise ValueError("reset is a list of loop names")
             reset = list(r)
-        return Route("goto", target=target, loop=loop, other=other, reset=reset)
+        return Route("goto", target=target, loop=loop, other=other, reset=reset, accepts=_accepts(fields))
+    if "next_flow" in fields:
+        raise ValueError("next_flow is not supported by this engine yet")
     if "end" in fields:
-        _only(fields, "end")
-        return Route("end", target=_text(fields, "end"))
+        _only(fields, "end", ACCEPTS)
+        return Route("end", target=_text(fields, "end"), accepts=_accepts(fields))
     if "ask" in fields:
         _only(fields, "ask")
         ask = fields["ask"]
@@ -564,9 +592,46 @@ def validate(spec) -> list[str]:
     for n, s in enumerate(raw["stages"], 1):
         if not _blank(s.get("on_revise_stage")) and s["on_revise_stage"] not in ids:
             errors.append(f"stage {n}: on_revise_stage does not match any stage_id")
+    errors += _accepts_on_fail(raw)
     errors += _mixed_reads(raw)
     if uses_routes(raw):
         _validate_routes(raw, errors)
+    return errors
+
+
+def _accepts_on_fail(raw: dict) -> list[str]:
+    """ValidateNobodyChoosesOnFail (CatalogFlowPolicy.cs:666-672 at 5d2dfb92): nobody chooses an on_fail, so it never
+    has the field, whatever its value. For every spec, with or without routes."""
+    return [f"stage {n}: on_fail: {ONLY_A_PERSON_ACCEPTS}" for n, s in enumerate(raw["stages"] or [], 1)
+            if isinstance(s.get("on_fail"), dict) and ACCEPTS in s["on_fail"]]
+
+
+def _accepts_problems(raw: dict) -> list[str]:
+    """The rules of accepts_open_findings on the routes of a spec with later fields, which _validate_stage does not
+    see: the route can have the field, it is true, and a person picks the route (ValidateRoute,
+    CatalogFlowPolicy.Routes.cs:743 at 5d2dfb92). It walks the routes as written, as parse refuses an end's next_flow."""
+    errors = []
+
+    def walk(route, at: str, by_person: bool) -> None:
+        if not isinstance(route, dict):
+            return
+        ask = route["ask"] if isinstance(route.get("ask"), dict) else {}
+        if ACCEPTS in route or ACCEPTS in ask:
+            readable = route
+            if "next_flow" in route and "end" in route and not getattr(route, "twice", False):
+                readable = {k: v for k, v in route.items() if k != "next_flow"}
+            problem = parse(readable).problem
+            if problem or not by_person:
+                errors.append(f"{at}: {problem or ONLY_A_PERSON_ACCEPTS}")
+        walk(route.get("else"), at, by_person)
+        if isinstance(ask.get("choices"), dict):
+            for choice in ask["choices"].values():
+                walk(choice, at, True)
+
+    for i, s in enumerate(raw["stages"]):
+        stage = Stage(s)
+        for n, (key, route) in enumerate((s.get("routes") or {}).items(), 1):
+            walk(route, f"stage {i + 1}: {_route_name(stage, key, n)}", key in (stage.choices or {}))
     return errors
 
 
@@ -580,8 +645,9 @@ UNWALKABLE = ("depth", "stages.sub_flow.reads_stages", "stages.call", "stages.af
 
 
 def reach_problems(spec) -> list[str]:
-    """For a spec with later fields (later_fields), whose other rules only tamma's checker applies: the sub-flow
-    reads rule (SubFlows.cs:76), and for a routed spec the replaced fields (Routes.cs:553-561), ValidateReadsStages'
+    """For a spec with later fields (later_fields), whose other rules only tamma's checker applies: the rules of
+    accepts_open_findings (_accepts_on_fail, _accepts_problems), the sub-flow reads rule (SubFlows.cs:76), and for
+    a routed spec the replaced fields (Routes.cs:553-561), ValidateReadsStages'
     rules and the reach rule (Routes.cs:795-809), all at b36f4da7. [] for a spec without routes, or one this module
     cannot read, which tamma's checker reports, except what it cannot walk at all (UNWALKABLE)."""
     try:
@@ -591,10 +657,10 @@ def reach_problems(spec) -> list[str]:
         return [f"catalog spec JSON is invalid: {e}"] if str(e) in UNWALKABLE else []
     if not raw.get("stages"):
         return []
-    errors = _mixed_reads(raw)  # ValidateSubFlows (CatalogFlowPolicy.cs:570) comes before UsesRoutes decides
+    errors = _accepts_on_fail(raw) + _mixed_reads(raw)  # ValidateSubFlows (CatalogFlowPolicy.cs:570) comes before UsesRoutes decides
     if not uses_routes(raw):
         return errors
-    errors += _replaced_fields(raw)
+    errors += _replaced_fields(raw) + _accepts_problems(raw)
     stages = [Stage(s) for s in raw["stages"]]
     if len({s.id for s in stages}) == len(stages):
         # The other graph rules are tamma's to apply to such a spec; ValidateReadsStages' and the reach rule stay.
@@ -716,6 +782,15 @@ def _key_name(stage: Stage, key: str) -> str:
     return f"choice {list(stage.choices or {}).index(key) + 1}"
 
 
+def _route_name(stage: Stage, key: str, n: int) -> str:
+    """The stage's `n`th route for a message, also when its key is a sub-flow's ending or not one the stage declares."""
+    if key in RESERVED or (stage.sub_flow and key in CHILD_ENDINGS):
+        return f"routes.{key}"  # the engine's own names
+    if key in declared_keys(stage):
+        return f"the route of {_key_name(stage, key)}"
+    return f"route {n}"  # an ending the child flow declares: its name is a definition's own value
+
+
 def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str]) -> None:
     stage = stages[index]
     loops = raw.get("loops") or {}
@@ -791,6 +866,8 @@ def _validate_stage(raw: dict, stages: list[Stage], index: int, errors: list[str
         if stage.only_on_fail and route.kind not in ("next", "escalate", "halt"):
             error(f"{at}: an only_on_fail stage only goes to next, escalate or halt")
             return
+        if route.accepts and not by_person:  # CatalogFlowPolicy.Routes.cs:743 at 5d2dfb92
+            error(f"{at}: {ONLY_A_PERSON_ACCEPTS}")
         # A step that did not succeed must not become a finished run without a person's say.
         completes = (_complete_outcome(raw, route.target) if route.kind == "end"
                      else route.kind == "next" and next_normal(stages, index) == END)
@@ -909,9 +986,10 @@ def graph_keys(stage: Stage) -> list:
     return keys + declared_keys(stage)
 
 
-def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
+def edges_of(stages: list[Stage], index: int, unasked: bool = False) -> tuple[set, set]:
     """EdgesOf (CatalogFlowPolicy.Routes.cs:914-1009 at b36f4da7), its Ran and NotRan: every stage the run can go
-    to after a step that ran, and after one that did not start, and END."""
+    to after a step that ran, and after one that did not start, and END. With `unasked`, without the ways back that a
+    person picks (StageEdges.Unasked, :1098 and :1165-1170 at 5d2dfb92)."""
     stage = stages[index]
     ran_edges: set = set()
     not_ran: set = set()
@@ -919,7 +997,9 @@ def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
         return {END}, set()
     fired: set = set()
 
-    def to(target: int, ran: bool) -> None:
+    def to(target: int, ran: bool, by_person: bool = False) -> None:
+        if unasked and by_person and target <= index:
+            return
         # Without a start, an undo is entered only for earlier work (:958).
         if stage.per_target and target != END and stages[target].only_on_fail:
             ran = True
@@ -934,7 +1014,7 @@ def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
         fired.add((key, ran))
         route = stage.route_for(key)
         if route is not None:
-            add(route, key, ran)
+            add(route, key, ran, key in (stage.choices or {}))
         elif key == PASS:
             add(Route("next"), key, ran)
         elif key == NEEDS_APPROVAL and not stage.only_on_fail:
@@ -944,13 +1024,13 @@ def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
         else:
             to(END, ran)
 
-    def add(route: Route, key: str, ran: bool) -> None:
+    def add(route: Route, key: str, ran: bool, by_person: bool = False) -> None:
         if route.kind == "next":
             to(next_in_undo(stages, index) if stage.only_on_fail else next_normal(stages, index), ran)
         elif route.kind == "goto":
-            to(_index(stages, route.target), ran)
+            to(_index(stages, route.target), ran, by_person)
             if route.other is not None:
-                add(route.other, key, ran)
+                add(route.other, key, ran, by_person)
             elif route.loop is None:
                 pass
             elif key == FAILED:
@@ -960,7 +1040,7 @@ def edges_of(stages: list[Stage], index: int) -> tuple[set, set]:
         elif route.kind == "ask":
             if route.choices is not None:
                 for choice in route.choices.values():
-                    add(choice, CHOICE, ran)
+                    add(choice, CHOICE, ran, True)
             else:
                 to(END, ran)
             undo = undo_of(stages, stage)
@@ -1116,8 +1196,9 @@ def keeps_going(raw: dict, stages: list[Stage], index: int, route: Route | None)
     end the run (escalate, halt, end; a next or goto with no stage from there on that always runs; a goto to an
     only_on_fail stage, which undoes and ends; a loop with a max whose else is one of these, or that has none), nor
     a retry of a step with a hash to match: whether its lock has an approval (MatchProblem,
-    CatalogFlowPolicy.Hashes.cs:77) is in the run, which this module does not read, so the person decides."""
-    if route is None:
+    CatalogFlowPolicy.Hashes.cs:77) is in the run, which this module does not read, so the person decides. Nor a
+    route that accepts open findings (engine 23, Routes.cs:513 at 5d2dfb92), whatever its loop has left."""
+    if route is None or route.accepts:
         return False
     if route.kind == "ask":
         return True
@@ -1209,8 +1290,10 @@ def may_keep_going(raw: dict, stages: list[Stage], index: int, route: Route | No
     So a plain retry passes on a sub-flow, and on a failed route whose tries are mostly used up by then.
     Of RepeatsAChange (:514, :993) only a goto to the stage itself is mirrored; a longer way back over a stage that changes something passes
     here. tamma's checker refuses it in a version that declares engine 20 or later (OrchestratorRepeatProblems,
-    :928-933); in an older one the run leaves that choice to the person."""
-    if route is None:
+    :928-933); in an older one the run leaves that choice to the person.
+    A route that accepts open findings (engine 23, :513 at 5d2dfb92) is always the person's; one whose else does is
+    not, while a round is left."""
+    if route is None or route.accepts:
         return False
     if route.kind == "ask":  # :505
         return True
@@ -1230,10 +1313,11 @@ def may_keep_going(raw: dict, stages: list[Stage], index: int, route: Route | No
     return False  # :515: end, escalate, halt
 
 
-def _idle_asks(raw: dict, stages: list[Stage], index: int, route: Route | None, key: str) -> int:
-    """How many marked asks on this route, its elses and its choices have no choice the Orchestrator can ever pick."""
+def _idle_asks(raw: dict, stages: list[Stage], index: int, route: Route | None, key: str) -> list[bool]:
+    """The marked asks on this route, its elses and its choices that have no choice the Orchestrator can ever pick: for
+    each, whether one of its choices, an else there included, accepts open findings."""
     if route is None:
-        return 0
+        return []
     found = _idle_asks(raw, stages, index, route.other, key)
     if route.kind != "ask":
         return found
@@ -1244,9 +1328,13 @@ def _idle_asks(raw: dict, stages: list[Stage], index: int, route: Route | None, 
     choices = route.choices if route.choices is not None else {CHOICE_RETRY: Route("retry"), CHOICE_ABORT: Route("escalate")}
     if route.orchestrator and (persons or not any(
             c.lower() != CHOICE_ABORT and may_keep_going(raw, stages, index, r) for c, r in choices.items())):
-        found += 1
+        found = [*found, any(_accepts_on_the_way(r) for r in choices.values())]
     # An ask behind a choice has the key of a picked route (ChoiceKey, :45), whatever led to the first one.
-    return found + sum(_idle_asks(raw, stages, index, r, CHOICE) for r in choices.values())
+    return found + [a for r in choices.values() for a in _idle_asks(raw, stages, index, r, CHOICE)]
+
+
+def _accepts_on_the_way(route: Route | None) -> bool:
+    return route is not None and (route.accepts or _accepts_on_the_way(route.other))
 
 
 def idle_marks(spec) -> list[str]:
@@ -1261,15 +1349,10 @@ def idle_marks(spec) -> list[str]:
     out = []
     for i, stage in enumerate(stages):
         for n, (key, route) in enumerate((stage.routes or {}).items(), 1):
-            if key in RESERVED or (stage.sub_flow and key in CHILD_ENDINGS):
-                at = f"routes.{key}"  # the engine's own names
-            elif key in declared_keys(stage):
-                at = f"the route of {_key_name(stage, key)}"
-            else:
-                at = f"route {n}"  # an ending the child flow declares: its name is a definition's own value
-            out += [f"stage {i + 1}: {at}: answers is orchestrator, but every choice of this ask is always the person's; "
-                    "leave answers out, or add a choice that keeps the run going within its limits"
-                    ] * _idle_asks(raw, stages, i, route, key)
+            out += [f"stage {i + 1}: {_route_name(stage, key, n)}: answers is orchestrator, but every choice of this ask "
+                    "is always the person's; "
+                    f"leave answers out, or add a choice {f'without {ACCEPTS} ' if accepts else ''}that keeps the run going within its limits"
+                    for accepts in _idle_asks(raw, stages, i, route, key)]
     return out
 
 
@@ -1284,19 +1367,78 @@ def engine_fields(catalog: dict) -> dict[str, int]:
     return out
 
 
-def _orchestrator_ask(route) -> bool:
-    """HasOrchestratorAsk (CatalogFlowPolicy.Routes.cs:817-819): an ask on this route, its else or a choice has `answers`."""
-    if not isinstance(route, dict):
+# The fields under a route key, which a flow names itself: a table path cannot be looked up as written. tamma's
+# HasOpenEndedAsk, HasQuestions, NextFlowsIn, HasOrchestratorAsk and HasAcceptsOpenFindings (at 5d2dfb92). A field with a
+# wrong value counts too; the version is refused for that anyway.
+ROUTE_FIELDS = {
+    ASK_TIMEOUT_FIELD: lambda r: _asks(r, "timeout"),
+    ASK_QUESTIONS_FIELD: lambda r: _asks(r, "questions_from"),
+    NEXT_FLOW_FIELD: lambda r: _has(r, "next_flow"),
+    ANSWERS_FIELD: lambda r: _asks(r, "answers"),
+    ACCEPTS_FIELD: lambda r: _has(r, ACCEPTS),
+}
+
+
+def _loop_without_max(spec: dict) -> bool:
+    """CatalogFlowPolicy.cs:620 at 5d2dfb92: a loop whose max is left out or null."""
+    loops = spec.get("loops")
+    return isinstance(loops, dict) and any(isinstance(l, dict) and l.get("max") is None for l in loops.values())
+
+
+def _flow_per_target(spec: dict) -> bool:
+    """RunsFlowPerTarget: a stage with both for_each and sub_flow."""
+    return any(isinstance(s, dict) and s.get("for_each") is not None and s.get("sub_flow") is not None for s in _stages(spec))
+
+
+DELIVERY_CALLS = ("push", "open_pull_request", "merge", "merge_pull_request")
+
+
+def _revises_a_delivery(spec: dict) -> bool:
+    """StageGraph.RevisesADelivery (CatalogFlowPolicy.Routes.cs:1013 at 5d2dfb92): the revise route of a push, a pull
+    request or a merge (ChangeOf, :913-921) goes back, and the run comes to that stage again with nobody asked. In a
+    valid version only that route may do so; False for a spec this module cannot read."""
+    def delivers(s) -> bool:
+        call = s.get("call") if isinstance(s, dict) else None
+        return (isinstance(call, dict) and call.get("type") == "git_action" and call.get("key") in DELIVERY_CALLS
+                and isinstance(s.get("routes"), dict) and "revise" in s["routes"]
+                and s.get("for_each") is None and s.get("sub_flow") is None)
+    if not any(delivers(s) for s in _stages(spec)):
         return False
-    ask = route.get("ask")
-    return (isinstance(ask, dict) and "answers" in ask) or _orchestrator_ask(route.get("else")) or (
-        isinstance(ask, dict) and isinstance(ask.get("choices"), dict) and any(_orchestrator_ask(r) for r in ask["choices"].values()))
+    try:
+        raw = read(spec)
+    except Invalid:
+        return False
+    stages = [Stage(s) for s in raw["stages"]]
+
+    def ways(at: int) -> set:
+        ran, not_ran = edges_of(stages, at, unasked=True)
+        return ran | not_ran | ({next_normal(stages, at)} if stages[at].when else set())
+
+    for i, stage in enumerate(stages):
+        route = stage.routes.get(REVISE) if delivers(stage.raw) else None
+        while route is not None and route.kind == "goto":
+            to = _index(stages, route.target)
+            if 0 <= to <= i and i in _walk(to, ways):
+                return True
+            route = route.other
+    return False
+
+
+# The entries of tamma's engine table that name no literal path, by how a spec uses them.
+SHAPE_FIELDS = {LOOP_WITHOUT_MAX_FIELD: _loop_without_max, FLOW_PER_TARGET_FIELD: _flow_per_target,
+                REVISE_DELIVERY_FIELD: _revises_a_delivery}
+
+
+def _stages(spec: dict) -> list:
+    return spec["stages"] if isinstance(spec.get("stages"), list) else []
 
 
 def fields_used(spec: dict) -> set[str]:
-    """The catalog spec fields RequiredEngine counts: a top field when not null, a stage field as tamma reads it."""
+    """The catalog spec fields RequiredEngine counts and this module knows (KNOWN_ENGINES): a top field when not null, a
+    stage field as tamma reads it. The other later fields are literal paths, which tools/features.py looks up."""
     used = {f for f in ("loops", "outcomes") if spec.get(f) is not None}
-    for s in spec.get("stages") if isinstance(spec.get("stages"), list) else []:
+    used |= {f for f, has in SHAPE_FIELDS.items() if has(spec)}
+    for s in _stages(spec):
         if not isinstance(s, dict):
             continue
         for f in ("reads_stages", "on_fail", "result", "routes", "choices"):
@@ -1305,9 +1447,8 @@ def fields_used(spec: dict) -> set[str]:
         for f in ("only_on_fail", "finally"):
             if s.get(f) is True:
                 used.add(f"stages.{f}")
-        # CatalogFlowPolicy.cs:619, BrainEngine.SpecAskAnswers
-        if isinstance(s.get("routes"), dict) and any(_orchestrator_ask(r) for r in s["routes"].values()):
-            used.add(ANSWERS_FIELD)
+        if isinstance(s.get("routes"), dict):
+            used |= {f for f, has in ROUTE_FIELDS.items() if any(has(r) for r in s["routes"].values())}
     return used
 
 
@@ -1353,6 +1494,12 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
     all; [] for a readable one without routes (the older rules are checked elsewhere). Also, from engine 22
     on, a mark that does nothing (idle_marks), which tamma itself accepts. With `table` (engine_fields of tamma's catalog), also a `requires.engine` below what its fields need."""
     out = []
+
+    def engine_problem(parsed: dict) -> list[str]:
+        need = required_engine(parsed, table or KNOWN_ENGINES)
+        return ([f"routes: requires.engine is >={have}, but its catalog spec uses fields from engine {need}"]
+                if have is not None and have < need else [])
+
     have = declared_engine(doc)
     idle = idle_marks if have is not None and have >= IDLE_MARKS_ENGINE else lambda _: []
     if not isinstance((doc.get("customProperties") or {}).get("tamma:catalogSpec"), (dict, str, type(None))):
@@ -1364,6 +1511,10 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
         if later_fields(spec):
             # Fields of engine 6 and later: tamma's checker, in the product check, applies the other rules.
             out += [f"routes: {e}" for e in reach_problems(spec) + idle(spec)]
+            try:
+                out += engine_problem(read(spec))
+            except Invalid:
+                pass  # reach_problems, or tamma's checker, reports it
             continue
         try:
             parsed = read(spec)
@@ -1371,17 +1522,16 @@ def findings(doc: dict, table: dict[str, int] | None = None) -> list[str]:
             out.append(f"routes: catalog spec JSON is invalid: {e}")  # tamma's first error, with or without routes
             continue
         if not uses_routes(parsed):
+            out += [f"routes: {e}" for e in _accepts_on_fail(parsed)]
             continue  # the older rules are checked elsewhere
         out += [f"routes: {e}" for e in validate(parsed) or idle(parsed)]
-        need = required_engine(parsed, table or KNOWN_ENGINES)
-        if have is not None and have < need:
-            out.append(f"routes: requires.engine is >={have}, but its catalog spec uses fields from engine {need}")
+        out += engine_problem(parsed)
     return out
 
 
 def catalog_problems(catalog: dict) -> list[str]:
     """What is wrong with the engines this module expects (KNOWN_ENGINES), by tamma's own catalog. A field the
-    catalog does not name yet (a tamma before R1, or before #826) has nothing to compare."""
+    catalog does not name yet (a tamma before R1, #826 or #889) has nothing to compare."""
     table = engine_fields(catalog)
     if not any(f in table for f in R1_FIELDS):
         return []  # a tamma before R1: nothing to compare
