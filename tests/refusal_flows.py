@@ -28,7 +28,7 @@ def follow(spec, stubs, taken_routes=None):
     """How a run with these stubs ends: (the end, what took it there: result, gate, ask, timed_out or failed; the stages)."""
     stages = {s["stage_id"]: s for s in spec["stages"]}
     order = list(stages)
-    visits, counts, path, tries = {}, {}, [], 0
+    visits, counts, path, tries = {}, {}, [], {}
 
     def stub(sid, kind):
         entry = stubs.get(sid, {})
@@ -85,10 +85,10 @@ def follow(spec, stubs, taken_routes=None):
             key = status
         else:
             key = receipt.get("report", {}).get(s["output"]["result_from"], s["result"][0])
-        if key == "failed" and tries < s["max_retries"]:  # the cell tries again by itself first
-            tries += 1
+        # The cell tries again by itself first, but gives a stage those tries only once: after a choice it gets one.
+        if key == "failed" and tries.get(at, 0) < s["max_retries"]:
+            tries[at] = tries.get(at, 0) + 1
             continue
-        tries = 0
         at, by = take(at, taken[key], "result" if status == "succeeded" else key, (key,))
     return at[0], by, path
 
