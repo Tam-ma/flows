@@ -4,6 +4,7 @@ Only another flow starts them, so the runner records nothing for them alone. The
 tamma's bridge document gives ("The two flows"): each case in expected/brain/<flow>/cases.json is followed along the
 flow's own routes to the way it ends, and every way to the outcomes that matter is looked at, not only the cases' ones."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -180,6 +181,18 @@ class Contract:
             self.assertFalse({"call", "after", "action_key", "sub_flow", "for_each"} & s.keys(), s["stage_id"])
             self.assertLessEqual(set(s.get("allowed_tools", [])), reads | {"bash"} if s.get("read_only") else reads, s["stage_id"])
 
+    def test_a_step_is_given_every_stage_its_brief_reads(self):
+        """A step sees only the stages in reads_stages. One its brief names but that list leaves out is silently absent."""
+        for s in self.spec["stages"]:
+            named = set(re.findall(r"`([^`]+)`", s.get("brief", ""))) & set(self.stages)
+            if s["kind"] == "work":
+                self.assertEqual(named, set(s.get("reads_stages", [])), s["stage_id"])
+
+    def test_every_step_is_read_only(self):
+        for s in self.spec["stages"]:
+            if s["kind"] == "work":
+                self.assertIs(s.get("read_only"), True, s["stage_id"])
+
     def test_a_wait_for_the_person_has_no_deadline(self):
         for s in self.spec["stages"]:
             self.assertNotIn("timeout_seconds", s)
@@ -204,7 +217,7 @@ class Contract:
         self.assertEqual(self.doc["requires"], {"engine": self.ENGINE})
         self.assertIn("refusal-flows", self.doc["customProperties"][ft.BRAIN_KEY])
         self.assertIn("desktop", self.doc["customProperties"]["tamma:pools"])
-        self.assertIn(self.FLOW, json.loads((ROOT / "enabled.json").read_text("utf-8"))["brain"])
+        self.assertIs(json.loads((ROOT / "enabled.json").read_text("utf-8"))["brain"][self.FLOW], False)
         self.assertIn("refusal-flows", json.loads((ROOT / "engine-features.json").read_text("utf-8"))["features"])
 
     def test_every_case_ends_as_it_says(self):
