@@ -25,7 +25,6 @@
       ],
       "outcomes": {
         "completed": "complete",
-        "nothing_to_do": "complete",
         "person_must_act": "escalate"
       },
       "loops": {
@@ -400,7 +399,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "deploy.dev",
-          "human_approval_question": "Deploy the pull request's preview in 'Preview plan' by running exactly its command? Stop deploys nothing.",
+          "human_approval_question": "Deploy the pull request's preview in 'Preview plan' by running exactly its command? It replaces an older preview of this pull request when one is running. Stop deploys nothing.",
           "timeout": "none",
           "choices": {
             "go": "Deploy it",
@@ -411,9 +410,7 @@
             "stop": {
               "goto": "report"
             },
-            "failed": {
-              "goto": "report"
-            }
+            "failed": "escalate"
           },
           "max_retries": 0,
           "binds": "plan"
@@ -497,8 +494,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Open the preview's address and confirm it serves the head commit of plan_preview, from a version endpoint, a header or the page itself. Run each smoke check of the plan. A check that cannot run fails. Keep every reading with its source and time. Reads from `plan_preview`: `commit`, `url`, `checks`; from `deploy_preview`: `ran`. Reply data: `serves` (string): the commit the preview serves; always present; `readings` (list of (check, passed: boolean, evidence, at)): each smoke check; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the preview does not serve the head commit, or a smoke check fails.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Open the preview's address and confirm it serves the head commit of plan_preview, from a version endpoint, a header or the page itself. Run each smoke check of the plan. A check that cannot run fails. Keep every reading with its source and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_preview`: `commit`, `url`, `checks`; from `deploy_preview`: `ran`. Reply data: `check` (confirmed | unknown): the reported result; always present; `serves` (string): the commit the preview serves; always present; `readings` (list of (check, passed: boolean, evidence, at)): each smoke check; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the preview does not serve the head commit, or a smoke check fails.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "serves is the plan's commit",
             "Every check has a reading",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -511,6 +509,20 @@
           "routes": {
             "failed": {
               "goto": "report_failed"
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_preview",
+                    "loop": "person"
+                  },
+                  "abort": "escalate"
+                }
+              }
             },
             "denied": {
               "ask": {
@@ -525,6 +537,21 @@
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -619,9 +646,7 @@
             "stop": {
               "goto": "report"
             },
-            "failed": {
-              "goto": "report"
-            }
+            "failed": "escalate"
           },
           "max_retries": 0,
           "binds": "comment"
@@ -649,6 +674,9 @@
             "pass": "next",
             "failed": {
               "goto": "confirm_comment"
+            },
+            "blocked": {
+              "goto": "report"
             },
             "hash_changed": {
               "ask": {
@@ -801,7 +829,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: for a deploy, the preview's address, the commit it runs, each smoke check and the comment's link; for a removal request, that the preview is still running, its id when known and how a person removes it by the recorded procedure, since this version removes none; or why nothing was done (already up to date, nothing to remove, the pull request not open, or the person stopped). The `ending` is done when the run deployed or removed a preview, nothing_to_do when find_existing found nothing to do, and person_must_act when a person must still act on the preview. Reads from `scope_preview`: `pr`, `mode`, `open_questions`; from `find_existing`: `next_step`, `preview`, `preview_environment_id`, `why`, `open_questions`; from `plan_preview`: `removal` (absent unless a deploy was planned); from `check_preview`: `serves`, `readings`, `open_questions` (absent unless a preview was deployed); from `confirm_comment`: `posted`, `comment_url`, `open_questions` (absent unless a comment was posted). Reply data: `ending` (done | nothing_to_do | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Preview', 'Checks', 'Comment or removal', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: for a deploy, the preview's address, the commit it runs, each smoke check, the preview id deploy_preview reported (so a person can remove it even when no comment was posted) and the comment's link. When posting the comment was blocked, because this Desktop cannot post it (tracker_action.unsupported), keep the comment exactly as compose_comment wrote it, with the pull request it is for, in the 'Comment draft' section, give that reason, say plainly that Tamma did not post it, and end person_must_act; for a removal request, that the preview is still running, its id when known and how a person removes it by the recorded procedure, since this version removes none; or why nothing was done (a step failed or was refused, or the person stopped). The `ending` is done when the run deployed or removed a preview, find_existing found nothing to do, or the person stopped it before anything ran, and person_must_act when a person must still act on the preview or a step failed or was refused. Reads from `scope_preview`: `pr`, `mode`, `open_questions`; from `find_existing`: `next_step`, `preview`, `preview_environment_id`, `why`, `open_questions`; from `plan_preview`: `removal` (absent unless a deploy was planned); from `deploy_preview`: `preview_environment_id` (absent unless a preview was deployed); from `compose_comment`: `comment` (absent unless a comment was written); from `check_preview`: `serves`, `readings`, `open_questions` (absent unless a preview was deployed); from `confirm_comment`: `posted`, `comment_url`, `open_questions` (absent unless a comment was posted). Reply data: `ending` (done | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Preview', 'Checks', 'Comment or removal', 'Comment draft', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every unknown and open question of the steps it reads is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -811,12 +839,13 @@
             "scope_preview",
             "find_existing",
             "plan_preview",
+            "deploy_preview",
+            "compose_comment",
             "check_preview",
             "confirm_comment"
           ],
           "result": [
             "done",
-            "nothing_to_do",
             "person_must_act"
           ],
           "output": {
@@ -824,7 +853,6 @@
               "ending": {
                 "enum": [
                   "done",
-                  "nothing_to_do",
                   "person_must_act"
                 ]
               }
@@ -872,9 +900,6 @@
               }
             },
             "done": "complete",
-            "nothing_to_do": {
-              "end": "nothing_to_do"
-            },
             "person_must_act": {
               "end": "person_must_act"
             }

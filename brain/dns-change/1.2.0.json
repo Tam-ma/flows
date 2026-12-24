@@ -24,6 +24,10 @@
         "plan",
         "ttl"
       ],
+      "outcomes": {
+        "completed": "complete",
+        "person_must_act": "escalate"
+      },
       "loops": {
         "recheck": {},
         "replan": {},
@@ -535,10 +539,10 @@
           "recommended_tier": "balanced",
           "proof_kind": "action_done",
           "max_retries": 0,
-          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the lower_ttl command of `plan_dns`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl)): each record's TTL as the provider gave it just before this step lowered it; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "brief": "This step runs dns.apply by the recorded procedure. Run exactly the lower_ttl command of `plan_dns`, as approved, and nothing else. It changes the TTL alone: no value, no other record and no zone, and it removes no record set. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended. Report in old_ttls each record's TTL as plan_dns's before gives it, for the records the command lowers, and lowered_to, the TTL the command sets. Reads from `plan_dns`: `commands`, `before`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `old_ttls` (list of (name, type, ttl, lowered_to)): each lowered record's TTL as plan_dns's before gives it, and the TTL it was lowered to; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
           "acceptance_checks": [
             "ran holds exactly the approved command",
-            "old_ttls holds every record the command lowered",
+            "old_ttls holds every record the command lowered, with its TTL from plan_dns's before",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
@@ -606,8 +610,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the lowered TTL with the values of before, then wait the old TTL of plan_dns out from that time. Record each reading with its server and time. Reads from `plan_dns`: `before`, `waits`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `waited_until` (string (time)): when the old TTL ran out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server still answers the old TTL after the wait, or answers other values.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the lowered TTL with the values of before, then wait the old TTL of plan_dns out from that time. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `before`, `waits`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `waited_until` (string (time)): when the old TTL ran out; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server still answers the old TTL after the wait, or answers other values.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers the lowered TTL",
             "waited_until is the old TTL after the last server answered",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -634,13 +639,46 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "report": {
-                    "goto": "report"
+                  "stop": {
+                    "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "wait_ttl",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -677,12 +715,11 @@
                 "timeout": "none",
                 "reason": "plan_changed_after_approval",
                 "choices": {
-                  "again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
-                  },
                   "stop": {
                     "goto": "record_ttl"
+                  },
+                  "abort": {
+                    "goto": "report"
                   }
                 }
               }
@@ -692,13 +729,11 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
-                  "report": {
-                    "goto": "report"
+                  "stop": {
+                    "goto": "record_ttl"
                   },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
+                  "abort": {
+                    "goto": "report"
                   }
                 }
               }
@@ -718,8 +753,9 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the values of after, waiting up to the plan's propagation time. Then check each service through the name: it answers on its port, and a certificate it serves is valid for the name. Also ask a few public resolvers and record what they answer, as information: they may still hold the old values until the lowered TTL runs out. Reads from `plan_dns`: `after`, `waits`; from `apply_record`: `ran`, `change_id`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each authoritative reading; always present; `health` (list of (name, port, answers: boolean, certificate_valid, at)): each service checked through the name; empty for a delete; `public` (list of (resolver, name, values: list of string, at)): what public resolvers answered; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server does not answer the new values in time, or a service fails through the name.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record until all answer the values of after, waiting up to the plan's propagation time. Then check each service through the name: it answers on its port, and a certificate it serves is valid for the name. Also ask a few public resolvers and record what they answer, as information: they may still hold the old values until the lowered TTL runs out. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `after`, `waits`; from `apply_record`: `ran`, `change_id`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each authoritative reading; always present; `health` (list of (name, port, answers: boolean, certificate_valid, at)): each service checked through the name; empty for a delete; `public` (list of (resolver, name, values: list of string, at)): what public resolvers answered; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server does not answer the new values in time, or a service fails through the name.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers every value of after",
             "Every service answers through the name",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -739,13 +775,46 @@
                 "reason": "action_denied",
                 "choices": {
                   "retry": "retry",
-                  "report": {
-                    "goto": "report"
+                  "stop": {
+                    "goto": "record_ttl"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "confirmed": "next",
+            "unknown": {
+              "ask": {
+                "timeout": "none",
+                "reason": "could_not_check",
+                "choices": {
+                  "check_again": {
+                    "goto": "check_propagation",
+                    "loop": "person"
+                  },
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -774,27 +843,17 @@
           },
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "final_ttl_not_set",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             },
             "hash_changed": {
               "ask": {
                 "timeout": "none",
                 "reason": "plan_changed_after_approval",
                 "choices": {
-                  "again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
-                  },
                   "stop": {
+                    "goto": "record_ttl"
+                  },
+                  "abort": {
                     "goto": "report"
                   }
                 }
@@ -805,13 +864,11 @@
                 "timeout": "none",
                 "reason": "action_denied",
                 "choices": {
-                  "report": {
-                    "goto": "report"
+                  "stop": {
+                    "goto": "record_ttl"
                   },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
+                  "abort": {
+                    "goto": "report"
                   }
                 }
               }
@@ -831,8 +888,9 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record and confirm it answers the values of after with the final TTL. Record each reading with its server and time. Reads from `plan_dns`: `after`; from `restore_ttl`: `ran`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers other values or another TTL.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record and confirm it answers the values of after with the final TTL. Record each reading with its server and time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `plan_dns`: `after`; from `restore_ttl`: `ran`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers other values or another TTL.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers the values and TTL of after",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -842,18 +900,24 @@
             "restore_ttl"
           ],
           "routes": {
-            "pass": {
+            "failed": {
               "goto": "report"
             },
-            "failed": {
+            "confirmed": {
+              "goto": "report"
+            },
+            "unknown": {
               "ask": {
                 "timeout": "none",
-                "reason": "final_ttl_not_set",
+                "reason": "could_not_check",
                 "choices": {
-                  "report": {
-                    "goto": "report"
+                  "check_again": {
+                    "goto": "check_final",
+                    "loop": "person"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -865,11 +929,25 @@
                   "retry": "retry",
                   "report": {
                     "goto": "report"
-                  },
-                  "abort": "escalate"
+                  }
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -883,7 +961,7 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The run stops before the record change. Record what the TTL must go back to: for each record lower_ttl lowered, its old TTL exactly as lower_ttl recorded it, and the command of the recorded procedure that sets it, from plan_dns's procedure. Report `ttl_back`: needed when lower_ttl lowered any record; none when it did not run. This record stands on its own: it does not change when the plan does. Reads from `lower_ttl`: `ran`, `old_ttls` (absent when the TTL was not lowered); from `plan_dns`: `procedure` (absent when the run stopped before the plan). Reply data: `ttl_back` (needed | none): the reported result; always present; `ttls` (list of (name, type, ttl)): each record's TTL to put back; empty when none; `commands` (list of string): the commands that set each TTL back, from the recorded procedure; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'TTL to put back' with the sections 'Records', 'Commands'. Return `failed` when lower_ttl ran but recorded no old TTL.",
+          "brief": "The run stops before the final TTL is set. Record what the TTL must go back to: for each record lower_ttl lowered, its old TTL exactly as lower_ttl recorded it, and the command of the recorded procedure that sets it, from plan_dns's procedure. Report `ttl_back`: needed when lower_ttl lowered any record; none when it did not run. This record stands on its own: it does not change when the plan does. Reads from `lower_ttl`: `ran`, `old_ttls` (absent when the TTL was not lowered); from `plan_dns`: `procedure` (absent when the run stopped before the plan). Reply data: `ttl_back` (needed | none): the reported result; always present; `ttls` (list of (name, type, ttl)): each record's TTL to put back; empty when none; `commands` (list of string): the commands that set each TTL back, from the recorded procedure; empty when none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'TTL to put back' with the sections 'Records', 'Commands'. Return `failed` when lower_ttl ran but recorded no old TTL.",
           "acceptance_checks": [
             "ttls holds exactly old_ttls of lower_ttl",
             "No credential is in the commands",
@@ -916,31 +994,11 @@
             "failed": {
               "ask": {
                 "timeout": "none",
-                "answers": "orchestrator",
-                "reason": "step_failed",
+                "reason": "ttl_not_recorded",
                 "choices": {
-                  "retry": {
-                    "goto": "record_ttl",
-                    "loop": "step_retries",
-                    "else": {
-                      "ask": {
-                        "timeout": "none",
-                        "reason": "step_failed",
-                        "choices": {
-                          "retry": {
-                            "goto": "record_ttl",
-                            "loop": "person",
-                            "reset": [
-                              "step_retries"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report"
-                          },
-                          "abort": "escalate"
-                        }
-                      }
-                    }
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
                   }
                 }
               }
@@ -953,8 +1011,7 @@
                   "retry": "retry",
                   "report": {
                     "goto": "report"
-                  },
-                  "abort": "escalate"
+                  }
                 }
               }
             },
@@ -970,7 +1027,7 @@
           "role": "orchestrator",
           "kind": "gate",
           "human_approval_action": "dns.apply",
-          "human_approval_question": "The run stops before the record change, but the TTL was lowered. Put each TTL back to the value in 'TTL to put back', which lower_ttl recorded, by running exactly its commands? Leave it keeps the lowered TTL; a person then sets it.",
+          "human_approval_question": "The run stops before the final TTL is set, and the TTL is still lowered. Put each TTL back to the value in 'TTL to put back', which lower_ttl recorded, by running exactly its commands? Leave it keeps the lowered TTL; a person then sets it.",
           "timeout": "none",
           "choices": {
             "go": "Put it back",
@@ -981,20 +1038,10 @@
             "leave": {
               "goto": "report"
             },
-            "failed": {
-              "goto": "report"
-            }
+            "failed": "escalate"
           },
           "max_retries": 0,
-          "binds": "ttl",
-          "when": [
-            {
-              "stage": "record_ttl",
-              "in": [
-                "needed"
-              ]
-            }
-          ]
+          "binds": "ttl"
         },
         {
           "stage_id": "put_ttl_back",
@@ -1020,45 +1067,15 @@
           "hash": {
             "match": "ttl"
           },
-          "when": [
-            {
-              "stage": "record_ttl",
-              "in": [
-                "needed"
-              ]
-            }
-          ],
           "routes": {
             "failed": {
-              "ask": {
-                "timeout": "none",
-                "reason": "ttl_not_put_back",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate"
-                }
-              }
+              "goto": "report"
             },
             "hash_changed": {
               "goto": "report"
             },
             "denied": {
-              "ask": {
-                "timeout": "none",
-                "reason": "action_denied",
-                "choices": {
-                  "report": {
-                    "goto": "report"
-                  },
-                  "abort": "escalate",
-                  "plan_again": {
-                    "goto": "plan_dns",
-                    "loop": "person"
-                  }
-                }
-              }
+              "goto": "report"
             }
           }
         },
@@ -1075,8 +1092,9 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 0,
-          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record of record_ttl and confirm it answers that TTL, with the values it had before the run. Record each reading with its server and time. Reads from `record_ttl`: `ttls`. Reply data: `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers another TTL.",
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Ask every authoritative name server for each record of record_ttl and confirm it answers that TTL. Record each reading with its server, the values it answers and the time. Report `check`: confirmed when every reading was taken and holds; unknown when a server, service or source could not be read in full, listing what was not read in open_questions; a reading not taken is never confirmed. Reads from `record_ttl`: `ttls`. Reply data: `check` (confirmed | unknown): the reported result; always present; `readings` (list of (server, name, values: list of string, ttl, at)): each reading; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a server answers another TTL.",
           "acceptance_checks": [
+            "check is confirmed only when every reading was taken",
             "Every authoritative server answers each TTL of record_ttl",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -1084,24 +1102,23 @@
           "reads_stages": [
             "record_ttl"
           ],
-          "when": [
-            {
-              "stage": "record_ttl",
-              "in": [
-                "needed"
-              ]
-            }
-          ],
           "routes": {
             "failed": {
+              "goto": "report"
+            },
+            "confirmed": "next",
+            "unknown": {
               "ask": {
                 "timeout": "none",
-                "reason": "ttl_not_back",
+                "reason": "could_not_check",
                 "choices": {
-                  "report": {
-                    "goto": "report"
+                  "check_again": {
+                    "goto": "check_ttl_back",
+                    "loop": "person"
                   },
-                  "abort": "escalate"
+                  "abort": {
+                    "goto": "report"
+                  }
                 }
               }
             },
@@ -1113,11 +1130,25 @@
                   "retry": "retry",
                   "report": {
                     "goto": "report"
-                  },
-                  "abort": "escalate"
+                  }
                 }
               }
             }
+          },
+          "result": [
+            "confirmed",
+            "unknown"
+          ],
+          "output": {
+            "report": {
+              "check": {
+                "enum": [
+                  "confirmed",
+                  "unknown"
+                ]
+              }
+            },
+            "result_from": "check"
           }
         },
         {
@@ -1131,9 +1162,10 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the change from the earlier steps' results alone: each record before and after with its TTL, when each command ran, what every authoritative server answered, the health of each service through the name, and what public resolvers still answered; or why nothing changed (the target was not ready, the change set would delete or replace a record set, or the person stopped). When the change set would delete or replace a record set, hand it over: name the saved change set and list each removal, for a person to apply; nothing was changed. Reads from `scope_dns`: `changes`, `done_when`, `open_questions`; from `read_current`: `before`, `health`, `open_questions`; from `plan_dns`: `after`, `removes`, `change_set`, `policy_used`, `open_questions` (absent when the run stopped before the plan); from `check_propagation`: `readings`, `health`, `public`, `open_questions` (absent when nothing changed); from `check_final`: `readings`, `open_questions` (absent when nothing changed); from `record_ttl`: `ttl_back`, `ttls` (absent unless the run stopped before the change); from `check_ttl_back`: `readings` (absent unless the TTL was put back). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Before', 'After', 'Checks', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the change from the earlier steps' results alone: each record before and after with its TTL, when each command ran, what every authoritative server answered, the health of each service through the name, and what public resolvers still answered; or why nothing changed (the target was not ready, the change set would delete or replace a record set, or the person stopped). When the change set would delete or replace a record set, hand it over: name the saved change set and list each removal, for a person to apply; nothing was changed. Say plainly when the TTL is still lowered: when lower_ttl ran and neither check_final nor check_ttl_back confirmed the TTL, name each record, the TTL it is lowered to now (lower_ttl's lowered_to) and the TTL to put it back to (its ttl), as the first item of left. The `ending` is done when the change was made and confirmed, or nothing was changed and nothing is left to do; person_must_act when the TTL is still lowered, a change set was handed over, or a step failed, was refused or could not be checked. Reads from `scope_dns`: `changes`, `done_when`, `open_questions`; from `read_current`: `before`, `health`, `open_questions`; from `plan_dns`: `after`, `removes`, `change_set`, `policy_used`, `open_questions` (absent when the run stopped before the plan); from `check_propagation`: `readings`, `health`, `public`, `open_questions` (absent when nothing changed); from `check_final`: `readings`, `open_questions` (absent when nothing changed); from `lower_ttl`: `old_ttls` (absent unless the TTL was lowered); from `record_ttl`: `ttl_back`, `ttls` (absent unless the run stopped before the final TTL); from `check_ttl_back`: `readings` (absent unless the TTL was put back). Reply data: `ending` (done | person_must_act): the reported result; always present; `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Before', 'After', 'Checks', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "Every record of scope_dns is in done or not_done",
+            "When the TTL is still lowered, left starts with each record's lowered TTL and the TTL to put back",
             "Every unknown and open question of the steps it reads is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -1144,9 +1176,25 @@
             "plan_dns",
             "check_propagation",
             "check_final",
+            "lower_ttl",
             "record_ttl",
             "check_ttl_back"
           ],
+          "result": [
+            "done",
+            "person_must_act"
+          ],
+          "output": {
+            "report": {
+              "ending": {
+                "enum": [
+                  "done",
+                  "person_must_act"
+                ]
+              }
+            },
+            "result_from": "ending"
+          },
           "routes": {
             "failed": {
               "ask": {
@@ -1187,7 +1235,10 @@
                 }
               }
             },
-            "pass": "complete"
+            "done": "complete",
+            "person_must_act": {
+              "end": "person_must_act"
+            }
           }
         },
         {
@@ -1201,10 +1252,11 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, and what a person must do now, from the steps' evidence only. Give the exact way back for a person to run: read the file of recheck_records's saved_before, check its SHA-256, and build from it, with the way_back command form of plan_dns's recorded procedure, the commands that put every record back with its old values and TTL. When that file is missing or its SHA-256 does not match, say so and give plan_dns's way_back as it stands. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `procedure`, `open_questions`; from `recheck_records`: `saved_before` (absent unless the records were checked before the change); from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `way_back` (object (commands: list of string, from_file: boolean)): the exact commands that put every record back; from_file false when the saved file could not be used; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
+          "brief": "Report what was changed, which command or check failed and its output, that the records may now be partly changed, and what a person must do now, from the steps' evidence only. Give the exact way back for a person to run: read the file of recheck_records's saved_before, check its SHA-256, and build from it, with the way_back command form of plan_dns's recorded procedure, the commands that put every record back with its old values and TTL. When that file is missing or its SHA-256 does not match, say so and give plan_dns's way_back as it stands. When lower_ttl ran, say plainly that the TTL is still lowered: name each record, the TTL it is lowered to (lower_ttl's lowered_to) and the TTL to put it back to. This flow changes no record after a failure. Reads from `plan_dns`: `before`, `after`, `commands`, `procedure`, `open_questions`; from `recheck_records`: `saved_before` (absent unless the records were checked before the change); from `lower_ttl`: `ran`, `old_ttls` (absent unless the TTL was lowered); from `apply_record`: `ran`, `change_id` (absent unless the change ran); from `check_propagation`: `readings`, `health` (absent unless that check ran). Reply data: `changed` (boolean): false: the change did not finish cleanly; always present; `way_back` (object (commands: list of string, from_file: boolean)): the exact commands that put every record back; from_file false when the saved file could not be used; always present; `left` (list of (item, who)): what a person must do now, the way back first; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'DNS change failed' with the sections 'What failed', 'Records now', 'Way back', 'Left'. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "left starts with the way back",
             "No credential is in the way back",
+            "When lower_ttl ran, the report names each record's lowered TTL and the TTL to put back",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],

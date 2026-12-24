@@ -12,9 +12,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ("shared", "local", "brain", "lite")
 # Spelled out again here, so one wrong line in flows.json cannot drop a store or make a private one public.
 TARGETS = {
-    "desktop": {"sources": ["shared", "local"], "bucket": "tamma-flows-desktop", "public": "flows.tamma.dev"},
-    "lite": {"sources": ["lite"], "bucket": "tamma-flows-lite"},
-    "brain": {"sources": ["brain"], "bucket": "tamma-flows-brain"},
+    # prompt_path: the `path` a prompt's index entry gives. "named": prompts/<role>/<action>.md, the one path Desktop
+    # 0.1.70 takes (flow_store.rs prompt_entry), its object written over on each change; the sha256 object is kept and
+    # listed in `versioned_path`. "content": prompts/<role>/<action>/<sha256>.md, the one Lite takes (tamma-brain
+    # flow_store.rs prompt_entry_ok refuses the whole index otherwise).
+    "desktop": {"sources": ["shared", "local"], "bucket": "tamma-flows-desktop", "public": "flows.tamma.dev",
+                "prompt_path": "named"},
+    "lite": {"sources": ["lite"], "bucket": "tamma-flows-lite", "prompt_path": "content"},
+    "brain": {"sources": ["brain"], "bucket": "tamma-flows-brain", "prompt_path": "content"},
 }
 ID = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
 NUM = r"(?:0|[1-9][0-9]*)"
@@ -42,6 +47,13 @@ def check_layout(layout: dict) -> None:
         raise SystemExit("flows.json: unknown layout")
     if layout["sources"]["shared"]["tooling"] != layout["sources"]["local"]["tooling"]:
         raise SystemExit("flows.json: shared and local are checked together, so their tooling is the same")
+    for s in SOURCES:
+        tool = layout["sources"][s]["tooling"]
+        extra = set(tool) - {"repository", "released"} - ({"next"} if s == "brain" else set())
+        if extra:
+            raise SystemExit(f"flows.json: {s} tooling has {', '.join(sorted(extra))}; only Brain's may have next")
+        if "next" in tool and not (isinstance(tool["next"], str) and re.fullmatch(r"[0-9a-f]{40}", tool["next"])):
+            raise SystemExit("flows.json: brain's next is a full tamma commit, 40 lowercase hex digits")
     said = ("read_by_product", "note")  # not settings: what the flow editor tells a person after a publish
     if {t: {k: v for k, v in d.items() if k not in said} for t, d in layout["targets"].items()} != TARGETS:
         raise SystemExit("flows.json: targets must be the ones tools/layout.py lists")

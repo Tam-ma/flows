@@ -47,14 +47,17 @@ def gate(sid, key):
 
 
 def bk(sid, key, ask=None):
-    s = {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "action_key": key}
+    # A refused action stops the run (tools/standard.py's denied rule).
+    s = {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "action_key": key,
+         "routes": {"denied": "halt"}}
     if ask:
         s["human_approval_action"] = ask
     return s
 
 
 def call(sid, kind, key, ask=None):
-    s = {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "call": {"type": kind, "key": key}}
+    s = {"stage_id": sid, "title": "Book", "role": "orchestrator", "kind": "bookkeeping", "call": {"type": kind, "key": key},
+         "routes": {"denied": "halt"}}
     if ask:
         s["human_approval_action"] = ask
     return s
