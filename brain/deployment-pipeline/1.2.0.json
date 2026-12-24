@@ -1,0 +1,1242 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "deployment-pipeline",
+  "name": "Release promotion through pre-production to production",
+  "description": "Deployment pipeline: names the release and its environments, identifies how each is deployed and read, gathers the recorded procedures, checks the freeze and the change record, plans the pre-production deploy and its way back from the recorded procedure for approval, checks nothing changed since, deploys and checks the release there, then deploys it to production and watches it through the shared deploy part, and reports; when pre-production fails it goes back by the approved way back, checks it, and reports.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "deploy-and-watch": "1.0.0",
+      "gather-repo-facts": "1.0.0",
+      "understand-target": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "deployment-pipeline",
+      "max_steps": 300,
+      "hashes": [
+        "staging_plan"
+      ],
+      "loops": {
+        "recheck": {},
+        "replan": {},
+        "person": {}
+      },
+      "stages": [
+        {
+          "stage_id": "scope_release",
+          "title": "State the release and where it goes",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "From the request, name the release to deploy: its tag and its full commit, read from git, and the artifact the project builds for it. Name the environments it goes through. Default: it goes to the pre-production environment the project records (usually staging), is checked there, and then to production. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Do not deploy anything here. Reply data: `release` (object (tag, commit, artifact)): the release, with its full commit from git; always present; `environments` (list of (name, stage: pre_production | production)): in the order the release goes through them; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no release, or its tag points at no commit. Return `failed` when the repository cannot be read.",
+          "acceptance_checks": [
+            "release.commit is the full commit git gives for the tag",
+            "environments ends with production",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "understand_target",
+          "title": "Identify each environment and how it is deployed",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "understand-target",
+            "version": "1.0.0",
+            "inputs": {
+              "kind": "the pre-production and production environments the release goes to, each with how the project deploys to it, how it reads what runs there, and its health signals"
+            },
+            "reads_stages": [
+              "scope_release"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the deploy",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the recorded deploy procedure and way back for each environment, the deploy pipeline configuration, the smoke checks and health signals, freeze windows and the change record rules"
+            },
+            "reads_stages": [
+              "scope_release"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_freeze",
+          "title": "Check the freeze and the change record",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "tracker_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check the project's recorded freeze windows and its change record rule for this release. Default: no deploy runs inside a recorded freeze window; when the project records that production needs a change record, it is an open, approved record that names this release. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Report `window`: open when no freeze applies and any change record the rule needs is there; closed otherwise, with why. Change nothing. Reads from `scope_release`: `release`, `environments`; from `gather_repo_facts`: `facts`, `unknowns` and its files. Open the files with read. Reply data: `window` (open | closed): the reported result; always present; `freeze` (object (applies: boolean, window, source)): the freeze that applies now, if any; always present; `change_record` (object (needed: boolean, url, state)): the change record and its state; url empty when none is needed; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the tracker cannot be read.",
+          "acceptance_checks": [
+            "window is open only when no freeze applies and every needed record is approved",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_release",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "open",
+            "closed"
+          ],
+          "output": {
+            "report": {
+              "window": {
+                "enum": [
+                  "open",
+                  "closed"
+                ]
+              }
+            },
+            "result_from": "window"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "open": "next",
+            "closed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "deploy_window_closed",
+                "choices": {
+                  "recheck": {
+                    "goto": "check_freeze",
+                    "loop": "recheck"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "plan_staging",
+          "title": "Plan the pre-production deploy from the recorded procedure",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Read what runs in the pre-production environment now, live, with the time read. Find the project's recorded deploy procedure for that environment and write the exact command it gives for this release, and the recorded way back: its exact command, which returns to what runs now. List every step between the two versions that the way back cannot undo, such as a schema migration. Name the smoke checks and health signals the project records for it, with their current readings as the baseline. With no recorded procedure or way back, return `blocked` and say what is missing. Reads from `scope_release`: `release`, `environments`; from `understand_target`: `targets`, `identities`, `methods` and its files; from `gather_repo_facts`: `facts`, `open_questions` and its files. Open the files with read. Reply data: `target` (string): the pre-production environment, as the target profile names it; always present; `live_before` (object (version, commit, read_at, source)): what runs there now, read live; always present; `command` (string): the exact deploy command of the recorded procedure; always present; `way_back` (string): the exact command of the recorded way back; always present; `cannot_undo` (list of string): each step the way back cannot undo; empty when none; `checks` (list of (name, command_or_source, baseline)): each smoke check and health signal, with its baseline; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Pre-production deploy plan' with the sections 'Release', 'Runs now', 'Command', 'Way back', 'Checks'. Return `blocked` when the environment has no recorded deploy procedure or way back. Return `failed` when what runs in the environment cannot be read.",
+          "acceptance_checks": [
+            "command and way_back come from the recorded procedure",
+            "live_before has its time and source",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_release",
+            "understand_target",
+            "gather_repo_facts"
+          ],
+          "hash": {
+            "lock": "staging_plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_staging",
+          "title": "Approve the pre-production deploy",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "deploy.staging",
+          "human_approval_question": "Deploy the release to the environment in 'Pre-production deploy plan' by running exactly its command? What runs there now, the checks and what the way back cannot undo are in that plan. Stop deploys nothing.",
+          "timeout": "none",
+          "choices": {
+            "go": "Deploy it",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "stop": {
+              "goto": "report"
+            },
+            "failed": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "staging_plan"
+        },
+        {
+          "stage_id": "approve_staging_way_back",
+          "title": "Approve the pre-production way back now",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "deploy.rollback.nonprod",
+          "human_approval_question": "If the deploy fails, also partway, or a check fails, may the run go back at once by running exactly the way back in 'Pre-production deploy plan'? Stop deploys nothing.",
+          "timeout": "none",
+          "choices": {
+            "go": "Approve the way back",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "stop": {
+              "goto": "report"
+            },
+            "failed": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "staging_plan"
+        },
+        {
+          "stage_id": "recheck_staging",
+          "title": "Check that nothing changed since the plan",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Just before the deploy, read again what runs in the environment and compare it with the plan's live_before. A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Report `live`: same when it still runs that version; changed when another deploy happened since, with what runs now: the way back would no longer return to it. Reads from `plan_staging`: `target`, `live_before`. Reply data: `live` (same | changed): the reported result; always present; `live_now` (object (version, commit, read_at, source)): what runs there, read live; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when what runs in the environment cannot be read.",
+          "acceptance_checks": [
+            "live_now has its time and source",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_staging"
+          ],
+          "result": [
+            "same",
+            "changed"
+          ],
+          "output": {
+            "report": {
+              "live": {
+                "enum": [
+                  "same",
+                  "changed"
+                ]
+              }
+            },
+            "result_from": "live"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "same": "next",
+            "changed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "environment_changed",
+                "choices": {
+                  "plan": {
+                    "goto": "plan_staging",
+                    "loop": "replan"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "deploy_staging",
+          "title": "Run the approved pre-production deploy",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs deploy.staging by the recorded procedure. Run exactly the command of `plan_staging`, as approved, on its target, and nothing else: no other flag, version or target. Stop at the first error. Record each command run, its exit status, the end of its output and when it ended, and the identifier the deploy reports. Reads from `plan_staging`: `target`, `command`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `deploy_id` (string or null): the identifier the deploy reports; null when it reports none; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command fails or reports an error.",
+          "acceptance_checks": [
+            "ran holds exactly the approved command",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_staging"
+          ],
+          "hash": {
+            "match": "staging_plan"
+          },
+          "routes": {
+            "failed": {
+              "goto": "roll_back_staging"
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "plan_staging",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_staging",
+          "title": "Check the release in pre-production",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Confirm from the environment itself that the release of scope_release runs there now, then run each smoke check and read each health signal of the plan, and compare each with its baseline. A check that cannot run, or a signal that cannot be read, fails. Keep every reading with its source and time. Reads from `scope_release`: `release`; from `plan_staging`: `target`, `checks`; from `deploy_staging`: `ran`, `deploy_id`. Reply data: `live_after` (object (version, commit, read_at, source)): what runs there, read live; always present; `readings` (list of (check, value, baseline, passed: boolean, at, source)): each check and signal; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the release is not what runs there, or a check fails.",
+          "acceptance_checks": [
+            "live_after is the release",
+            "Every check of the plan has a reading",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_release",
+            "plan_staging",
+            "deploy_staging"
+          ],
+          "routes": {
+            "failed": {
+              "goto": "roll_back_staging"
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "deploy_production",
+          "title": "Hand the release to the production deploy part",
+          "role": "devops",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "deploy-and-watch",
+            "version": "1.0.0",
+            "inputs": {
+              "service": "the release of scope_release, as checked in pre-production by check_staging"
+            },
+            "reads_stages": [
+              "scope_release",
+              "understand_target",
+              "check_staging"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone: the release, what ran in each environment before and after, each command run and when, every check with its reading, and what production's watch showed; or why it stopped (a freeze, a missing change record, a changed environment, or the person). Reads from `scope_release`: `release`, `environments`, `open_questions`; from `check_freeze`: `window`, `freeze`, `change_record`, `open_questions`; from `plan_staging`: `target`, `live_before`, `open_questions` (absent when the run stopped before the plan); from `check_staging`: `live_after`, `readings`, `open_questions` (absent when nothing was deployed); from `deploy_production`: `release`, `target`, `live_before`, `live_after`, `readings`, `policy_used` (absent when production was not deployed). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Release', 'Pre-production', 'Production', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "Every environment of scope_release is in done or not_done",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_release",
+            "check_freeze",
+            "plan_staging",
+            "check_staging",
+            "deploy_production"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "roll_back_staging",
+          "title": "Go back in pre-production by the approved way back",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "action_done",
+          "max_retries": 0,
+          "brief": "This step runs deploy.rollback.nonprod by the recorded procedure. The deploy failed or a check failed. Run exactly the way_back command of `plan_staging`, as approved, on its target, and nothing else. Stop at the first error and report it: a person takes over then. Reads from `plan_staging`: `target`, `live_before`, `way_back`, `cannot_undo`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command of the way back fails.",
+          "acceptance_checks": [
+            "ran holds exactly the approved way back",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_staging"
+          ],
+          "only_on_fail": true,
+          "routes": {
+            "failed": "next",
+            "denied": "next"
+          }
+        },
+        {
+          "stage_id": "check_staging_back",
+          "title": "Check pre-production after the way back",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "bash",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 0,
+          "brief": "A command run here only reads: it is one the project records for reading status, records or health, and nothing that changes, restarts, scales or writes runs from this step. Confirm from the environment itself that what runs there now is the plan's live_before, and that each check of the plan is back within its baseline, with every reading's source and time. Reads from `plan_staging`: `target`, `live_before`, `checks`, `cannot_undo`; from `roll_back_staging`: `ran`. Reply data: `live_now` (object (version, commit, read_at, source)): what runs there, read live; always present; `restored` (boolean): true when live_now is live_before and every check is within its baseline; always present; `readings` (list of (check, value, baseline, passed: boolean, at, source)): each check and signal; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when what runs in the environment cannot be read.",
+          "acceptance_checks": [
+            "restored is true only when live_now is live_before and every reading passed",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_staging",
+            "roll_back_staging"
+          ],
+          "only_on_fail": true,
+          "routes": {
+            "failed": "next",
+            "denied": "next"
+          }
+        },
+        {
+          "stage_id": "report_staging_failed",
+          "title": "Report the failed pre-production deploy",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report what was deployed, why it failed (the failing command and its output from deploy_staging, or each failed check from check_staging; one of them did not run when the other failed), what the way back did, whether pre-production is back, and what still needs a person, including every step the way back cannot undo. Production was not touched. Reads from `plan_staging`: `target`, `live_before`, `cannot_undo`, `open_questions`; from `deploy_staging`: `ran`, `deploy_id` (absent when the plan changed before it ran); from `check_staging`: `live_after`, `readings` (absent when the deploy failed); from `roll_back_staging`: `ran`, `open_questions`; from `check_staging_back`: `restored`, `live_now`, `readings`, `open_questions`. Reply data: `deployed` (boolean): false; always present; `restored` (boolean): as check_staging_back gave it; always present; `left` (list of (item, who)): what still needs a person, including every step of cannot_undo; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Pre-production deploy failed' with the sections 'What failed', 'Way back', 'Runs now', 'Left'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "left holds every step of cannot_undo",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_staging",
+            "deploy_staging",
+            "check_staging",
+            "roll_back_staging",
+            "check_staging_back"
+          ],
+          "only_on_fail": true,
+          "routes": {
+            "failed": "next",
+            "denied": "next"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
