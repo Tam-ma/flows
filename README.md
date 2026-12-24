@@ -355,7 +355,10 @@ fields once the products have agreed them.
 catalog lists `spec_fields_added` per engine, tamma-brain's catalog has `engine.features`. A new version has to
 declare `requires.engine` at least as high as every field it uses needs; the product check reads the tables
 from the product clone. A Brain version using `reads_stages`, for example, needs `>=3`: an older cell drops the
-field without a word. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
+field without a word. A version that can end with a code a coded flow honours only from an engine on
+declares that engine too: `install_requested` needs `>=23`, because `desktop-coding` honours it from there. These codes
+are the `coded_rules_added` of tamma's catalog at the released commit, `next` and main, taken together; a note names the
+commit when the released one lacks a code, and the check fails when none of them can be read. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
 `work` and `review_vote` stages, a stage with `call`, a `sub_flow` stage and a gate that shows a filled text or
 questions; ids of letters, digits and `. _ - :`, at most 64 characters; no gate without `questions_from`, itself or
@@ -654,6 +657,11 @@ A part that repeats across flows, like review-and-fix or open-pr-and-wait-for-ch
 its own id and versions, declared inputs and outputs, tests and a page. A flow calls it from a step instead of
 copying its steps. [`tools/subflows.py`](tools/subflows.py) has the rules; `check.py` runs them.
 
+**`tool-availability` waits for the person without a deadline**, and has no route for one. The engine refuses a
+`timed_out` route on a wait without a deadline, so the flow cannot carry it unused. A version that sets a deadline has
+to route it to `report_not_available`, which ends as `not_available`; `tests/test_tool_availability.py` holds a copy
+with a deadline to that.
+
 **A call** is the agreed format: a step's `sub_flow` (Brain and Desktop) or an entry of its `spawn` (Lite) with
 `workflow_id`, `version`, `inputs` and, optionally, `reads_stages`. `version` is exact (`1.2.0`) or a range
 (`^1.2`, `^1.2.0`, `~1.2`, the ranges tamma-brain takes). `inputs` are values written in the flow, never ones a
@@ -695,6 +703,22 @@ A new version fails the check when:
 
 The same in a published version is a note. `requires.flows` alone, as Brain's fan-out uses it, needs only the
 first two.
+
+**The engine of a caller.** A version's `requires.engine` is at least that of every flow version it starts, offers
+(`next_flow`) or sends a disputed refusal to (`refusalRoutes`, a `flow:<id>` target), and of what those start in the
+same run. A cell applies a flow's rules by the engine that version itself declares, so a lower one would lose them without a word.
+- A flow a `sub_flow` stage starts counts at the version the lock pins. For any other, a Brain cell picks the newest
+  version in range that runs in its pool, whatever the lock says. So the highest engine of the versions in range that
+  run in a pool of the caller counts.
+- Of a flow that neither a `sub_flow` stage nor a refusal route starts, the cell starts only the flows of its own refusal
+  routes, so only those count below it.
+- A published caller that declares less gets a note. A new version that a published caller may pick, and that needs a higher engine
+  than the caller declares, fails: publish it outside that range, as a new major version for `^1.0.0`.
+- A refusal route to `desktop-debug` starts no flow (debugging is the parent's or the client's to start), so it does not
+  count. A target or an offer that `requires.flows` does not list (tamma refuses such a version), or that has no
+  fitting version here or none for the caller's pools, is a note, as nothing can be compared.
+- A version that declares no engine counts as the lowest. One whose engine cannot be read fails, or is a note when it is
+  published.
 
 **Pins.** Products run exact versions; Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
 for every version that calls a flow, the exact version of each: the newest that fits when the caller is published.

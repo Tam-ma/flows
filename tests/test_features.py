@@ -698,6 +698,79 @@ class ProductCatalogs(unittest.TestCase):
         self.assertEqual(len(ft.catalog_problems("brain", BRAIN_CATALOG, {"p": json.dumps(d).encode()})), 1)
         self.assertEqual(len(problems({ft.REGISTRY: reg()}, {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": json.dumps(d).encode()})), 1)  # step-outputs
 
+    RULES = {"engines": [{"engine": 1}, {"engine": 21, "coded_rules_added": ["desktop-coding refusals are not debugged"]},
+                         {"engine": 23, "coded_rules_added": ["desktop-coding install_requested"]}]}
+
+    def ends(self, engine, as_string=False, outcomes=None, **more):
+        d = json.loads(brain(stages=[{**stage("a"), **more}], engine=engine))
+        spec = d["customProperties"]["tamma:catalogSpec"]
+        if outcomes:
+            spec["outcomes"] = outcomes
+        if as_string:
+            d["customProperties"]["tamma:catalogSpec"] = json.dumps(spec)
+        return json.dumps(d).encode()
+
+    def test_an_outcome_code_a_coded_flow_honours_later_needs_that_engine(self):
+        """tamma's engines table says since when a coded flow honours a code (`coded_rules_added`, "<flow> <code>")."""
+        codes, end = ft.outcome_codes([self.RULES]), {"end": "install_requested"}
+        self.assertEqual(codes, {"install_requested": ("desktop-coding", 23)})
+        ways = [{"routes": {"pass": end}}, {"routes": {"pass": {"stage": "b", "else": end}}}, {"routes": {"pass": end}, "as_string": True},
+                {"routes": {"pass": {"ask": {"choices": {"install": end}}}}}, {"outcomes": {"install_requested": "complete"}}]
+        for way in ways:
+            with self.subTest(way=way):
+                self.assertEqual(ft.outcome_problems(codes, {"p": self.ends(22, **way)}), [
+                    "p: can end with install_requested, which desktop-coding honours from engine 23; its requires.engine is lower"])
+                self.assertEqual(ft.outcome_problems(codes, {"p": self.ends(23, **way)}), [])
+        # A step's result of that name that leads on is no end, and a code no table ties to an engine asks nothing.
+        on = {"result": ["install_requested"], "routes": {"install_requested": {"stage": "b"}}}
+        self.assertEqual(ft.outcome_problems(codes, {"p": self.ends(22, **on)}), [])
+        self.assertEqual(ft.outcome_problems({}, {"p": self.ends(22, **ways[0])}), [])
+
+    def test_only_codes_a_coded_flow_reads_as_a_childs_end(self):
+        rules = ["desktop-issue-cycle unverified_change", "desktop-coding red_change_repeat", "desktop-coding refusal_disputed",
+                 "desktop-coding refusal_flow", "desktop-coding tool_vouched_for"]
+        self.assertEqual(ft.outcome_codes([{"engines": [{"engine": 22, "coded_rules_added": rules}]}]), {})
+        # One not known yet counts, so that a new code is never skipped without a word.
+        self.assertEqual(ft.outcome_codes([{"engines": [{"engine": 24, "coded_rules_added": ["desktop-coding new_code"]}]}]),
+                         {"new_code": ("desktop-coding", 24)})
+
+    def test_a_code_two_coded_flows_honour_counts_the_later_one(self):
+        two = {"engines": [{"engine": 20, "coded_rules_added": ["a-flow some_code"]}, {"engine": 24, "coded_rules_added": ["b-flow some_code"]}]}
+        self.assertEqual(ft.outcome_codes([two]), {"some_code": ("b-flow", 24)})
+        self.assertEqual(ft.outcome_codes([{"engines": []}, self.RULES, {"no": "table"}]), {"install_requested": ("desktop-coding", 23)})
+
+    def test_the_codes_come_from_every_tamma_commit_the_check_knows(self):
+        """The pin's catalog may lack the row: the newest one that has it is used, and a note says so."""
+        path = cr.CATALOGS["brain"]
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return cr.git(Path(tmp), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args).decode().strip()
+
+            def commit(catalog):
+                f = Path(tmp) / path
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps(catalog), encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-qm", "x")
+                return git("rev-parse", "HEAD")
+            git("init", "-q")
+            old, new = commit({"engines": [{"engine": 1}]}), commit(self.RULES)
+            head = {"brain/alpha/1.0.0.json": self.ends(22, routes={"pass": {"end": "install_requested"}})}
+            wrong = ["brain/alpha/1.0.0.json: can end with install_requested, which desktop-coding honours from engine 23; "
+                     "its requires.engine is lower"]
+            note = (f"brain: tamma's released {old[:12]} has no row for install_requested (engine 23): it is checked by main {new[:12]}")
+            self.assertEqual(cr.outcome_code_check(Path(tmp), [("released", old), ("main", new)], {}, head), (wrong, [note]))
+            self.assertEqual(cr.outcome_code_check(Path(tmp), [("released", new)], {}, head), (wrong, []))
+            self.assertEqual(cr.outcome_code_check(Path(tmp), [("released", old), ("main", new)], head, head), ([], [note]))
+            self.assertEqual(cr.outcome_code_check(Path(tmp), [("released", old)], {}, head), ([], []))
+            gone = "0" * 40
+            failed, notes = cr.outcome_code_check(Path(tmp), [("released", gone), ("next", new)], {}, head)
+            self.assertEqual((failed, notes[0]), (wrong, f"brain: tamma's released {gone[:12]} has no engine table that can be read: "
+                                                         "outcome codes are not checked by it"))
+            failed, notes = cr.outcome_code_check(Path(tmp), [("released", gone), ("main", gone)], {}, head)
+            self.assertEqual((failed, len(notes)), (["brain: tamma's engine table can be read at none of released, main: "
+                                                     "outcome codes cannot be checked"], 2))
+
     def test_lite_keys_come_from_tamma_brains_catalog(self):
         def found(**stage):
             return [p.split(": ", 1)[1] for p in ft.catalog_problems("lite", LITE_CATALOG, {"lite/pack/1.0.0.json": lite(**stage)})]
