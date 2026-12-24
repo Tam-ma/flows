@@ -227,14 +227,41 @@ class CheckRepo(unittest.TestCase):
             check("bc", "b", "c", (4, {"type": "run.finished", "status": "bridge_error", "detail": "500 fan_out_failed"}))
 
     def test_a_dry_run_cannot_start_the_flows_of_a_disputed_refusal(self):
-        def doc(*listed, routes=None):
-            return {"requires": {"flows": dict.fromkeys(listed, "^1.0.0")}, "root": {"activities": [
-                {"refusalRoutes": {"typeName": "String", "expression": {"type": "Literal", "value": json.dumps(routes or {})}}}]}}
+        coding = "Tamma.BrainCell.DesktopCodingInitActivity"
+
+        def given(routes, type="Literal", key="refusalRoutes", activity=coding):
+            return {"type": activity, key: {"typeName": "String", "expression": {"type": type, "value": json.dumps(routes)}}}
+
+        def doc(*listed, activities=(), stages=(), **more):
+            return {"requires": {"flows": dict.fromkeys(listed, "^1.0.0")}, "root": {"activities": list(activities)},
+                    "customProperties": {"tamma:catalogSpec": {"workflow_id": "a", "stages": list(stages)}}, **more}
         routes = {"tool_missing": "flow:b", "real_bug": "flow:desktop-debug", "refusal_agreed": "same_stage"}
-        self.assertEqual(cr.flow_list_problems(doc("b", routes=routes), set()), (set(), set()))
-        self.assertEqual(cr.flow_list_problems(doc("b", "c", routes=routes), set()), (set(), {"c"}))  # only the routed ones
-        self.assertEqual(cr.flow_list_problems(doc("b"), set()), (set(), {"b"}))
-        self.assertEqual(cr.flow_list_problems(doc(routes=routes), {"b"}), ({"b"}, set()))  # still has to be listed
+        self.assertEqual(cr.flow_list_problems(doc("b", activities=[given(routes)]), set()), (set(), set()))
+        nested = {"type": "Elsa.Sequence", "activities": [given(routes)]}
+        self.assertEqual(cr.flow_list_problems(doc("b", activities=[nested]), set()), (set(), set()))
+        self.assertEqual(cr.flow_list_problems(doc("b", "c", activities=[given(routes)]), set()), (set(), {"c"}))  # only the routed ones
+        self.assertEqual(cr.flow_list_problems(doc("b", activities=[given({})]), set()), (set(), {"b"}))
+        self.assertEqual(cr.flow_list_problems(doc(activities=[given(routes)]), {"b"}), ({"b"}, set()))  # still has to be listed
+        debug = {"real_bug": "flow:desktop-debug"}
+        self.assertEqual(cr.flow_list_problems(doc("desktop-debug", activities=[given(debug)]), set()), (set(), {"desktop-debug"}))
+
+        # tamma reads the routes in one place only, so a flow named anywhere else has to be started.
+        child = {"stage_id": "s", "sub_flow": {"workflow_id": "b", "version": "^1.0.0"}}
+        elsewhere = doc("b")
+        elsewhere["customProperties"]["refusalRoutes"] = routes
+        not_routes = {
+            "customProperties": elsewhere,
+            "a variable of that name": doc("b", variables=[{"name": "RefusalRoutes", "value": json.dumps(routes)}]),
+            "an expression, another case, another activity": doc("b", activities=[given(routes, "JavaScript", "REFUSALROUTES", "Elsa.SetVariable")]),
+            "an expression": doc("b", activities=[given(routes, type="JavaScript")]),
+            "another case": doc("b", activities=[given(routes, key="RefusalRoutes")]),
+            "another activity": doc("b", activities=[given(routes, activity="Elsa.SetVariable")]),
+            "not in the root": doc("b", other=[given(routes)]),
+            "also the flow of a stage": doc("b", activities=[given(routes)], stages=[child]),
+        }
+        for name, d in not_routes.items():
+            with self.subTest(where=name):
+                self.assertEqual(cr.flow_list_problems(d, set()), (set(), {"b"}))
 
     def test_a_new_version_is_replayed_against_one_that_escalated(self):
         def out(code, **event):

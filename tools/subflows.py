@@ -840,6 +840,28 @@ def refusal_flows(doc: dict) -> set[str]:
     return found - {DEBUGGING}
 
 
+CODING_INIT = "Tamma.BrainCell.DesktopCodingInitActivity"
+
+
+def coded_refusal_flows(doc: dict) -> set[str]:
+    """The flows tamma starts for a disputed refusal: the "flow:<id>" targets, but debugging, of a Literal under exactly
+    `refusalRoutes` on the coding init activity in the root (BrainFlowValidator.RefusalFlowsOf at 4f6b6f9). refusal_flows
+    reads more, so that a floor is never too low; this reads no more than tamma, so that nothing is excused by mistake."""
+    found: set[str] = set()
+    for o in features.objects(doc.get("root")):
+        given = o.get("refusalRoutes") if o.get("type") == CODING_INIT else None
+        says = given.get("expression") if isinstance(given, dict) else None
+        if not isinstance(says, dict) or says.get("type") != "Literal" or not isinstance(says.get("value"), str):
+            continue
+        try:
+            routed = json.loads(says["value"])
+        except ValueError:
+            continue
+        if isinstance(routed, dict):
+            found.update(m[1] for v in routed.values() if isinstance(v, str) and (m := re.fullmatch(rf"flow:({ID})", v)))
+    return found - {DEBUGGING}
+
+
 def run_pinned(tier: str, doc: dict) -> set[str]:
     """The flows a version runs at the exact version subflows/lock.json pins. A Brain cell does so only for a flow a
     `sub_flow` stage of the spec it runs starts (tamma's BrainFlowSubflows.PinOf, BrainFlowSubflows.cs:30-45 at
