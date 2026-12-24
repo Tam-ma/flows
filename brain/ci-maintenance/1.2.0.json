@@ -78,7 +78,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -95,7 +95,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -127,7 +127,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -140,7 +140,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -153,7 +153,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -210,7 +210,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -227,7 +227,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -292,7 +292,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -309,7 +309,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -325,9 +325,7 @@
                     "goto": "check_worktree",
                     "loop": "person"
                   },
-                  "stop": {
-                    "goto": "report"
-                  }
+                  "stop": "halt"
                 }
               }
             }
@@ -387,7 +385,7 @@
                             ]
                           },
                           "report": {
-                            "goto": "report"
+                            "goto": "report_stopped"
                           },
                           "abort": "escalate"
                         }
@@ -404,7 +402,7 @@
                 "choices": {
                   "retry": "retry",
                   "report": {
-                    "goto": "report"
+                    "goto": "report_stopped"
                   },
                   "abort": "escalate"
                 }
@@ -434,9 +432,7 @@
             "stop": {
               "goto": "report"
             },
-            "failed": {
-              "goto": "report"
-            }
+            "failed": "escalate"
           },
           "max_retries": 0,
           "binds": "plan"
@@ -1109,7 +1105,7 @@
                     "loop": "person"
                   },
                   "report": {
-                    "goto": "report_not_delivered"
+                    "goto": "report"
                   }
                 }
               }
@@ -1210,24 +1206,16 @@
               "goto": "report"
             },
             "failing": {
-              "goto": "edit_ci",
-              "loop": "edit_rounds",
-              "else": {
-                "ask": {
-                  "timeout": "none",
-                  "reason": "loop_limit",
-                  "choices": {
-                    "retry": {
-                      "goto": "edit_ci",
-                      "loop": "person",
-                      "reset": [
-                        "edit_rounds"
-                      ]
-                    },
-                    "report": {
-                      "goto": "report"
-                    },
-                    "abort": "escalate"
+              "ask": {
+                "timeout": "none",
+                "reason": "ci_failing",
+                "choices": {
+                  "fix": {
+                    "goto": "edit_ci",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
                   }
                 }
               }
@@ -1338,6 +1326,32 @@
           }
         },
         {
+          "stage_id": "report_stopped",
+          "title": "Report why the run stopped before the plan was approved",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `scope_ci`: `open_questions` (absent when it did not run); from `measure_baseline`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `plan_changes`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "stopped_at names a step of this run",
+            "changed lists every file git shows changed by the run",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "scope_ci",
+            "measure_baseline",
+            "check_worktree",
+            "plan_changes"
+          ],
+          "only_on_fail": true
+        },
+        {
           "stage_id": "report",
           "title": "Report what was done and what is left",
           "role": "tech_writer",
@@ -1348,9 +1362,10 @@
           "recommended_tier": "fast",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Report the run from the earlier steps' results alone: the baseline, each change made, the pull request's link, the comparison with how many runs it rests on, and that merging is the person's; or why nothing changed (the person stopped the plan). After the merge, the next runs on the default branch show the median: list that check in left. Reads from `scope_ci`: `pipelines`, `goal`, `open_questions`; from `measure_baseline`: `baseline`, `policy_used`, `open_questions`; from `plan_changes`: `changes`, `target`, `open_questions` (absent when the run stopped before the plan); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered); from `compare_runs`: `effect`, `comparison`, `goal`, `open_questions` (absent when nothing was compared). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Baseline', 'Changes', 'Pull request', 'Effect', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "brief": "Report the run from the earlier steps' results alone: the baseline, each change made, the pull request's link, the comparison with how many runs it rests on, and that merging is the person's; or why nothing changed (the person stopped the plan). After the merge, the next runs on the default branch show the median: list that check in left. When the pull request is open and wait_for_ci gave no result, the checks were still running, or could not be waited for: say which from wait_checks's status and summary, never call them passed, and list the checks in left for the person. Reads from `scope_ci`: `pipelines`, `goal`, `open_questions`; from `measure_baseline`: `baseline`, `policy_used`, `open_questions`; from `plan_changes`: `changes`, `target`, `open_questions`; from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered); from `wait_checks`: `status`, `summary` (the wait's saved result; absent when nothing was delivered or the wait could not be done); from `wait_for_ci`: `ci`, `runs`, `open_questions` (absent when the wait did not finish); from `compare_runs`: `effect`, `comparison`, `goal`, `open_questions` (absent when nothing was compared). Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Baseline', 'Changes', 'Pull request', 'Effect', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
           "acceptance_checks": [
             "The pull request's link is in done when one was opened",
+            "The checks are called passed only when wait_for_ci read them as passed",
             "Every unknown and open question of the steps it reads is in left or open_questions",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
@@ -1360,6 +1375,8 @@
             "measure_baseline",
             "plan_changes",
             "confirm_delivery",
+            "wait_checks",
+            "wait_for_ci",
             "compare_runs"
           ],
           "routes": {

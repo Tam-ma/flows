@@ -1,0 +1,1903 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "add-logging",
+  "name": "Structured logging and observability instrumentation",
+  "description": "Logging: states what the person needs to see, gathers the project's logging conventions, finds where the code is silent, plans each log line with its level, fields and masking for approval, adds the lines and tests that read them, runs the checks, audits that nothing leaks a secret or personal data, commits, pushes and opens a pull request, confirms it, and reports.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.0.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "add-logging",
+      "max_steps": 500,
+      "hashes": [
+        "plan"
+      ],
+      "loops": {
+        "fix_rounds": {
+          "max": 3
+        },
+        "person": {},
+        "redeliver_rounds": {
+          "max": 2
+        },
+        "step_retries": {
+          "max": 2
+        }
+      },
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the logging request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "State what the person wants to see in the logs, from the request alone: the behaviour or failure they cannot follow today, the code or service it is in, and when the request is met. Do not choose log lines yet. Reply data: `goal` (string): the question the new logs must answer, in one sentence; always present; `scope` (list of string): the modules, services or paths the request names; empty when it names none; `done_when` (list of string): each condition that shows the request is met; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names neither the behaviour nor the code to instrument. Return `failed` when the request cannot be read.",
+          "acceptance_checks": [
+            "goal is one sentence naming what the logs must show",
+            "done_when has at least one condition a log line can show",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "state_request",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "state_request",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_stopped"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts for the logging",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.0.0",
+            "inputs": {
+              "focus": "the logging library, its configuration, log format and redaction helpers, the test command and how tests read log output, in the code the request names"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "reason": "child_not_completed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_worktree",
+          "title": "Check the worktree before changing it",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read from git the run's branch, its HEAD commit, and every file `git status` shows changed or new, before this run changes anything. Report `worktree`: clean when nothing is changed, so that the run's commit takes only its own work; dirty otherwise, listing what is changed. Change nothing. Reply data: `worktree` (clean | dirty): this step's result; always present; `start_point` (object (branch, commit)): the branch and HEAD before the run changes anything; always present; `changed` (list of (path, status)): every file git shows changed or new; empty when clean; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "start_point gives the branch and HEAD as git gives them",
+            "worktree is clean only when changed is empty",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "result": [
+            "clean",
+            "dirty"
+          ],
+          "output": {
+            "report": {
+              "worktree": {
+                "enum": [
+                  "clean",
+                  "dirty"
+                ]
+              }
+            },
+            "result_from": "worktree"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_worktree",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_worktree",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_stopped"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "clean": "next",
+            "dirty": {
+              "ask": {
+                "timeout": "none",
+                "reason": "worktree_has_changes",
+                "choices": {
+                  "recheck": {
+                    "goto": "check_worktree",
+                    "loop": "person"
+                  },
+                  "stop": "halt"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "find_blind_spot",
+          "title": "Find where the logs are silent",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Find the code paths behind the request and what they log today: each entry point, branch, retry and failure, with the log line it writes or none. Name the logger each module uses and any redaction helper. Report `need`: instrument when at least one path the request names writes no useful line; already_logged when every path already logs what the goal needs (say which lines). Reads from `state_request`: `goal`, `scope`, `done_when`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `paths` (list of (id, path, line, what, logged: none | partial | full, existing: list of (path, line))): every code path behind the request, ids P1, P2, ...; always present; `loggers` (list of (module, logger, format)): the logger each module uses; always present; `redaction` (list of (helper, path)): redaction helpers the code has; empty when it has none; `need` (instrument | already_logged): the reported result; always present; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the code the request names cannot be found.",
+          "acceptance_checks": [
+            "Every path cites a file and line",
+            "need is already_logged only when every path is logged full",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "result": [
+            "instrument",
+            "already_logged"
+          ],
+          "output": {
+            "report": {
+              "need": {
+                "enum": [
+                  "instrument",
+                  "already_logged"
+                ]
+              }
+            },
+            "result_from": "need"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "find_blind_spot",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "find_blind_spot",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_stopped"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "instrument": "next",
+            "already_logged": {
+              "end": "nothing_to_do"
+            }
+          }
+        },
+        {
+          "stage_id": "plan_instrumentation",
+          "title": "Plan the log lines",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Plan each log line: the path it covers, the file and line, the level, the message, the fields with where each value comes from, and which fields are masked. Plan the test that reads each line from the log output. Default: use the logger, format and fields the project already uses; info for a change of state a person would look for, debug for detail, warn for a recovered problem and error for a failure, each with the identifiers needed to follow one request or job; never a secret, token, credential or personal data (names, emails, addresses, IP addresses), which are left out or masked. Volume: at most one info line per request or job on each path; a line inside a loop that runs per item is debug, or becomes one summary line after the loop with the count; a retry logs its attempt number at debug and only the last failure at warn or error; and a path the code runs more than about 100 times a second (a hot path) gets no line above debug. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Act on the person's notes when the plan comes back from approval. With no note, keep it as it is and ask in open_questions what to change. Reads from `state_request`: `goal`, `done_when`; from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files; from `find_blind_spot`: `paths`, `loggers`, `redaction`, `unknowns`, `open_questions`. Open the files with read. Reply data: `lines` (list of (id, path_id, file, line, level, message, fields: list of (name, source, masked: boolean), per: request | job | item | retry | once, hot: boolean, summary: boolean)): one per planned log line, ids L1, L2, ...; per says how often it is written, hot marks a hot path; always present; `tests` (list of (line_ids, file, what)): the test that reads each planned line; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Logging plan' with the sections 'Goal', 'Log lines', 'Masked fields', 'Tests'. Return `blocked` when something only the person can supply is missing. Return `failed` when find_blind_spot gave no path to instrument.",
+          "acceptance_checks": [
+            "Every path with logged none or partial has a planned line",
+            "Every planned line has a test",
+            "No field holds a secret or personal data unmasked",
+            "Every line follows the volume rule for its per and hot",
+            "policy_used names the level, redaction and volume rules applied",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "find_blind_spot"
+          ],
+          "hash": {
+            "lock": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "plan_instrumentation",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "plan_instrumentation",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report_stopped"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report_stopped"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "approve_plan",
+          "title": "Approve the logging plan",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.plan",
+          "human_approval_question": "Add the log lines and tests in 'Logging plan'? Change sends it back with your notes; Stop ends the run with nothing changed.",
+          "timeout": "none",
+          "choices": {
+            "go": "Go ahead",
+            "change": "Change the plan",
+            "stop": "Stop"
+          },
+          "routes": {
+            "go": "next",
+            "change": {
+              "goto": "plan_instrumentation",
+              "loop": "person"
+            },
+            "stop": {
+              "goto": "report"
+            }
+          },
+          "max_retries": 0,
+          "binds": "plan"
+        },
+        {
+          "stage_id": "instrument",
+          "title": "Add the log lines and their tests",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "edit",
+            "write",
+            "bash"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 1,
+          "brief": "First check that the branch and HEAD are still check_worktree's start_point; when either moved, return `failed` and change nothing. When check_scope sent the work back, undo the change of every file it found outside the plan, and only those whose content is still the blob check_scope saw; leave any other, and return `failed` once the rest is done, so no change made since is lost. Add the approved log lines and the tests that read them, and nothing else. Use the project's logger and redaction helpers. Run the project's test command before you finish. Do not commit: the flow commits after the checks. When the work comes back from a check, act on its issues and record each in changes_made. Reads from `gather_repo_facts`: `commit`, `facts`, `open_questions` and its files; from `plan_instrumentation`: `lines`, `tests`, `policy_used` and its files; from `audit_redaction`: `issues`, `open_questions` (absent on the first pass); from `self_review`: `issues`, `open_questions` (absent on the first pass); from `check_worktree`: `start_point`; from `check_scope`: `scope`, `changed` (absent unless it sent the work back). Open the files with read. Reply data: `added` (list of (line_id, file, line)): one per planned line; always present; `tests_added` (list of (file, name, line_ids)): one per planned test; always present; `changed_files` (list of (path, status)): every file `git status` shows changed when you finish; always present; `changes_made` (list of (issue_id, change)): one per issue sent back; empty on the first pass; `commands` (list of (command, exit_code)): the test commands run; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a planned line cannot be added where the plan puts it.",
+          "acceptance_checks": [
+            "Every planned line is in added and every planned test in tests_added",
+            "No file outside the plan was changed",
+            "Every issue sent back is answered in changes_made",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "gather_repo_facts",
+            "plan_instrumentation",
+            "audit_redaction",
+            "self_review",
+            "check_worktree",
+            "check_scope"
+          ],
+          "hash": {
+            "match": "plan"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "hash_changed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "plan_changed_after_approval",
+                "choices": {
+                  "again": {
+                    "goto": "plan_instrumentation",
+                    "loop": "person"
+                  },
+                  "stop": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "run_checks",
+          "title": "Run the build, tests and lint",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "verify_gate",
+            "checks": [
+              "build",
+              "tests",
+              "lint"
+            ]
+          },
+          "routes": {
+            "pass": "next",
+            "revise": {
+              "goto": "instrument",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "instrument",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "audit_redaction",
+          "title": "Check that no log line leaks a secret or personal data",
+          "role": "pentester",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Read every added line and every field it logs, and trace each value to where it comes from. Approve only when no value can carry a secret, token, credential or personal data unmasked, including through an object or exception that is logged whole. Each issue's owner is `instrument`. Reads from `plan_instrumentation`: `lines`, `policy_used`; from `instrument`: `added`, `changed_files`, `open_questions`. Reply data: `approved` (true, false or null): true only when no value can leak; false otherwise, each leak with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per leak, ids R1, R2, ...; owner is instrument; empty when approved is true; `traced` (list of (line_id, field, source, verdict: safe | masked | leaks)): one per logged field; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a value that cannot be traced is a leak. Return `failed` when instrument gave nothing to check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "traced has one entry per logged field",
+            "approved is true only when no entry leaks",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_instrumentation",
+            "instrument"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "audit_redaction",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "audit_redaction",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "instrument",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "instrument",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "self_review",
+          "title": "Check the change against the plan",
+          "role": "developer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Read every file in instrument's changed_files. Approve only when each planned line is where the plan puts it, at its level and with its fields, each test reads its line from the log output, nothing outside the plan changed, and the volume rule of policy_used holds: for each line, count how often the code writes it in one request or job (inside which loop, retry or hot path) and compare. Each issue's owner is `instrument`. Reads from `plan_instrumentation`: `lines`, `tests`, `policy_used`; from `instrument`: `added`, `tests_added`, `changed_files`, `commands`, `open_questions`. Reply data: `approved` (true, false or null): true only when every rule above holds; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change; owner is instrument; empty when approved is true; `checked` (list of (line_id, verdict: as_planned | differs | missing)): one per planned line; always present; `volume` (list of (line_id, written_per_call, rule, verdict: within | over)): one per planned line; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be checked is an issue. Return `failed` when instrument gave nothing to check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "checked and volume have one entry per planned line",
+            "approved is true only when every checked entry is as_planned and every volume entry within",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "plan_instrumentation",
+            "instrument"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "self_review",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "self_review",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "next",
+            "revise": {
+              "goto": "instrument",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "instrument",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_scope",
+          "title": "Check what git shows changed against the plan",
+          "role": "reviewer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read from git itself what the commit would take: the branch, HEAD, and every file `git status` shows changed or new. The branch and HEAD must still be check_worktree's start_point, and every changed file must be one the approved plan's lines or tests names. Report `scope`: in_scope when that holds; out_of_scope when another file changed or the branch or HEAD moved. Change nothing. Reads from `check_worktree`: `start_point`; from `plan_instrumentation`: `lines`, `tests`. Reply data: `scope` (in_scope | out_of_scope): the reported result; always present; `head` (object (branch, commit)): the branch and HEAD as git gives them; always present; `changed` (list of (path, status, in_plan: boolean, blob)): every file git shows changed or new; blob is the id git gives its content now (`git hash-object`); always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: what cannot be read is out_of_scope. Return `failed` when git cannot be read in the worktree.",
+          "acceptance_checks": [
+            "changed lists every file git shows changed or new",
+            "scope is in_scope only when every changed file is in the plan and the branch and HEAD have not moved",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "check_worktree",
+            "plan_instrumentation"
+          ],
+          "result": [
+            "in_scope",
+            "out_of_scope"
+          ],
+          "output": {
+            "report": {
+              "scope": {
+                "enum": [
+                  "in_scope",
+                  "out_of_scope"
+                ]
+              }
+            },
+            "result_from": "scope"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_scope",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_scope",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "in_scope": "next",
+            "out_of_scope": {
+              "goto": "instrument",
+              "loop": "fix_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "loop_limit",
+                  "choices": {
+                    "retry": {
+                      "goto": "instrument",
+                      "loop": "person",
+                      "reset": [
+                        "fix_rounds"
+                      ]
+                    },
+                    "report": {
+                      "goto": "report"
+                    },
+                    "abort": "escalate"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "commit_change",
+          "title": "Commit the logging change",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "commit"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "push_branch",
+          "title": "Push the branch",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "push"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "check_remote"
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "revise": {
+              "ask": {
+                "timeout": "none",
+                "reason": "change_not_verified",
+                "choices": {
+                  "verify_again": {
+                    "goto": "run_checks",
+                    "loop": "redeliver_rounds",
+                    "else": "escalate"
+                  },
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "check_remote",
+          "title": "Check the remote branch has the commit",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the push's saved result, then ask the remote itself (`git ls-remote`) for the branch's head. This step also runs when the push failed, to find out whether it reached the remote. Report `remote`: pushed when the remote branch's head is the local HEAD, the commit just made; not_pushed otherwise. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed). Reply data: `remote` (pushed | not_pushed): the reported result; always present; `local_head` (string): the local HEAD; always present; `remote_head` (object (remote, branch, sha)): the remote branch's head as the remote gives it; empty object when it has none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the remote cannot be read.",
+          "acceptance_checks": [
+            "remote is pushed only when remote_head.sha equals local_head",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "push_branch"
+          ],
+          "result": [
+            "pushed",
+            "not_pushed"
+          ],
+          "output": {
+            "report": {
+              "remote": {
+                "enum": [
+                  "pushed",
+                  "not_pushed"
+                ]
+              }
+            },
+            "result_from": "remote"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "check_remote",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "check_remote",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pushed": "next",
+            "not_pushed": {
+              "ask": {
+                "timeout": "none",
+                "reason": "not_pushed",
+                "choices": {
+                  "push_again": {
+                    "goto": "push_branch",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "open_pr",
+          "title": "Open the pull request",
+          "role": "orchestrator",
+          "kind": "bookkeeping",
+          "recommended_tier": "fast",
+          "max_retries": 0,
+          "call": {
+            "type": "git_action",
+            "key": "open_pull_request"
+          },
+          "routes": {
+            "pass": "next",
+            "failed": {
+              "goto": "confirm_delivery"
+            },
+            "denied": {
+              "goto": "report_not_delivered"
+            },
+            "revise": {
+              "ask": {
+                "timeout": "none",
+                "reason": "change_not_verified",
+                "choices": {
+                  "verify_again": {
+                    "goto": "run_checks",
+                    "loop": "redeliver_rounds",
+                    "else": "escalate"
+                  },
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "confirm_delivery",
+          "title": "Confirm the pull request on the forge",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Check the results Desktop saved for the push and the pull request: the push's `commit` must be set and its `remote` must not be null (when the push failed and its result is absent, check_remote's remote_head stands for it), and the pull request's `pull_request` must have its `number` and its `url`. Then ask the forge itself: the pull request is open, its head is this repository's branch that was pushed, and its head commit is the local HEAD. This step also runs when opening the pull request failed: then look on the forge for an open pull request from the branch. Report `pr`: open when one is there as described; missing when none is. Change nothing. Reads from `push_branch`: `commit`, `branch`, `remote` (the push's saved result; absent when it failed); from `check_remote`: `remote`, `local_head`, `remote_head`; from `open_pr`: `commit`, `remote`, `pull_request` (the pull request's saved result; absent when it failed). Reply data: `pr` (open | missing): the reported result; always present; `pushed` (object (commit, branch, remote)): the push's result as saved; empty object when the push's result is absent; `pull_request` (object (number, url, head_repo, head_branch, head_sha, state)): the pull request as the forge gives it now; empty object when missing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when the forge cannot be read.",
+          "acceptance_checks": [
+            "pr is open only when the forge's head commit is the local HEAD and the pull request is open",
+            "pull_request has its number and url when pr is open",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "push_branch",
+            "check_remote",
+            "open_pr"
+          ],
+          "result": [
+            "open",
+            "missing"
+          ],
+          "output": {
+            "report": {
+              "pr": {
+                "enum": [
+                  "open",
+                  "missing"
+                ]
+              }
+            },
+            "result_from": "pr"
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "confirm_delivery",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "confirm_delivery",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "report": {
+                            "goto": "report"
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "report": {
+                    "goto": "report"
+                  },
+                  "abort": "escalate"
+                }
+              }
+            },
+            "open": "next",
+            "missing": {
+              "ask": {
+                "timeout": "none",
+                "reason": "pull_request_missing",
+                "choices": {
+                  "open_again": {
+                    "goto": "open_pr",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_stopped",
+          "title": "Report why the run stopped before the plan was approved",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The run stopped before the plan was approved: a step failed, was refused, or could not go on, and the person chose the report. Say which step stopped it and why, from the step's own result when it saved one, what the run read up to there, and what it changed in the worktree, if anything, which is left as it is. Change nothing. Reads from `state_request`: `open_questions` (absent when it did not run); from `check_worktree`: `worktree`, `open_questions` (absent when it did not run); from `find_blind_spot`: `need`, `open_questions` (absent when it did not run); from `plan_instrumentation`: `open_questions` (absent when it did not run). Reply data: `stopped_at` (string): the stage_id of the step that stopped the run; always present; `why` (string): why it stopped, in the step's own words when it gave any; always present; `changed` (list of string): every file the run changed before it stopped; empty when it changed nothing; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run stopped' with the sections 'Where', 'Why', 'Changed'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "stopped_at names a step of this run",
+            "changed lists every file git shows changed by the run",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "check_worktree",
+            "find_blind_spot",
+            "plan_instrumentation"
+          ],
+          "only_on_fail": true
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the earlier steps' results alone: the log lines added and where, the masked fields, the tests, and the pull request's link; or why nothing was added (the paths already log what the goal needs, or the person stopped the plan). Reads from `state_request`: `goal`, `open_questions`; from `find_blind_spot`: `need`, `paths`, `unknowns`, `open_questions`; from `plan_instrumentation`: `lines`, `open_questions` and its files; from `check_remote`: `remote`, `remote_head` (absent when nothing was pushed); from `confirm_delivery`: `pull_request`, `open_questions` (absent when nothing was delivered). Open the files with read. Reply data: `done` (list of string): what the run did, each with its link or commit; always present; `not_done` (list of (item, why)): what was not done and why; empty when nothing was left undone; `left` (list of (item, who)): every unknown and follow-up, with who should act; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "The pull request's link is in done when one was opened",
+            "Every unknown and open question of the steps it reads is in left or open_questions",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "find_blind_spot",
+            "plan_instrumentation",
+            "check_remote",
+            "confirm_delivery"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "step_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "step_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "abort": "escalate"
+                }
+              }
+            },
+            "pass": "complete"
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report that the logging change was not delivered",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "fast",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The push or the pull request was refused, so no pull request was opened. Tell the two cases apart from the push's saved result: when it is absent, or its `remote` is null, the logging change is committed on the local branch only; when it has a `remote`, the branch was pushed there and only the pull request is missing. Say which, what was committed, and on which branch. Reads from `instrument`: `added`, `tests_added`, `changed_files`, `open_questions`; from `push_branch`: `commit`, `branch`, `remote` (absent when the push was refused). Reply data: `committed` (list of string): the files of the commit; always present; `where` (local_only | pushed_without_pr): how far the commit got; always present; `branch` (object (name, remote)): the branch that holds the commit; remote is empty when local_only; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Committed', 'Where it is', 'Not done'. Return `failed` when no earlier step gave a result.",
+          "acceptance_checks": [
+            "committed lists every file of instrument's changed_files",
+            "where is pushed_without_pr only when the push's saved result has a remote",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "instrument",
+            "push_branch"
+          ],
+          "only_on_fail": true
+        }
+      ],
+      "outcomes": {
+        "nothing_to_do": "complete"
+      }
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "delivery-result",
+      "hash-lock",
+      "on-fail-route",
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "step-report",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
