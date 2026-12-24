@@ -1,0 +1,2009 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "test-plan",
+  "name": "Test plan",
+  "description": "Risk-based test planning. States the request with its acceptance criteria and the mode (plan, or exploratory charter) with the reason, gathers the repository facts, reads the specs, the affected code and past defects, maps every acceptance criterion to tests ranked by risk, checks feasibility, has it reviewed and every citation re-checked, and ends with a reviewed, accepted plan and a report.",
+  "version": 3,
+  "requires": {
+    "engine": ">=15",
+    "flows": {
+      "gather-repo-facts": "1.1.0",
+      "verify-citations": "1.1.0",
+      "write-and-review-brief": "1.1.0"
+    }
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.2.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:catalogSpec": {
+      "workflow_id": "test-plan",
+      "max_steps": 500,
+      "loops": {
+        "review_test_plan_rounds": {
+          "max": 2
+        },
+        "person": {},
+        "orchestrator_retries": {
+          "max": 3
+        }
+      },
+      "outcomes": {
+        "done": "complete",
+        "declined": "complete",
+        "needs_person": "escalate",
+        "stopped_by_person": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "state_request",
+          "title": "State the request",
+          "role": "product_owner",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Before anything is gathered or drafted, read the request (and its tracker issue or pull request, if it has one) and state it. Do not design or answer anything here. Reply data: `asked` (string): the test plan to write, and its mode: plan (criteria known) or charter (exploratory, when there are none), with the reason, in one sentence; always present; `scope` (list of string): the acceptance criteria by id from the issue; always present; `constraints` (list of (text, source)): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not cover; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the mode is plan but the issue has no acceptance criteria. Return `failed` when no request text can be read.",
+          "acceptance_checks": [
+            "asked names what the document must decide or describe",
+            "Every constraint is quoted with where it came from",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "state_request",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "state_request",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "state_request",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "gather_repo_facts",
+          "title": "Gather the repository facts",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "gather-repo-facts",
+            "version": "1.1.0",
+            "inputs": {
+              "focus": "the code under test, existing tests, fixtures, CI test jobs and coverage reports"
+            },
+            "reads_stages": [
+              "state_request"
+            ]
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "gather_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_escalated",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_escalated",
+                      "choices": {
+                        "retry": {
+                          "goto": "gather_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_halted",
+                "choices": {
+                  "retry": {
+                    "goto": "gather_repo_facts",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "gather_repo_facts",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_halted",
+                      "choices": {
+                        "retry": {
+                          "goto": "gather_repo_facts",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "stopped_by_person": {
+              "end": "needs_person"
+            }
+          }
+        },
+        {
+          "stage_id": "read_specs_and_defects",
+          "title": "Read the specs, code and past defects",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "tracker_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Collect the specs, the code under test and the past defects in that code. Reads from `state_request`: `asked`, `scope`, `constraints`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `specs` (list of (title, link)): specs and design documents; empty when there are none; `code` (list of (path, lines, behaviour)): the code under test; always present; `defects` (list of (link, what_failed, where)): past defects in that code; empty when none is found; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every spec, code area and defect is cited",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "draft_test_plan",
+          "title": "Draft the test plan",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "In plan mode, map every acceptance criterion to tests ranked by risk, using only criterion ids the request lists; in charter mode, write the exploratory charter. Default: rank risk high when the code had 2 or more past defects or is on a payment, security or data-loss path, medium after 1 past defect, low otherwise; a charter session is timeboxed to 90 minutes, and the charter states its timebox. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the Conventions and decisions facts of gather_repo_facts and the constraints of state_request. Act on the issues of `review_test_plan` whose owner is `draft_test_plan`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `state_request`: `asked`, `scope`, `open_questions`; from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `read_specs_and_defects`: `specs`, `code`, `defects`, `open_questions`; from `review_test_plan`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `mode` (string): 'plan' or 'charter'; always present; `tests` (list of (criterion, level, case, data, expected, risk_rank, risk_reason)): every test, plan mode; empty when mode is charter; `edge_cases` (list of string): edge cases covered; empty when mode is charter; `charter` (object (mission, areas, timebox_minutes, oracles, risks)): the charter; empty when mode is plan; `counts` (object (criteria, criteria_mapped, tests)): the mapping, plan mode; empty when mode is charter; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `changes_made` (list of (issue_id, change)): one per issue of the review, saying what changed; empty when this is the first pass; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Test plan' with the sections 'Mode and reason', 'Tests by criterion', 'Risk ranking', 'Edge cases', 'Charter', 'Changes made'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by draft_test_plan is answered in changes_made",
+            "In plan mode criteria_mapped equals criteria and every criterion id is one the request lists",
+            "In plan mode every test has a level, data, an expected result and a risk rank with a reason",
+            "In charter mode the charter has a mission, areas, a timebox, oracles and risks",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "gather_repo_facts",
+            "read_specs_and_defects",
+            "review_test_plan"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "draft_test_plan",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "draft_test_plan",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "draft_test_plan",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "feasibility_check",
+          "title": "Check the tests can be built",
+          "role": "developer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "In plan mode, name the seam, fixture or hook each test needs, existing or to be added. In charter mode there are no tests to check: return feasibility empty and succeed. Act on the issues of `review_test_plan` whose owner is `feasibility_check`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `gather_repo_facts`: `commit`, `facts`, `unknowns`, `open_questions` and its files; from `draft_test_plan`: `mode`, `tests`, `open_questions`; from `review_test_plan`: `issues`, `open_questions` (absent on the first pass). Open the files with read. Reply data: `feasibility` (list of (test, needs, existing_at, to_add)): one per test; empty when mode is charter; `counts` (object (tests, feasible_now, needing_work)): adding up; empty when mode is charter; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason, including each the review found unsupported; empty when every fact was established; `changes_made` (list of (issue_id, change)): one per review issue owned by this step; empty when this is the first pass or no issue is owned by this step; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by feasibility_check is answered in changes_made",
+            "In plan mode every test has its seam, fixture or hook and counts adds up",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "gather_repo_facts",
+            "draft_test_plan",
+            "review_test_plan"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "feasibility_check",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "feasibility_check",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "feasibility_check",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_test_plan",
+          "title": "Review the test plan",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the test plan. Default: open the sources of at least 5 items stated as facts, or all of them when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the project's notes in the repository (README, CONTRIBUTING, docs and agent instruction files). Approve only if in plan mode every criterion is mapped, no criterion id is invented, edge cases are covered and the risk ranks follow the past defects; in charter mode the charter has a mission, areas, a timebox, oracles and risks that follow the past defects. Each issue's owner is the step that must make the change: `draft_test_plan`, `feasibility_check`. Reads from `state_request`: `scope`, `open_questions`; from `read_specs_and_defects`: `defects`, `open_questions`; from `draft_test_plan`: `mode`, `tests`, `edge_cases`, `charter`, `counts`, `open_questions` and its files; from `feasibility_check`: `feasibility`, `open_questions`. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "read_specs_and_defects",
+            "draft_test_plan",
+            "feasibility_check"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "review_test_plan",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_test_plan",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "review_test_plan",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "revise": {
+              "goto": "draft_test_plan",
+              "loop": "review_test_plan_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "review_rounds_spent",
+                  "choices": {
+                    "retry": {
+                      "goto": "draft_test_plan",
+                      "loop": "person",
+                      "reset": [
+                        "review_test_plan_rounds"
+                      ]
+                    },
+                    "escalate": {
+                      "end": "needs_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "verify_evidence",
+          "title": "Verify every citation",
+          "role": "researcher",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "verify-citations",
+            "version": "1.1.0",
+            "inputs": {
+              "evidence": "state_request, gather_repo_facts, read_specs_and_defects, draft_test_plan, feasibility_check"
+            },
+            "reads_stages": [
+              "state_request",
+              "gather_repo_facts",
+              "read_specs_and_defects",
+              "draft_test_plan",
+              "feasibility_check",
+              "review_test_plan"
+            ]
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "verify_evidence",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_escalated",
+                "choices": {
+                  "retry": {
+                    "goto": "verify_evidence",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_escalated",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_halted",
+                "choices": {
+                  "retry": {
+                    "goto": "verify_evidence",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_halted",
+                      "choices": {
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "stopped_by_person": {
+              "end": "needs_person"
+            },
+            "needs_rework": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "evidence_needs_rework",
+                "choices": {
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "retry": {
+                    "goto": "verify_evidence",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "verify_evidence",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "evidence_needs_rework",
+                      "choices": {
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "retry": {
+                          "goto": "verify_evidence",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "write_and_review",
+          "title": "Write and review the test plan",
+          "role": "tech_writer",
+          "kind": "work",
+          "sub_flow": {
+            "workflow_id": "write-and-review-brief",
+            "version": "1.1.0",
+            "inputs": {
+              "document": "Test plan",
+              "sections": "Mode and reason; Acceptance criteria; Tests by criterion; Risk ranking; Edge cases; Charter; Feasibility; Where to link it",
+              "checks": "in plan mode every acceptance criterion is mapped to tests and no criterion id is invented; in charter mode the Charter section states its mission, areas, timebox, oracles and risks and the plan-only sections say they do not apply; 'Where to link it' names the issue, or says the request has none"
+            },
+            "reads_stages": [
+              "state_request",
+              "verify_evidence",
+              "read_specs_and_defects",
+              "draft_test_plan",
+              "feasibility_check",
+              "review_test_plan"
+            ]
+          },
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "write_and_review",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "completed": "next",
+            "escalated": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_escalated",
+                "choices": {
+                  "retry": {
+                    "goto": "write_and_review",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_escalated",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_escalated",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "halted": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "child_halted",
+                "choices": {
+                  "retry": {
+                    "goto": "write_and_review",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "child_halted",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "child_halted",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "stopped_by_person": {
+              "end": "needs_person"
+            },
+            "needs_rework": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "evidence_needs_rework",
+                "choices": {
+                  "rework": {
+                    "goto": "read_specs_and_defects",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "retry": {
+                    "goto": "write_and_review",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "evidence_needs_rework",
+                        "choices": {
+                          "rework": {
+                            "goto": "read_specs_and_defects",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "retry": {
+                            "goto": "write_and_review",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "escalate": {
+                            "end": "needs_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "evidence_needs_rework",
+                      "choices": {
+                        "rework": {
+                          "goto": "read_specs_and_defects",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "retry": {
+                          "goto": "write_and_review",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "escalate": {
+                          "end": "needs_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "accept_test_plan",
+          "title": "Accept the test plan",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_action": "doc.accept.test_plan",
+          "human_approval_question": "Accept the test plan: the document returned by the step 'Write and review the test plan'? Its open sections and this run's open questions are listed in that step's result. Approving records that document as accepted as it is shown; it authorises no change and no spending. Declining ends the run without a record.",
+          "max_retries": 0,
+          "timeout": "none",
+          "choices": {
+            "approve": "Approve and go on",
+            "decline": "Decline: change nothing"
+          },
+          "routes": {
+            "approve": "next",
+            "decline": {
+              "end": "declined"
+            }
+          }
+        },
+        {
+          "stage_id": "report",
+          "title": "Report what was done and what is left",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Report the run from the request and the reviewed document, which the person accepted. Add nothing the document does not say. Reads from `state_request`: `asked`, `out_of_scope`, `open_questions`; from `write_and_review`: `sections`, `decisions`, `unknowns`, `review`, `open_questions` and its files. Open the files with read. Reply data: `done` (list of string): what the document decides or describes, one line per section; always present; `not_done` (list of (item, why)): what was out of scope and every open section; empty when nothing was left undone; `left` (list of (item, who)): every unknown and next step, with who should act where the evidence names them; empty when nothing is left; `document` (string): the path of the reviewed document, from the result of write_and_review; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when the reviewed document did not arrive.",
+          "acceptance_checks": [
+            "Every unknown and open question of the document is in left or open_questions",
+            "document is the path of the reviewed document",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "state_request",
+            "write_and_review"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "choices": {
+                  "retry": {
+                    "goto": "report",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "report",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "abort": "escalate"
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "report",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "abort": "escalate"
+                      }
+                    }
+                  }
+                },
+                "reason": "step_failed"
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "pass": {
+              "end": "done"
+            }
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "open-wait",
+      "orchestrator-asks",
+      "routes",
+      "step-outputs",
+      "subflow-call"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}

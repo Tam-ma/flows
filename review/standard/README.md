@@ -1,6 +1,6 @@
 # Flow standard: grades
 
-Every implemented job and tier, graded against the standard in [RUBRIC.md](RUBRIC.md) on 2026-12-21, from the newest version on `main` (Brain, Lite pack 1.4.0) and Desktop main for Local. Rows: [grades.json](grades.json). Repeated step groups: [subflows.json](subflows.json). What the code-defined flows cannot yet express in a flow file: [coded-flows.json](coded-flows.json).
+Every implemented job and tier, graded against the standard in [RUBRIC.md](RUBRIC.md) on 2026-12-21, from the newest version on `main` (Brain, Lite pack 1.4.0) and Desktop main for Local. Rules added to the rubric after that date are not reflected in these rows. Rows: [grades.json](grades.json). Repeated step groups: [subflows.json](subflows.json). What the code-defined flows cannot yet express in a flow file: [coded-flows.json](coded-flows.json).
 
 A: at the standard. B: at most two partial points and nothing missing that matters. C: real gaps (a needed point missing, or more than two partial). D: thin (acts on something it never identifies or checks, vague throughout, or promises an effect no step performs).
 
