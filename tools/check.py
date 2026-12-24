@@ -974,6 +974,35 @@ def engine_checks(tier: str, clone: Path, commit: str, base: Tree, head: Tree) -
         raise subprocess.CalledProcessError(1, "engine")
 
 
+def outcome_code_check(source: Path, commits: list[tuple[str, str]], base: Tree, head: Tree) -> tuple[list[str], list[str]]:
+    """(failures, notes): each new Brain version declares the engine from which a coded flow honours a code it can end
+    with (features.outcome_problems). Read from tamma's catalog at every commit this check knows, [(released, next or
+    main, commit)], not only the one a run checks out: the pin's may lack the row of a newer engine. A note says when
+    a code comes from a newer commit than the pin, and when a commit's table cannot be read; when none can, it fails."""
+    tables, notes = [], []
+    for name, commit in commits:
+        try:
+            catalog = json.loads(git(source, "show", f"{commit}:{CATALOGS['brain']}"))
+        except (SystemExit, ValueError):
+            catalog = None
+        if features.catalog_table("brain", catalog) is None:
+            notes.append(f"brain: tamma's {name} {commit[:12]} has no engine table that can be read: outcome codes are not checked by it")
+        else:
+            tables.append((name, commit, catalog))
+    if not tables:
+        return [f"brain: tamma's engine table can be read at none of {', '.join(n for n, _ in commits)}: outcome codes cannot be checked"], notes
+    codes = features.outcome_codes(c for _, _, c in tables)
+    if tables[0][0] == "released":
+        name, commit, pinned = tables[0]
+        for code, (_, since) in sorted(codes.items()):
+            if code not in features.outcome_codes([pinned]):
+                by, at = next((n, k) for n, k, c in tables if features.outcome_codes([c]).get(code, ("", 0))[1] == since)
+                notes.append(f"brain: tamma's {name} {commit[:12]} has no row for {code} (engine {since}): "
+                             f"it is checked by {by} {at[:12]}")
+    new = {p: d for p, d in head.items() if p not in base and (parts(p) or ("",))[0] == "brain"}
+    return features.outcome_problems(codes, new), notes
+
+
 def runs(released: str, main: str, main_older: bool = False, next: str | None = None,
          next_newer: bool = False) -> list[tuple[str, str]]:
     """The checkouts to check at. main is always one: it is the run that compares the expected results. A main older
@@ -1220,6 +1249,12 @@ def main(argv: list[str] | None = None) -> int:
         later: set[str] = set()  # Brain's versions above the pin, checked at next
         if tier in tooling:
             main_commit = a.main or git(Path(tooling[tier]), "rev-parse", "refs/remotes/origin/main").decode().strip()
+            if tier == "brain" and not a.structure_only and not shard(a.part):  # a shard leaves this to the tests part
+                commits = [("released", tool["released"]), ("next", tool.get("next")), ("main", main_commit)]
+                failed, notes = outcome_code_check(Path(tooling[tier]), [(n, c) for n, c in commits if c], base, head)
+                found += failed
+                for n in notes:
+                    print(f"note  {n}", file=sys.stderr)
             older = main_older(Path(tooling[tier]), main_commit, tool["released"])
             if older:
                 print(f"{tier}: main {main_commit[:12]} is older than the released pin {tool['released'][:12]}: "
