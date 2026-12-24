@@ -333,6 +333,7 @@ shared and Local flows may use has to be in the released Desktop's flow schema.
 | `pr-delivery` | Engine 18: a step merges the run's own pull request on the code host at the checked head (`git_action merge_pull_request`), or waits for a pull request's checks in one step (`tracker_action forge.pr.checks.wait`) (the client declares `pr_delivery`; no Desktop release has it yet) | a stage's `call` or `after` that sends either (found by `tools/features.py`; Brain only); its version also needs `requires.engine` `>=18`, which the check enforces |
 | `preview-teardown` | Full engine 18, Desktop 0.1.71: a step sends a `preview.teardown` call, which removes only a preview environment Desktop recorded creating, by the id the create step reported, filled into its one param `environment_id` (the client declares `preview_teardown`; no Desktop release has it yet). Once a Desktop release has it or the pinned tamma is at engine 18, the pinned engine table must name the call | a stage's `call` or `after` that sends it (found by `tools/features.py`; Brain only) |
 | `read-only-steps` | Full engine 17: a stage with `read_only` true, whose model turn the client holds to reading (no Desktop release has it yet) | `read_only` on a catalog spec's stage (Brain only) |
+| `refusal-flows` | Full engine 22, Desktop 0.1.72: a flow a disputed refusal of a coding run starts, `requirement-question` or `tool-availability`; the cell sends codes and Desktop adds the texts (the client declares `refusal_flows`; no Desktop release has it yet) | (no field: such a flow declares it; Brain only) |
 | `read-only-tracker-read` | Desktop 0.1.72: a `read_only` step that reads the tracker. Desktop 0.1.71 holds a read_only step to reading, but its `tracker_read` reaches only GitHub issues there; Tamma's local tracker comes in 0.1.72 (no Desktop release has it yet) | a stage with `read_only` true and `tracker_read` in `allowed_tools` (found by `tools/features.py`; Brain only) |
 
 A version declares the ones it uses:
@@ -659,6 +660,9 @@ copying its steps. [`tools/subflows.py`](tools/subflows.py) has the rules; `chec
 run fills in: each is a string with no `{{` or `}}`, a number, `true`/`false`, or a list of those. No object, so
 neither a key nor a reference like `{"from_stage": ...}` can carry a run's value. In Brain and Desktop the id is
 also in `requires.flows`, at the same version.
+
+**`requirement-question` waits for the person without a deadline.** Only they can answer what it asks, or leave it open,
+so time passing decides nothing and the flow has no route for it.
 
 Lite takes only what its released engine takes: tamma-brain's `SpawnDef` refuses any key it lacks. Today (engine 4)
 that is `workflow_id`, `role`, `label` and `version`; `reads_stages` comes with engine 5 and `inputs` with engine 6.
