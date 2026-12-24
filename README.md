@@ -666,6 +666,9 @@ run fills in: each is a string with no `{{` or `}}`, a number, `true`/`false`, o
 neither a key nor a reference like `{"from_stage": ...}` can carry a run's value. In Brain and Desktop the id is
 also in `requires.flows`, at the same version.
 
+**`requirement-question` waits for the person without a deadline.** Only they can answer what it asks, or leave it open,
+so time passing decides nothing and the flow has no route for it.
+
 Lite takes only what its released engine takes: tamma-brain's `SpawnDef` refuses any key it lacks. Today (engine 4)
 that is `workflow_id`, `role`, `label` and `version`; `reads_stages` comes with engine 5 and `inputs` with engine 6.
 Until then a Lite spawn with either key fails, and a Lite sub-flow declares no inputs. The released engine is the
