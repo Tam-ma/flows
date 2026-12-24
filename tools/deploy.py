@@ -359,22 +359,23 @@ def switched_off(flows: dict, held: set, docs: dict, flags: dict[str, bool]) -> 
 
 
 def let_in_by_switches(base: Tree, head: Tree, sources) -> list[tuple[str, str]]:
-    """(flow, version): the newest version of each flow that stops waiting for a switched-off flow (switched_off)
-    because of what this change does to enabled.json, leaving out the flows the change itself switches on. A version
-    that also waits for a Desktop feature counts: a release then activates it with no further change to the list."""
-    if enabled.FILE not in base or base[enabled.FILE] == head.get(enabled.FILE):
+    """(flow, version): each version that stops waiting for a switched-off flow (switched_off) because this change
+    switches a flow on, and is or can become its flow's active one: none below the active version, and none of a flow
+    the change itself switches on. A version that also waits for a Desktop feature counts: a release then activates it
+    with no further change to the list."""
+    if enabled.FILE not in base or not any(enabled.transitions(base, head).get("brain", {}).values()):
         return []
 
-    def waiting(tree: Tree) -> set[tuple[str, str]]:
-        return {(h["flow"], h["version"]) for h in build_flows(tree, sources, "brain")[2] if "switched_off" in h}
+    def built(tree: Tree) -> tuple[dict, set[tuple[str, str]]]:
+        flows, _, held = build_flows(tree, sources, "brain")
+        return flows, {(h["flow"], h["version"]) for h in held if "switched_off" in h}
 
-    let_in = waiting({**head, enabled.FILE: base[enabled.FILE]}) - waiting(head)
+    flows, waiting = built(head)
+    let_in = built({**head, enabled.FILE: base[enabled.FILE]})[1] - waiting
     before = enabled.read(base).get("brain", {})
-    newest: dict[str, str] = {}
-    for flow, version in sorted(let_in, key=lambda k: semver(k[1])):
-        if before.get(flow, True):
-            newest[flow] = version
-    return sorted(newest.items())
+    return sorted(((f, v) for f, v in let_in
+                   if before.get(f, True) and (f not in flows or semver(v) >= semver(flows[f]["active"]))),
+                  key=lambda k: (k[0], semver(k[1])))
 
 
 def is_named_prompt(path: str) -> bool:

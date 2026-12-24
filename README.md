@@ -455,6 +455,7 @@ index target, and each maps the id a person starts to `true` or `false`:
 - **Naming what comes with it:** when a change to the file lets in a version of another flow, one of its commit
   messages has the line `Activates: brain/<flow>@<version>`, and the check fails without it. That holds too when the
   version still waits for a Desktop feature, since the release then activates it with nothing left to change here.
+  A flow whose every version starts the off flow asks for nothing: its active version stays the same.
 - **To open a flow,** change `false` to `true` in a pull request, with proof that it runs. Nothing computes the
   flags, and nothing lifts one by itself.
 - **The check** fails a flag that isn't `true` or `false`, a section that isn't a target, and an id no flow has.

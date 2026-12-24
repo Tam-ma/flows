@@ -897,7 +897,32 @@ class Activation(unittest.TestCase):
         plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
         new = needing(caller("1.1.0"), "step-outputs")
         tree = with_lock({**plain, "brain/add-logging/1.1.0.json": new}, with_lock(plain))
-        self.assertEqual(len(self.named(tree, ("review-and-fix",), ())), 1)
+        found = self.named(tree, ("review-and-fix",), (), desktop="0.1.68")  # before step-outputs
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("Activates: brain/add-logging@1.1.0", found[0])
+
+    def test_each_version_that_can_activate_is_named(self):
+        """1.1.0 activates with the flag, 1.2.0 only with a later Desktop release."""
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        new = {"brain/add-logging/1.1.0.json": caller("1.1.0"),
+               "brain/add-logging/1.2.0.json": needing(caller("1.2.0"), "step-outputs")}
+        tree = with_lock({**plain, **new}, with_lock(plain))
+        found = self.named(tree, ("review-and-fix",), (), desktop="0.1.68")
+        self.assertEqual([f.rsplit("Activates: ", 1)[1] for f in found], ["brain/add-logging@1.1.0", "brain/add-logging@1.2.0"])
+
+    def test_a_version_below_the_active_one_is_not_asked_for(self):
+        plain = {**CHILD, "brain/add-logging/1.0.0.json": brain("add-logging")}
+        tree = with_lock({**plain, "brain/add-logging/1.1.0.json": caller("1.1.0")}, with_lock(plain))
+        tree["brain/add-logging/1.1.1.json"] = brain("add-logging", "1.1.1")  # rolled back: no call
+        self.assertEqual(self.named(tree, ("review-and-fix",), ()), [])
+
+    def test_switching_off_never_asks_for_a_name(self):
+        """Also when it leaves a flow with no version to go back to, which switched_off then no longer reports."""
+        both = {**CHILD, "brain/other/1.0.0.json": brain("other"),
+                "brain/add-logging/1.0.0.json": brain("add-logging", flows={"other": "^1.0.0"})}
+        flows = {"review-and-fix": "^1.0.0", "other": "^1.0.0"}
+        tree = with_lock({**both, "brain/add-logging/1.1.0.json": brain("add-logging", "1.1.0", flows=flows)}, with_lock(both))
+        self.assertEqual(self.named(tree, ("review-and-fix",), ("review-and-fix", "other")), [])
 
     def test_a_flow_switched_off_holds_at_any_depth(self):
         def top(v, listed):
