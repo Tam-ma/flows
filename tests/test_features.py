@@ -238,11 +238,12 @@ class Activation(unittest.TestCase):
         self.assertEqual([h["version"] for h in held if h["flow"] == "project.repos.discover"], ["9.0.0"])
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
-        # Engines 13 (stage-prompts, tamma 84addf9), 14 (tamma 69db5bf) and 15 (asks the Orchestrator may answer,
-        # tamma 5444175a) moved nothing: engine 12 activates the same versions and holds the same ones. A version
+        # Engines 13 (stage-prompts, tamma 84addf9), 14 (tamma 69db5bf), 15 (asks the Orchestrator may answer,
+        # tamma 5444175a), 16 (tamma f64987a) and 17 to 22 (tamma b1bd00b) moved nothing: engine 12 activates the
+        # same versions and holds the same ones. A version
         # that names stored prompts is held at each, since it also waits for the Desktop release that sends them
         # (review/required-features.json).
-        self.assertEqual(registry["targets"]["brain"], {"engine": "16"})
+        self.assertEqual(registry["targets"]["brain"], {"engine": "22"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
         def held(t):
@@ -1118,16 +1119,19 @@ class TheReleasePublish(unittest.TestCase):
     def test_the_pinned_table_must_still_name_the_call(self):
         """With no fixed floor, catalog_problems is the only check of a version that sends the call; at the released pin
         the table must still list it, or that check would pass any engine (a renamed or grouped entry)."""
-        listed = {"engine_version": 16, "engines": [{"engine": 1, "spec_fields_added": []},
-                                                    {"engine": 16, "spec_fields_added": ["tracker_action git.release.publish"]}]}
-        self.assertEqual(ft.table_call_problems(listed, REAL), [])
-        for engines in ([{"engine": 1, "spec_fields_added": []}],
-                        [{"engine": 1, "spec_fields_added": []}, {"engine": 16, "spec_fields_added": ["tracker_action release_calls"]}]):
-            with self.subTest(engines=engines):
-                got = ft.table_call_problems({"engine_version": 16, "engines": engines}, REAL)
+        def table(*release):
+            """tamma's engine table at the pin: the calls the pin brings, with `release` where the release call goes."""
+            return {"engine_version": 22, "engines": [
+                {"engine": 1, "spec_fields_added": []}, {"engine": 16, "spec_fields_added": list(release)},
+                {"engine": 18, "spec_fields_added": ["git_action merge_pull_request", "tracker_action forge.pr.checks.wait",
+                                                     "tracker_action preview.teardown"]}]}
+        self.assertEqual(ft.table_call_problems(table("tracker_action git.release.publish"), REAL), [])
+        for listed in (table(), table("tracker_action release_calls")):
+            with self.subTest(listed=listed):
+                got = ft.table_call_problems(listed, REAL)
                 self.assertEqual(len(got), 1)
                 self.assertIn("names no tracker_action git.release.publish", got[0])
-        self.assertEqual(len(ft.table_call_problems({"engine_version": 16}, REAL)), 1, "no table at all names nothing")
+        self.assertEqual(len(ft.table_call_problems({"engine_version": 22}, REAL)), len(ft.TABLE_CALLS), "no table at all names nothing")
 
 
 class ThePreviewTeardown(unittest.TestCase):
