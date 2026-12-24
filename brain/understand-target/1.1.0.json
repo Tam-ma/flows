@@ -1,0 +1,1167 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "understand-target",
+  "name": "Understand the target systems",
+  "description": "Shared sub-flow. Finds the outside systems of the kind a caller works on, from the repository, the code host and the tracker; identifies each with evidence; reads the project notes and then the official docs for those exact versions; chooses how each would be controlled, with the reason; writes a reviewed, dated target profile without secrets and returns it. It reads nothing live: what needs a live check is listed. Changes nothing.",
+  "version": 2,
+  "requires": {
+    "engine": ">=15"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.1.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:subflow": {
+      "inputs": [
+        {
+          "name": "kind",
+          "meaning": "The kind of outside system the caller works on, in one line",
+          "required": true
+        },
+        {
+          "name": "sample_size",
+          "meaning": "How many items stated as facts the review samples; by default 5, or all when fewer",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "meaning": "The final step's result: data.targets, data.identities, data.methods, data.not_checked_live, data.unknowns and the 'Target profile' document"
+        },
+        {
+          "name": "status",
+          "meaning": "How it ended",
+          "codes": [
+            "succeeded",
+            "failed"
+          ]
+        }
+      ]
+    },
+    "tamma:catalogSpec": {
+      "workflow_id": "understand-target",
+      "max_steps": 500,
+      "loops": {
+        "review_target_profile_rounds": {
+          "max": 2
+        },
+        "person": {},
+        "orchestrator_retries": {
+          "max": 3
+        }
+      },
+      "outcomes": {
+        "stopped_by_person": "escalate"
+      },
+      "stages": [
+        {
+          "stage_id": "find_targets",
+          "title": "Find the targets",
+          "role": "devops",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read",
+            "tracker_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Copy what the caller handed over into from_caller, then list every outside system of that kind the job touches. Look in this order: target profiles kept in the repository by earlier runs (re-checked, never trusted as they are); configuration, infrastructure-as-code and deploy files; CI deploy jobs and environments on the code host; runbooks; tracker issues. A target not clearly marked test is production. Write no secret value, only where a credential is kept. Reply data: `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (kind, sample_size) and each caller step result it received. Later steps of this flow read only this copy; always present; `targets` (list of (id, name, found_at, environment: test | production, users)): every target found, with ids T1, T2, ...; empty when none is found (then blocked); `credential_locations` (list of (target_id, where)): where each credential is kept, never its value; empty when no target needs one; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when no target of this kind can be found and the request names none: list what you searched and ask which systems are meant. Return `failed` when no repository file, code host or tracker can be read.",
+          "acceptance_checks": [
+            "from_caller holds the kind and each caller step result as received",
+            "Every target has an id, where it was found and its environment, with evidence for test",
+            "No secret value appears",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "find_targets",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "find_targets",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "find_targets",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "identify_targets",
+          "title": "Identify each target",
+          "role": "sre",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read",
+            "forge_read",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the project's own notes and runbooks about these targets first, then identify each target from the repository and the code host, and only then from public documentation, with the evidence for each fact (file:line, SHA or link). This flow has no access to the systems themselves. Reads from `find_targets`: `targets`, `open_questions`. Reply data: `read_order` (list of (source, kind: note | repository | doc)): every source opened, in order; always present; `identities` (list of (target_id, provider, type, region, versions: list of (component, version, source), runs, environment)): one per target; always present; `not_checked_live` (list of (target_id, fact, why)): every fact that needs a live read to confirm; empty when nothing does; `unknowns` (list of (item, source, reason)): every fact this step could not establish, with the reason; empty when every fact was established; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "read_order lists the project's notes before any public page",
+            "Every fact cites its evidence or is in unknowns",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_targets"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "identify_targets",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "identify_targets",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "identify_targets",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "read_target_docs",
+          "title": "Read the docs for these exact versions",
+          "role": "researcher",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "web_search",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Read the project's own notes and runbooks about these targets first, then the provider's official documentation for the exact services and versions: limits, the API or CLI, backup and restore, failover, and pricing where cost matters. Reads from `find_targets`: `targets`, `open_questions`; from `identify_targets`: `identities`, `open_questions`. Reply data: `read_order` (list of (source, kind: note | doc)): every note and page opened, in order; always present; `docs` (list of (target_id, service, version, topic, url)): each page used; always present; `not_reached` (list of (source, reason)): pages that did not load; empty when every page loaded; `not_covered` (list of (target_id, fact)): facts no documentation covered; empty when all were covered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "read_order lists the project notes before external pages",
+            "Every doc names the service and version it applies to",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_targets",
+            "identify_targets"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "read_target_docs",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "read_target_docs",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "read_target_docs",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "write_target_profile",
+          "title": "Choose how to control each target and write the profile",
+          "role": "architect",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "For each target and each operation (read state, change, roll back) choose the method in this order and give the reason: the provider's API or CLI; then SSH or the management tool; then the web panel, only when nothing else exists. This is a recommendation. Date every fact. No secret value. Act on the issues of `review_target_profile` whose owner is `write_target_profile`: record each in changes_made, and move each fact the review found unsupported into unknowns. Reads from `find_targets`: `targets`, `credential_locations`, `open_questions`; from `identify_targets`: `identities`, `not_checked_live`, `unknowns`, `open_questions`; from `read_target_docs`: `docs`, `not_reached`, `not_covered`, `open_questions`; from `review_target_profile`: `issues`, `sampled`, `open_questions` (absent on the first pass). Reply data: `identities` (list of (target_id, provider, type, region, versions, runs, environment)): the identities of identify_targets, less every fact the review found unsupported, which moves to unknowns; always present; `methods` (list of (target_id, operation: read_state | change | roll_back, method: api_cli | ssh_tool | web_panel, recommended_access, doc_url, reason)): three per target; recommended_access is the access the method needs, recommended and not tested; always present; `checked_on` (string (date)): the date the facts were checked; always present; `unknowns` (list of (item, source, reason)): every unknown, not_reached and not_covered entry of the steps read; empty when they have none; `changes_made` (list of (issue_id, change)): one per issue of the review, saying what changed; empty when this is the first pass; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Target profile' with the sections 'one section per target: Identity, Environment, Docs, Methods', 'Not checked live', 'Unknowns'. Return `blocked` when something only the person can supply is missing. Return `failed` when a step it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "Every review issue owned by write_target_profile is answered in changes_made",
+            "Every target has a method for read_state, change and roll_back in the stated order, each with a reason and a doc_url",
+            "No secret value appears",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_targets",
+            "identify_targets",
+            "read_target_docs",
+            "review_target_profile"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "write_target_profile",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "write_target_profile",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "write_target_profile",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "review_target_profile",
+          "title": "Check the target profile",
+          "role": "reviewer",
+          "kind": "review_vote",
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "forge_read",
+            "web_fetch"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "review_approved",
+          "max_retries": 2,
+          "brief": "Check the target profile against its evidence. Default: sample the number of items stated as facts that the sample_size input in from_caller gives, or by default 5, or all when there are fewer. A rule the project records replaces the default; say in policy_used which one you applied and cite the project's rule when you use it. The project's rule is read from the sample_size input in from_caller. Approve only if it holds no secret value; every fact has evidence and a date; every target not proven test is production; each method follows the stated order with a reason; documentation matches the versions found; and every unknowns, not_reached and not_covered entry of the steps read is in the profile's unknowns. Each issue's owner is the step that must make the change: `write_target_profile`. Reads from `find_targets`: `from_caller`, `targets`, `open_questions`; from `identify_targets`: `identities`, `not_checked_live`, `unknowns`, `open_questions`; from `read_target_docs`: `docs`, `not_reached`, `not_covered`, `open_questions`; from `write_target_profile`: `identities`, `methods`, `unknowns`, `open_questions` and its files. Open the files with read. Reply data: `approved` (true, false or null): true only when every required item is present and supported and every sampled outcome is holds; false when any required item is missing, cannot be opened, is unsupported or is contradicted, each with an issue; never null; always present; `issues` (list of (id, owner, where, problem, change)): one per required change, ids R1, R2, ...; owner is one of the steps named above; an item whose source does not support it is moved to that owner's unknowns; empty when approved is true; `sampled` (list of (item, source_opened, outcome: holds | wrong | could_not_open, reason)): each item opened; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Do not return `blocked`: a source that cannot be opened is a could_not_open outcome and an issue. Return `failed` when a step it reads gave nothing to check, or a tool error stopped the check; that is an execution failure, never the verdict.",
+          "acceptance_checks": [
+            "sampled holds as many items stated as facts as the sample rule in policy_used asks, each with the source opened; no unknown is sampled",
+            "approved is true only when every sampled outcome is holds and no required item is missing",
+            "When approved is false, issues has one entry per required change, each with its owner",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_targets",
+            "identify_targets",
+            "read_target_docs",
+            "write_target_profile"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "review_target_profile",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "review_target_profile",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "review_target_profile",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "revise": {
+              "goto": "write_target_profile",
+              "loop": "review_target_profile_rounds",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "reason": "review_rounds_spent",
+                  "choices": {
+                    "retry": {
+                      "goto": "write_target_profile",
+                      "loop": "person",
+                      "reset": [
+                        "review_target_profile_rounds"
+                      ]
+                    },
+                    "stop": {
+                      "end": "stopped_by_person"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "return_target_profile",
+          "title": "Return the target profile",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Return the approved profile to the caller unchanged: this is the result the caller reads. The profile is not proof of live access: not_checked_live goes with it. Reads from `find_targets`: `targets`, `open_questions`; from `identify_targets`: `not_checked_live`, `open_questions`; from `write_target_profile`: `identities`, `methods`, `unknowns`, `open_questions` and its files; from `review_target_profile`: `approved`, `open_questions`. Open the files with read. Reply data: `targets` (list of (id, name, found_at, environment: test | production, users)): as find_targets gave them; always present; `identities` (list): as write_target_profile gave them, after the review; always present; `methods` (list): as write_target_profile gave them; always present; `not_checked_live` (list): as identify_targets gave it; empty when it is empty; `unknowns` (list of (item, source, reason)): as write_target_profile gave them; empty when it has none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Target profile' with the sections 'the same file write_target_profile wrote, unchanged'. Return `blocked` when something only the person can supply is missing. Return `failed` when the review did not approve the profile.",
+          "acceptance_checks": [
+            "Every field and the document are those the earlier steps gave",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "find_targets",
+            "identify_targets",
+            "write_target_profile",
+            "review_target_profile"
+          ],
+          "routes": {
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "answers": "orchestrator",
+                "reason": "step_failed",
+                "choices": {
+                  "retry": {
+                    "goto": "return_target_profile",
+                    "loop": "orchestrator_retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "reason": "step_failed",
+                        "choices": {
+                          "retry": {
+                            "goto": "return_target_profile",
+                            "loop": "person",
+                            "reset": [
+                              "orchestrator_retries"
+                            ]
+                          },
+                          "stop": {
+                            "end": "stopped_by_person"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "ask_person": {
+                    "ask": {
+                      "timeout": "none",
+                      "reason": "step_failed",
+                      "choices": {
+                        "retry": {
+                          "goto": "return_target_profile",
+                          "loop": "person",
+                          "reset": [
+                            "orchestrator_retries"
+                          ]
+                        },
+                        "stop": {
+                          "end": "stopped_by_person"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "reason": "action_denied",
+                "choices": {
+                  "retry": "retry",
+                  "stop": {
+                    "end": "stopped_by_person"
+                  }
+                }
+              }
+            },
+            "pass": "next"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "orchestrator-asks",
+      "routes",
+      "step-outputs"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
