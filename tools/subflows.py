@@ -848,7 +848,7 @@ def coded_refusal_flows(doc: dict) -> set[str]:
     `refusalRoutes` on the coding init activity in the root (BrainFlowValidator.RefusalFlowsOf at 4f6b6f9). refusal_flows
     reads more, so that a floor is never too low; this reads no more than tamma, so that nothing is excused by mistake."""
     found: set[str] = set()
-    for o in features.objects(doc.get("root")):
+    for o in features.objects({"root": doc.get("root")}):
         given = o.get("refusalRoutes") if o.get("type") == CODING_INIT else None
         says = given.get("expression") if isinstance(given, dict) else None
         if not isinstance(says, dict) or says.get("type") != "Literal" or not isinstance(says.get("value"), str):
