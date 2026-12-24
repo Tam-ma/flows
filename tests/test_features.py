@@ -1319,8 +1319,8 @@ class ThePreviewTeardown(unittest.TestCase):
 
 
 class TheReadOnlyTrackerRead(unittest.TestCase):
-    """A read_only step that reads the tracker needs Desktop 0.1.72: 0.1.71 holds a read_only step to reading, but its
-    tracker_read reaches only GitHub issues there. No release has it yet: a version with such a step stays held."""
+    """A read_only step that reads the tracker needs a Desktop that holds a read_only step to reading
+    (tamma-desktop#1174). No release has it yet: a version with such a step stays held."""
 
     USES = "a read_only stage's allowed_tools include tracker_read"
 
