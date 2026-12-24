@@ -1,0 +1,955 @@
+{
+  "$schema": "../../schema/brain-flow.schema.json",
+  "definitionId": "requirement-question",
+  "name": "Settle one requirement question",
+  "description": "Shared sub-flow. Settles one question about the requirements of a running coding run, such as a criterion that can be read in two ways or conflicts with a test. The Orchestrator answers what the request, the accepted requirements and the recorded rules already settle, and the person answers the rest. Returns the answer and who gave it, or that it was left open. Does not start the requirements over and changes nothing.",
+  "version": 1,
+  "requires": {
+    "engine": ">=22"
+  },
+  "customProperties": {
+    "tamma:flowVersion": "1.0.0",
+    "tamma:pools": [
+      "desktop",
+      "saas"
+    ],
+    "tamma:subflow": {
+      "inputs": [
+        {
+          "name": "question_code",
+          "meaning": "The kind of question: requirement_unclear or requirement_conflict",
+          "required": true
+        },
+        {
+          "name": "from_run_id",
+          "meaning": "The coding run that asks",
+          "required": true
+        },
+        {
+          "name": "question",
+          "meaning": "The question as the coding run asked it, with the criterion and the test it conflicts with, added by the client on the person's computer",
+          "required": false
+        },
+        {
+          "name": "subject_refs",
+          "meaning": "The requirement documents and tests it is about, added by the client",
+          "required": false
+        },
+        {
+          "name": "options",
+          "meaning": "The answers to choose from, when the question has some, added by the client",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "result",
+          "meaning": "The final step's result: data.answer, data.choice, data.answered_by (orchestrator or person), data.citations, data.requirement_effect, data.assumptions and data.open_questions. The run ends as answered, or as declined when there is no question to answer or the person left it open"
+        },
+        {
+          "name": "status",
+          "meaning": "How it ended",
+          "codes": [
+            "succeeded",
+            "failed"
+          ]
+        }
+      ]
+    },
+    "tamma:catalogSpec": {
+      "workflow_id": "requirement-question",
+      "max_steps": 200,
+      "loops": {
+        "retries": {
+          "max": 2
+        },
+        "follow_up": {
+          "max": 2
+        },
+        "person": {}
+      },
+      "outcomes": {
+        "answered": "complete",
+        "declined": "complete"
+      },
+      "stages": [
+        {
+          "stage_id": "read_question",
+          "title": "Read the question and what it is about",
+          "role": "researcher",
+          "kind": "work",
+          "read_only": true,
+          "allowed_tools": [
+            "read",
+            "grep",
+            "glob",
+            "git_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A running coding run has one question about its requirements. Collect what an answer has to rest on; do not answer it. question_code says what kind it is: requirement_unclear means an accepted criterion can be read in more than one way; requirement_conflict means a criterion and a test cannot both hold. Find the question, the criterion it is about and the test it conflicts with, from the inputs and the documents subject_refs names. Then find what already bears on it: the person's request in their own words, the accepted requirements and the answers recorded with them, the project's recorded rules, and what the code does today. Quote each; do not interpret. Reply data: `question_state` (found | no_question): no_question when neither the inputs nor the documents they name hold a question; always present; `question_code` (string): as the input gave it; always present; `question` (string): the question as asked; empty when question_state is no_question; `options` (list of (id, text)): as the input gave them; empty when it gave none; `criterion` (object (id, text, citation) or null): the accepted criterion; null when none can be found; `test` (object (name, asserts, citation) or null): the test it conflicts with; null when the question names none; `request` (list of (quote, citation)): the parts of the person's request that bear on it; empty when none does; `recorded_answers` (list of (question, answer, answered_by, citation)): answers already given that bear on it; empty when there are none; `rules` (list of (rule, citation)): the project's recorded rules that bear on it; empty when there are none; `existing_behaviour` (list of (what, citation)): what the code does today in this case; empty when it does nothing yet; `unknowns` (list of (item, reason)): what could not be read; empty when everything could; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when neither the inputs nor the repository can be read.",
+          "acceptance_checks": [
+            "Every quote has a citation",
+            "The question is not answered here",
+            "question_state is no_question only when there is no question to be found",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
+          ],
+          "result": [
+            "found",
+            "no_question"
+          ],
+          "routes": {
+            "found": "next",
+            "no_question": {
+              "end": "declined"
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "again": {
+                    "goto": "read_question",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "again": {
+                            "goto": "read_question",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "leave": {
+                            "end": "declined"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "again": "retry",
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "question_state": {
+                "enum": [
+                  "found",
+                  "no_question"
+                ]
+              }
+            },
+            "result_from": "question_state"
+          }
+        },
+        {
+          "stage_id": "answer_question",
+          "title": "Answer the question or hand it to the person",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Settle the one question as the requirements rules allow, or hand it to the person. You may answer when the person's request, an accepted requirement, a recorded answer or a recorded rule settles it; cite it. You may also answer when the person left the point to Tamma, by saying they have no preference: then keep what the code does today, and record it as an assumption of Tamma's. It is the person's when an answer would change existing behaviour that nobody asked to change, would change or drop an accepted criterion, has to choose between two things the person said, or is about money, risk, priority or something that cannot be undone. It is also theirs when nothing you read settles it. A test that conflicts with a criterion is not proof that the criterion is wrong. Do not ask what the request or the repository already answers. When `record_answer` ran, the person's last answer was unclear: do not answer for them, hand it back to them with one follow-up that quotes what was unclear. Reads from `read_question`: `question_code`, `question`, `options`, `criterion`, `test`, `request`, `recorded_answers`, `rules`, `existing_behaviour`, `unknowns`, `open_questions`; from `record_answer`: `person_said`, `unclear`, `open_questions` (absent on the first pass). Reply data: `decision` (answered | for_person): always present; `answer` (string): the answer in one sentence; empty when decision is for_person; `choice` (string): the id of the option chosen; empty when no options were given or none was chosen; `answered_by` (orchestrator or null): orchestrator when decision is answered, null when it is for_person; `citations` (list of (where, quote)): what settles it; empty only when decision is for_person; `requirement_effect` (none | clarifies | changes): whether the answer leaves the accepted requirement as it is, makes it clearer or changes it; a change is only named here, for the caller; none when there is no answer; always present; `assumptions` (list of (about, ask_id, chose, keeps_existing, changes, why, description)): one entry when the answer keeps existing behaviour because the person has no preference: ask_id and changes may be null, the rest is required; empty otherwise; `person_question` (list of (text)): one entry, on one line of at most 1500 characters: the question, the criterion, the test it conflicts with when there is one, what the code does today, and the options with what each would change; empty when decision is answered; `why_person` (string): which rule makes it the person's; empty when decision is answered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when read_question gave nothing it can use.",
+          "acceptance_checks": [
+            "An answer cites what settles it, or is recorded as an assumption that keeps existing behaviour",
+            "No answer changes or drops an accepted criterion, or changes existing behaviour nobody asked to change",
+            "decision is for_person when record_answer ran",
+            "person_question has one entry when decision is for_person",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_question",
+            "record_answer"
+          ],
+          "result": [
+            "answered",
+            "for_person"
+          ],
+          "routes": {
+            "answered": {
+              "end": "answered"
+            },
+            "for_person": "next",
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "again": {
+                    "goto": "answer_question",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "again": {
+                            "goto": "answer_question",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "leave": {
+                            "end": "declined"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "again": "retry",
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "decision": {
+                "enum": [
+                  "answered",
+                  "for_person"
+                ]
+              }
+            },
+            "local": {
+              "person_question": {
+                "max_items": 1
+              }
+            },
+            "result_from": "decision"
+          }
+        },
+        {
+          "stage_id": "ask_person",
+          "title": "Ask the person the question",
+          "role": "orchestrator",
+          "kind": "gate",
+          "human_approval_question": "The coding run has a question about its requirements that only you can answer. It is below, with its options. Answer in your own words, or write that you have no preference and Tamma keeps what the code does today. Leave it open: the coding run goes on without an answer, and the check that refused its work stands.",
+          "max_retries": 0,
+          "timeout": "none",
+          "choices": {
+            "answer": "Send this answer",
+            "leave": "Leave it open"
+          },
+          "reads_stages": [
+            "answer_question"
+          ],
+          "questions_from": {
+            "stage": "answer_question",
+            "field": "person_question"
+          },
+          "routes": {
+            "answer": "next",
+            "leave": {
+              "end": "declined"
+            },
+            "failed": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "again": {
+                    "goto": "answer_question",
+                    "loop": "person"
+                  },
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "record_answer",
+          "title": "Keep the person's answer",
+          "role": "orchestrator",
+          "kind": "work",
+          "allowed_tools": [
+            "read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "Keep what the person answered, in their own words. Do not add to it, soften it or choose for them. It is answered when their words settle the question. No preference is an answer: Tamma keeps what the code does today, and that is recorded as an assumption of Tamma's, not as the person's wish. It is unclear when there is no text, when the words can be read in two ways that lead to different work, or when they contradict an earlier answer: say what is unclear. Change no requirement and start no new requirements round; when the answer changes the accepted criterion, say so in requirement_effect. Reads from `read_question`: `question`, `options`, `criterion`, `recorded_answers`, `existing_behaviour`, `open_questions`; from `answer_question`: `why_person`, `open_questions`; from `ask_person`: the person's answer (absent when they wrote nothing). Reply data: `answer_state` (answered | unclear): always present; `person_said` (string): their words, unchanged; empty when they wrote nothing; `answer` (string): what they decided, in one sentence that adds nothing; empty when answer_state is unclear; `choice` (string): the id of the option chosen; empty when no options were given or none was chosen; `answered_by` (person or null): person when answer_state is answered, null when it is unclear; `citations` (list of (where, quote)): the person's words that settle it; empty only when answer_state is unclear; `requirement_effect` (none | clarifies | changes): whether the answer leaves the accepted requirement as it is, makes it clearer or changes it; a change is only named here, for the caller; none when there is no answer; always present; `assumptions` (list of (about, ask_id, chose, keeps_existing, changes, why, description)): one entry when the person has no preference: ask_id and changes may be null, the rest is required; empty otherwise; `unclear` (list of (quote, readings)): each part that is unclear, with the ways it can be read; empty when answer_state is answered; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the steps it reads gave nothing it can use.",
+          "acceptance_checks": [
+            "answer says nothing the person's words do not say",
+            "No preference is recorded as an assumption that keeps existing behaviour",
+            "answer_state is unclear when the person wrote nothing",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "read_question",
+            "answer_question",
+            "ask_person"
+          ],
+          "result": [
+            "answered",
+            "unclear"
+          ],
+          "routes": {
+            "answered": {
+              "end": "answered"
+            },
+            "unclear": {
+              "goto": "answer_question",
+              "loop": "follow_up",
+              "else": {
+                "ask": {
+                  "timeout": "none",
+                  "choices": {
+                    "again": {
+                      "goto": "answer_question",
+                      "loop": "person"
+                    },
+                    "leave": {
+                      "end": "declined"
+                    }
+                  }
+                }
+              }
+            },
+            "failed": {
+              "ask": {
+                "answers": "orchestrator",
+                "timeout": "none",
+                "choices": {
+                  "again": {
+                    "goto": "record_answer",
+                    "loop": "retries",
+                    "else": {
+                      "ask": {
+                        "timeout": "none",
+                        "choices": {
+                          "again": {
+                            "goto": "record_answer",
+                            "loop": "retries",
+                            "reset": [
+                              "retries"
+                            ]
+                          },
+                          "leave": {
+                            "end": "declined"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            },
+            "denied": {
+              "ask": {
+                "timeout": "none",
+                "choices": {
+                  "again": "retry",
+                  "leave": {
+                    "end": "declined"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "report": {
+              "answer_state": {
+                "enum": [
+                  "answered",
+                  "unclear"
+                ]
+              }
+            },
+            "result_from": "answer_state"
+          }
+        }
+      ]
+    },
+    "tamma:needsEngine": [
+      "calls-and-fill",
+      "open-wait",
+      "orchestrator-asks",
+      "read-only-steps",
+      "refusal-flows",
+      "routes",
+      "step-outputs",
+      "step-report"
+    ]
+  },
+  "variables": [
+    {
+      "id": "state",
+      "name": "state",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stageId",
+      "name": "stageId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "stepJson",
+      "name": "stepJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "outcome",
+      "name": "outcome",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "receiptJson",
+      "name": "receiptJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitId",
+      "name": "waitId",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitKind",
+      "name": "waitKind",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitReasonCode",
+      "name": "waitReasonCode",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitQuestion",
+      "name": "waitQuestion",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitOptionsJson",
+      "name": "waitOptionsJson",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitActionKey",
+      "name": "waitActionKey",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "waitTimeoutSeconds",
+      "name": "waitTimeoutSeconds",
+      "typeName": "Int32",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "choice",
+      "name": "choice",
+      "typeName": "String",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    },
+    {
+      "id": "timedOut",
+      "name": "timedOut",
+      "typeName": "Boolean",
+      "storageDriverTypeName": "Elsa.Workflows.WorkflowInstanceStorageDriver, Elsa.Workflows.Core"
+    }
+  ],
+  "root": {
+    "id": "CatalogFlowchart",
+    "type": "Elsa.Flowchart",
+    "version": 1,
+    "activities": [
+      {
+        "id": "Init",
+        "type": "Tamma.BrainCell.InitCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Prepare",
+        "type": "Tamma.BrainCell.PrepareCatalogStep",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "stageId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stageId"
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "stepJson"
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitId"
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitKind"
+          }
+        },
+        "waitReasonCode": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitReasonCode"
+          }
+        },
+        "waitQuestion": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitQuestion"
+          }
+        },
+        "waitOptionsJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitOptionsJson"
+          }
+        },
+        "waitActionKey": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "waitActionKey"
+          }
+        },
+        "waitTimeoutSeconds": {
+          "typeName": "Int32",
+          "memoryReference": {
+            "id": "waitTimeoutSeconds"
+          }
+        }
+      },
+      {
+        "id": "Step",
+        "type": "Tamma.BrainCell.WaitForDesktopStepActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "stepJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stepJson",
+              "name": "stepJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "outcome"
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "receiptJson"
+          }
+        }
+      },
+      {
+        "id": "Human",
+        "type": "Tamma.BrainCell.WaitForHumanResponseActivity",
+        "version": 1,
+        "stageId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "stageId",
+              "name": "stageId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitId": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitId",
+              "name": "waitId",
+              "typeName": "String"
+            }
+          }
+        },
+        "waitKind": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitKind",
+              "name": "waitKind",
+              "typeName": "String"
+            }
+          }
+        },
+        "reasonCode": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitReasonCode",
+              "name": "waitReasonCode",
+              "typeName": "String"
+            }
+          }
+        },
+        "question": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitQuestion",
+              "name": "waitQuestion",
+              "typeName": "String"
+            }
+          }
+        },
+        "optionsJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitOptionsJson",
+              "name": "waitOptionsJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "actionKey": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitActionKey",
+              "name": "waitActionKey",
+              "typeName": "String"
+            }
+          }
+        },
+        "timeoutSeconds": {
+          "typeName": "Int32",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "waitTimeoutSeconds",
+              "name": "waitTimeoutSeconds",
+              "typeName": "Int32"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "choice"
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "memoryReference": {
+            "id": "timedOut"
+          }
+        }
+      },
+      {
+        "id": "Advance",
+        "type": "Tamma.BrainCell.AdvanceCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        },
+        "outcome": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "outcome",
+              "name": "outcome",
+              "typeName": "String"
+            }
+          }
+        },
+        "receiptJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "receiptJson",
+              "name": "receiptJson",
+              "typeName": "String"
+            }
+          }
+        },
+        "choice": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "choice",
+              "name": "choice",
+              "typeName": "String"
+            }
+          }
+        },
+        "timedOut": {
+          "typeName": "Boolean",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "timedOut",
+              "name": "timedOut",
+              "typeName": "Boolean"
+            }
+          }
+        },
+        "nextStateJson": {
+          "typeName": "String",
+          "memoryReference": {
+            "id": "state"
+          }
+        }
+      },
+      {
+        "id": "Finish",
+        "type": "Tamma.BrainCell.FinishCatalogFlow",
+        "version": 1,
+        "stateJson": {
+          "typeName": "String",
+          "expression": {
+            "type": "Variable",
+            "value": {
+              "id": "state",
+              "name": "state",
+              "typeName": "String"
+            }
+          }
+        }
+      },
+      {
+        "id": "Done",
+        "type": "Elsa.Finish",
+        "version": 1
+      }
+    ],
+    "connections": [
+      {
+        "source": {
+          "activity": "Init"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "ExecuteStep"
+        },
+        "target": {
+          "activity": "Step"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "AwaitHuman"
+        },
+        "target": {
+          "activity": "Human"
+        }
+      },
+      {
+        "source": {
+          "activity": "Prepare",
+          "port": "Terminal"
+        },
+        "target": {
+          "activity": "Finish"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Succeeded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsRevision"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Failed"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Blocked"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "NeedsApproval"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Denied"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Step",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Responded"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Human",
+          "port": "Expired"
+        },
+        "target": {
+          "activity": "Advance"
+        }
+      },
+      {
+        "source": {
+          "activity": "Advance"
+        },
+        "target": {
+          "activity": "Prepare"
+        }
+      },
+      {
+        "source": {
+          "activity": "Finish"
+        },
+        "target": {
+          "activity": "Done"
+        }
+      }
+    ]
+  }
+}
