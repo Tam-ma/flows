@@ -197,6 +197,7 @@ class Main(unittest.TestCase):
              unittest.mock.patch.object(cr, "brain_offer", return_value={"engine": "16"}), \
              unittest.mock.patch.object(cr, "above", return_value=self.later), \
              unittest.mock.patch.object(cr, "brain_versions", return_value=versions), \
+             unittest.mock.patch.object(cr, "outcome_code_check", return_value=([], [])), \
              unittest.mock.patch.object(cr, "product_check", return_value=PASSED) as pc, \
              unittest.mock.patch.object(cr, "problems", return_value=[]), \
              unittest.mock.patch.object(cr, "changed_modes", return_value={}), \
@@ -300,7 +301,7 @@ class Tamma:
             if branch:
                 subprocess.run(["git", "checkout", "-q", "-b", branch[0], branch[1]], cwd=self.repo, check=True,
                                env=cr.clean_env())
-            catalog.write_text(json.dumps({"engine_version": engine}), encoding="utf-8")
+            catalog.write_text(json.dumps({"engine_version": engine, "engines": [{"engine": engine}]}), encoding="utf-8")
             run_git(self.repo, "add", ".", check=True)
             return commit(msg)
         self.old, self.pin, self.next, self.later = at("old", 15), at("pin", 16), at("next", 19), at("later", 19)

@@ -12,7 +12,7 @@ given; a sub-flow declares its inputs and outputs; every caller has its exact ve
 Lite pack is exactly what `assemble` makes of it. The copy check only warns. README.md, "Shared sub-flows",
 says where each tier keeps what.
 
-Messages name ids, versions, step ids and input names, never a value or a brief.
+Messages name ids, versions, engines, step ids and input names, never another value or a brief.
 """
 from __future__ import annotations
 
@@ -759,13 +759,16 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
             fail += found
         else:
             notes += [f"{p} (published)" for p in found]
+    failed, said = engine_problems(base, head, pins)
+    fail, notes = fail + failed, notes + said
     return list(dict.fromkeys(fail)), list(dict.fromkeys(notes))
 
 
 # --- what a caller has to declare ---------------------------------------------------------
 # A caller declares at least what every version it pins needs, nested pins included: the engine (`requires`), Desktop
-# features and, for a Lite playbook, `min_protocol`. Then a version that pins a held sub-flow is held by the same
-# rule, and a product that cannot run the sub-flow never chooses the caller (docs/STORE.md).
+# features and, for a Lite playbook, `min_protocol`. The engine is also at least that of a flow it only offers
+# (next_flow) or sends a refusal to (refusalRoutes): engine_problems. Then a version that pins a held sub-flow is held
+# by the same rule, and a product that cannot run the sub-flow never chooses the caller (docs/STORE.md).
 
 def floor(needs: list[str]) -> tuple[int, ...] | None:
     """The highest of `>=N` needs, or None when none can be read (check.py names a bad one)."""
@@ -773,7 +776,7 @@ def floor(needs: list[str]) -> tuple[int, ...] | None:
     for n in needs:
         try:
             got.append(minimum(n))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # TypeError: not a text, or none
             pass
     return max(got, default=None)
 
@@ -791,19 +794,203 @@ def pinned_paths(tree: Tree, path: str, lock: dict) -> list[str]:
     return out
 
 
-def pinned_needs(tree: Tree, path: str, lock: dict, needs: dict, seen=frozenset()) -> tuple[tuple | None, set[str]]:
-    """(the highest engine, the Desktop features) every version `path` pins needs, nested pins included."""
-    engines, feats = [], set()
-    for child in pinned_paths(tree, path, lock):
-        if child in seen:
-            continue  # a cycle: brain_tree_problems names it
-        doc = load(tree[child]) or {}
-        tier, flow, version = FLOW_PATH.fullmatch(child).groups()
-        own = requires(tier, doc).get("engine")
-        deeper, more = pinned_needs(tree, child, lock, needs, seen | {path, child})
-        engines += [e for e in (own and floor([own]), deeper) if e]
-        feats |= set(features.declared(tier, flow, version, doc, needs)) | more
-    return max(engines, default=None), feats
+def pinned_below(tree: Tree, path: str, lock: dict) -> list[str]:
+    """The files of every version `path` pins, nested pins included, `path` itself left out (brain_tree_problems
+    names a cycle)."""
+    found: dict[str, None] = {}
+    todo = pinned_paths(tree, path, lock)
+    while todo:
+        child = todo.pop(0)
+        if child != path and child not in found:
+            found[child] = None
+            todo += pinned_paths(tree, child, lock)
+    return list(found)
+
+
+REFUSAL_ROUTES = "refusalroutes"  # tamma refuses another case, but reads the name in any (BrainFlowValidator.RefusalRouteProblems)
+# A refusal route to debugging starts no flow: that is the parent's or the client's to do (tamma's DesktopRefusals.FlowOf,
+# DesktopRefusals.cs:138 at 5d2dfb9).
+DEBUGGING = "desktop-debug"
+
+
+def refusal_flows(doc: dict) -> set[str]:
+    """The flows a coded flow's `refusalRoutes` starts for a disputed refusal: its "flow:<id>" targets but debugging. It
+    is a JSON object or the text of one, on an activity as {"expression": {"value": ...}}, or the default of an input
+    or variable."""
+    found: set[str] = set()
+
+    def read(value) -> None:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return
+        if not isinstance(value, dict):
+            return
+        for inner in ("expression", "value", "default", "defaultValue"):
+            read(value.get(inner))
+        found.update(m[1] for v in value.values() if isinstance(v, str) and (m := re.fullmatch(rf"flow:({ID})", v)))
+
+    for o in features.objects(doc):
+        for key, value in o.items():
+            if key.lower() == REFUSAL_ROUTES:
+                read(value)
+        if isinstance(o.get("name"), str) and o["name"].lower() == REFUSAL_ROUTES:
+            read({k: v for k, v in o.items() if k != "name"})
+    return found - {DEBUGGING}
+
+
+def run_pinned(tier: str, doc: dict) -> set[str]:
+    """The flows a version runs at the exact version subflows/lock.json pins. A Brain cell does so only for a flow a
+    `sub_flow` stage of the spec it runs starts (tamma's BrainFlowSubflows.PinOf, BrainFlowSubflows.cs:30-45 at
+    5d2dfb9); for any other in requires.flows it takes the newest version in range that runs in its pool
+    (BrainCellBridgeService.PinSubflowsAsync), whatever the lock says. Desktop resolves no range."""
+    if tier != "brain":
+        return {c.workflow_id for c in calls(tier, doc) if isinstance(c.workflow_id, str)}
+    stages = (features.effective_spec(doc) or {}).get("stages")
+    subs = [s["sub_flow"] for s in stages if isinstance(s, dict) and isinstance(s.get("sub_flow"), dict)] if isinstance(stages, list) else []
+    return {s["workflow_id"] for s in subs if isinstance(s.get("workflow_id"), str)}
+
+
+class Callees(NamedTuple):
+    started: dict[str, list[str]]  # {flow id: the files of the versions it may be}: what a run of the version starts
+    offered: dict[str, list[str]]  # the same, of the flows its ends only offer (next_flow)
+    exact: set[str]                # of started: run_pinned
+    refusals: set[str]             # of started: the flows of its refusalRoutes
+    unlisted: set[str]             # offered, or in refusalRoutes, and not in requires.flows: nothing starts them
+
+
+def callees(tree: Tree, path: str, doc: dict, lock: dict) -> Callees:
+    """The flows a Brain or Desktop version starts (calls, refusalRoutes) or offers, whatever their pools. An empty list:
+    no version of it that fits is here."""
+    tier = FLOW_PATH.fullmatch(path)[1]
+    listed = (doc.get("requires") or {}).get("flows")
+    listed = listed if isinstance(listed, dict) else {}
+    pins = lock.get(path) if isinstance(lock.get(path), dict) else {}
+    exact, refusals, offers = run_pinned(tier, doc), refusal_flows(doc), offer_only(tier, doc, set())
+
+    def files(named) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for child, version in named:
+            if not isinstance(child, str):
+                continue  # call_problems names it
+            found = out.setdefault(child, [])
+            rng = ANY if version is None else Range.parse(version)
+            where, versions = candidates(tree, tier, child, doc)
+            fit = [v for v in versions if rng and rng.matches(v)]
+            # Without a pin the product picks among all that fit, by its pool and by what it can run, so each counts and
+            # the highest engine is the floor: a lower one would hold only until it picks that version. It is not
+            # always the newest version's.
+            for v in [pins[child]] if child in exact and pins.get(child) in fit else fit:
+                if (file := f"{where}/{child}/{v}.json") != path and file not in found:
+                    found.append(file)
+        return out
+
+    # Neither a refusal route nor an offer has a version of its own: requires.flows says it. tamma pins only what is
+    # listed there, and its validator refuses a version that names another. (It refuses an offer with a range too:
+    # BrainFlowSubflows.NextPinOf wants an exact version.)
+    return Callees(files([(c.workflow_id, c.version) for c in calls(tier, doc)] + [(f, listed[f]) for f in sorted(refusals & listed.keys())]),
+                   files((f, listed[f]) for f in sorted(offers & listed.keys())),
+                   exact, refusals & listed.keys(), (refusals | offers) - listed.keys())
+
+
+def pools_of(tier: str, doc: dict) -> frozenset[str]:
+    """The pools whose cells run a Brain version. Both for one that names none, which tamma does not load. Desktop has none."""
+    says = (doc.get("customProperties") or {}).get("tamma:pools") if tier == "brain" else ["desktop"]
+    says = frozenset(p for p in says if isinstance(p, str)) if isinstance(says, list) else frozenset()
+    return says or frozenset({"desktop", "saas"})
+
+
+def run_with(path: str, pool: str, direct: dict[str, Callees], pools: dict[str, frozenset[str]]) -> set[str]:
+    """The files of every version a run of `path` in a cell of `pool` may start, below what it starts too, as
+    PinSubflowsAsync goes down (BrainCellBridgeService.cs:2696-2735 at 5d2dfb9): only versions for that pool; and of a
+    flow no `sub_flow` stage and no refusal route starts, only the flows of its own refusalRoutes."""
+    seen: set[tuple[str, bool]] = set()
+    todo = [(path, False)]
+    while todo:
+        at, refusals_only = todo.pop()
+        its = direct[at]
+        for flow, files in its.started.items():
+            refusal = flow in its.refusals
+            if refusals_only and not refusal:
+                continue
+            for step in ((f, flow not in its.exact and not refusal) for f in files if pool in pools.get(f, ())):
+                if step[0] != path and step not in seen:
+                    seen.add(step)
+                    todo.append(step)
+    return {f for f, _ in seen}
+
+
+LOWEST = (1,)
+
+
+def shown(engine: tuple[int, ...]) -> str:
+    return ">=" + ".".join(map(str, engine))
+
+
+def named(path: str) -> str:
+    return "@".join(FLOW_PATH.fullmatch(path).group(2, 3))
+
+
+def engine_problems(base: Tree, head: Tree, lock: dict) -> tuple[list[str], list[str]]:
+    """(failures, notes): requires.engine of a Brain or Desktop version is at least that of every flow version it starts,
+    offers or sends a refusal to. The cell applies a flow's rules by the engine that version itself declares, so with a
+    lower one it runs, and silently loses the rules the other flow counts on.
+
+    Only a version that runs in a pool of the caller counts: a cell runs in one, and picks only versions for it. A flow
+    below one it starts counts where it is part of the same run (run_with), through published versions as well. What a
+    flow below only offers does not: the offer is of a run after that one ends, and starts nothing in this one.
+
+    A published version cannot be changed, so there it is a note; and a new version of the other flow that a published
+    one may pick fails instead, for it is the change that lowers the published one below what it starts."""
+    fail, notes = [], []
+    docs = {p: doc for p, (tier, _, _) in sorted(flow_versions(head).items()) if tier != "lite" and (doc := load(head[p])) is not None}
+    direct = {p: callees(head, p, doc, lock) for p, doc in docs.items()}
+    pools = {p: pools_of(FLOW_PATH.fullmatch(p)[1], doc) for p, doc in docs.items()}
+    engines: dict[str, tuple | None] = {}  # None: declared, and cannot be read
+    for p, doc in docs.items():
+        says = requires(FLOW_PATH.fullmatch(p)[1], doc).get("engine")
+        engines[p] = LOWEST if says is None else floor([says])
+
+    def say(about: str, text: str) -> None:
+        if about in base:
+            notes.append(f"{about}: {text} (published)")
+        else:
+            fail.append(f"{about}: {text}")
+
+    for path in docs:
+        its = direct[path]
+        own_picks = {f for files in (*its.started.values(), *its.offered.values()) for f in files if f in docs and pools[f] & pools[path]}
+        reach = own_picks.union(*(run_with(path, pool, direct, pools) for pool in pools[path]))
+        own = engines[path] or LOWEST
+        says = shown(own) if engines[path] and requires(FLOW_PATH.fullmatch(path)[1], docs[path]) else "no engine"
+        tops: dict[str, str] = {}  # {flow id: its version with the highest engine}
+        for file in sorted(reach):
+            if engines[file] is None:
+                say(file, f"requires.engine of {named(file)} cannot be read, so {named(path)} cannot be checked against it")
+                continue
+            flow, rank = FLOW_PATH.fullmatch(file)[2], lambda f: (engines[f], semver(FLOW_PATH.fullmatch(f)[3]))
+            tops[flow] = max(tops.get(flow, file), file, key=rank)
+        for _, top in sorted(tops.items()):
+            if own < engines[top]:
+                say(path, "requires.engine is lower than a flow it starts, offers or routes to needs: "
+                          f"{named(path)} declares {says}, {named(top)} needs {shown(engines[top])}")
+        if path in base:
+            # Only what it may pick itself: a new version that breaks it from further down breaks one in between too.
+            for file in sorted(own_picks - base.keys()):
+                if engines[file] and own < engines[file]:
+                    fail.append(f"{file}: requires.engine is higher than a published flow that may pick it declares: {named(file)} "
+                                f"needs {shown(engines[file])}, {named(path)} declares {says}; publish it outside that range")
+        for flow in sorted(its.unlisted):
+            notes.append(f"{path}: offers or routes to {flow}, which requires.flows does not list: its engine is not checked")
+        called = {c.workflow_id for c in calls(FLOW_PATH.fullmatch(path)[1], docs[path])}
+        for flow, files in sorted({**its.started, **its.offered}.items()):
+            if not files and flow not in called and flow != FLOW_PATH.fullmatch(path)[2]:  # call_problems names a call of one
+                notes.append(f"{path}: offers or routes to {flow}, and no version of it that fits is here: its engine is not checked")
+            elif files and not own_picks.intersection(files):
+                notes.append(f"{path}: starts, offers or routes to {flow}, and no version of it that fits runs in its pools: "
+                             "its engine is not checked")
+    return fail, notes
 
 
 def lite_floor_problems(doc: dict) -> list[str]:
@@ -811,7 +998,11 @@ def lite_floor_problems(doc: dict) -> list[str]:
     flows = [w for w in doc.get("workflows") or [] if isinstance(w, dict)]
     by_id = {w.get("workflow_id"): w for w in flows}
 
-    def below(w: dict, seen: frozenset) -> tuple[int, dict[str, tuple]]:
+    def playbook(w: dict) -> str:
+        return f"{w.get('workflow_id')}@{w.get('version')}"
+
+    def below(w: dict, seen: frozenset) -> tuple[int, dict[str, tuple[tuple, str]]]:
+        """(the highest min_protocol, {requirement: (the highest need, the playbook that has it)})."""
         proto, reqs = 0, {}
         for child_id, _ in spawns(w):
             child = by_id.get(child_id)
@@ -820,9 +1011,9 @@ def lite_floor_problems(doc: dict) -> list[str]:
             p, r = below(child, seen | {child_id})
             own = child.get("min_protocol") if type(child.get("min_protocol")) is int else 0
             proto = max(proto, p, own)
-            for k, need in [*((k, floor([v])) for k, v in (child.get("requires") or {}).items()), *r.items()]:
-                if need and (k not in reqs or need > reqs[k]):
-                    reqs[k] = need
+            for k, (need, who) in [*((k, (floor([v]), playbook(child))) for k, v in (child.get("requires") or {}).items()), *r.items()]:
+                if need and (k not in reqs or need > reqs[k][0]):
+                    reqs[k] = need, who
         return proto, reqs
 
     out = []
@@ -837,21 +1028,22 @@ def lite_floor_problems(doc: dict) -> list[str]:
         have = w.get("requires") or {}
         for k in sorted(reqs):
             got = floor([have[k]]) if isinstance(have.get(k), str) else None
-            if got is None or got < reqs[k]:
-                out.append(f"{at}: requires.{k} is lower than a playbook it spawns needs")
+            need, who = reqs[k]
+            if got is None or got < need:
+                out.append(f"{at}: requires.{k} is lower than a playbook it spawns needs: "
+                           f"{playbook(w)} declares {shown(got) if got else f'no {k}'}, {who} needs {shown(need)}")
     return out
 
 
 def floor_problems(tree: Tree, path: str, doc: dict, lock: dict, needs: dict) -> list[str]:
-    """What a caller declares below what the versions it pins need. Names the file's field, never a value."""
+    """What a caller declares below what the versions it pins need: Desktop features, and all of it in a Lite pack
+    (engine_problems has the engines of the others)."""
     tier, flow, version = FLOW_PATH.fullmatch(path).groups()
     if tier == "lite":
         return lite_floor_problems(doc)
-    engine, feats = pinned_needs(tree, path, lock, needs)
     out = []
-    own = requires(tier, doc).get("engine")
-    if engine and (not own or (floor([own]) or ()) < engine):
-        out.append("requires.engine is lower than a sub-flow it pins needs, nested pins included")
+    feats = set().union(*(features.declared(*FLOW_PATH.fullmatch(p).groups(), load(tree[p]) or {}, needs)
+                          for p in pinned_below(tree, path, lock)))
     if feats - set(features.declared(tier, flow, version, doc, needs)):
         field = f'customProperties["{features.BRAIN_KEY}"]' if tier == "brain" else f'{features.NEEDS} "{tier}/{flow}@{version}"'
         out.append(f"{field} lacks a Desktop feature a sub-flow it pins needs, nested pins included")
