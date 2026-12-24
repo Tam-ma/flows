@@ -1,0 +1,4423 @@
+{
+ "directives": {
+  "scope_question #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "scope_question",
+    "role": "researcher",
+    "recommended_tier": "balanced",
+    "brief": "Before researching anything, read the request (and its tracker issue, if it has one) and the repository. Write the 'Research scope' with these sections. 'Question': the question in one sentence, then 1-6 sub-questions that together answer it, each one sentence with an id (Q1, Q2, ...). 'Repository': languages and frameworks with the exact versions pinned in the manifests and lockfiles (file:line of each pin), the build and test commands (file:line where they are defined), and the full HEAD commit SHA. 'Project notes': every README, CONTRIBUTING, docs folder, ADR, agent instruction file and knowledge-base page in the repository, by path. 'Earlier work in the repository': research notes or ADRs that already answer part of the question, by path (issues and pull requests are found by a later step). 'Out of scope': what this run will not research. A profile fact that cannot be found (no lockfile, no build script) is written as 'unknown: <reason>' and does not fail the step. Do not answer the question here. When it fails: if the request and its issue do not say what is to be researched, or leave a choice that changes the answer (which system, which version, which behaviour), do not guess. Write the same document with a 'Missing' section listing each open point as a question the person can answer, and report the step failed. Once its retries are used up, the person is asked to retry or stop; the questions are in this step's output. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "The question is one sentence, and each sub-question is one sentence with an id, answerable from code, history or docs",
+     "No choice that would change the answer is left open",
+     "Every stack, version and command entry cites the file:line it came from, or reads 'unknown: <reason>'",
+     "The full HEAD commit SHA is recorded, or 'unknown: <reason>'",
+     "Project notes and earlier work in the repository are listed by path, or the section says none were found"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "researcher",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read",
+       "tracker_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "scan_notes_and_code #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "scan_notes_and_code",
+    "role": "researcher",
+    "recommended_tier": "balanced",
+    "brief": "Input: the 'Research scope'. This step stays inside the repository; issues, pull requests and anything outside the repository are for the next step. Read the project notes and earlier work the scope lists first, then the source code, schemas and config that bear on each sub-question. Write 'Code findings' with these sections. 'Sources read': every file opened, in the order read, each marked 'note' or 'code', so it shows the notes came first. 'Findings': by sub-question id, each finding one claim with an id (C1, C2, ...) and the file:line it rests on; a claim taken from a note and not yet confirmed in the code is marked 'from notes'. 'Contradictions': where notes and code disagree, both cited. 'Dependencies relied on': each library or service a finding depends on, by name. 'Not found': each sub-question, or part of one, the repository does not answer, with the searches tried. Read only; change no file. A sub-question with no evidence goes to 'Not found', never to a guess. If the scope it reads is missing, fail the step. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "'Sources read' lists every file opened in order, marked note or code, with the notes before the code",
+     "Every claim has an id and cites an exact file:line that exists in the repository",
+     "Claims resting only on notes are marked 'from notes'",
+     "Each sub-question id has findings or an entry under 'Not found' with the searches tried",
+     "No file was changed"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "researcher",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "scope_question"
+    ]
+   }
+  },
+  "history_owners_and_docs #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "history_owners_and_docs",
+    "role": "researcher",
+    "recommended_tier": "balanced",
+    "brief": "Inputs: the 'Research scope' and the 'Code findings'. Write 'History and docs' with these sections, giving each claim an id that continues the numbering (H1, H2, ...). 'History': the commits that changed the files the findings cite, as far as they bear on the question (short SHA, date, one line each). 'Related work': pull requests, issues and knowledge-base pages on the code host or tracker that discuss the question (link and state). 'Owners': from CODEOWNERS (file:line) or the commit authors of those files (SHA). 'Pins': for each dependency in 'Dependencies relied on', the exact version pinned in the lockfile or manifest, with file:line; a dependency with no exact pin is listed under 'Unresolved versions' with what was found instead (a range, or nothing). 'External docs': for each pinned dependency, the official documentation page for that exact version, with its URL; when no page for that version exists, the nearest one, saying which version it covers. Official vendor or project sites only. 'Not reached': each source that could not be read (no code host or tracker access, a page that does not load), with the reason; the step still passes. Fail only if an input it reads is missing. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "Every commit is cited by SHA and every pull request, issue or page by link",
+     "Every dependency relied on has a pin with its lockfile or manifest file:line, or is listed under 'Unresolved versions'",
+     "Every external doc link is an official source for the pinned version, or says which version it covers instead",
+     "Owners are cited to CODEOWNERS file:line or to commit SHAs",
+     "Sources that could not be read are listed under 'Not reached' with the reason"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "researcher",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read",
+       "forge_read",
+       "tracker_read",
+       "web_search",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "scope_question",
+     "scan_notes_and_code"
+    ]
+   }
+  },
+  "verify_at_head #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_at_head",
+    "role": "researcher",
+    "recommended_tier": "balanced",
+    "brief": "Inputs: the 'Research scope', 'Code findings' and 'History and docs'. Record the full HEAD commit SHA you check at as 'Verified at', and whether it differs from the scope's SHA; when the scope's SHA is unknown, write 'comparison unknown: <reason>' instead. Open every cited file:line at that commit, and every cited commit, link, pull request, issue and page. Write 'Verified findings' with these sections. 'Claims': every claim from the two documents, once each, written out in full so it stands on its own: its id, its sub-question id, the claim text, its original citation, its class, and for a moved claim the new file:line. The class is one of: 'confirmed' (the source says it at that commit); 'moved' (it is true at a new file:line); 'dropped' (the source no longer says it, with why); 'unverified' (the source could not be reached, with why, or the claim rests only on notes). Only confirmed and moved claims may be used as facts. 'Counts': total claims, confirmed, moved, dropped, unverified, and retained (confirmed plus moved). 'Unknowns': one list of everything not established, each with its source step and reason: every dropped and unverified claim, every 'Not found', 'Not reached' and 'Unresolved versions' entry, and every sub-question with no retained claim. When it fails: if 3 x dropped is greater than total, the evidence is stale. Write the same document, say so, and report the step failed: once its retries are used up, the run is sent back to gather the evidence again or this check is retried, and this output holds the counts and the dropped claims. With no claims at all (total 0) the step passes, and every sub-question goes to 'Unknowns'. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "'Verified at' gives the full commit SHA checked, and says whether it differs from the scope's, or 'comparison unknown: <reason>' when the scope's SHA is unknown",
+     "Every claim from both earlier documents appears once, with its id, sub-question id, claim text, original citation and class",
+     "Moved claims carry their new file:line; dropped and unverified claims say why",
+     "No claim resting only on notes is confirmed or moved",
+     "'Counts' gives total, confirmed, moved, dropped, unverified and retained, and they add up",
+     "3 x dropped is not greater than total",
+     "'Unknowns' carries every dropped and unverified claim and every 'Not found', 'Not reached' and 'Unresolved versions' entry, each with its source step and reason"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "researcher",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read",
+       "forge_read",
+       "tracker_read",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "scope_question",
+     "scan_notes_and_code",
+     "history_owners_and_docs"
+    ]
+   }
+  },
+  "write_brief #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "write_brief",
+    "role": "product_owner",
+    "recommended_tier": "balanced",
+    "brief": "Inputs: the 'Research scope' and 'Verified findings', and on a later pass the review, whose issues list each required change. Write the 'Research brief' from confirmed and moved claims only, with these sections. 'Answer': a direct answer to the question in at most five sentences; when the retained claims do not settle it, start with 'Inconclusive' and say what is missing. 'By sub-question': each sub-question id with its answer and claim citations, or 'not established' and the matching unknown. 'Unknowns': every entry of the verified 'Unknowns', with its reason; none may be left out. 'Next steps': concrete actions, each tied to an unknown or a finding. 'Covered': the 'Verified at' SHA, the counts, and what was and was not researched (the scope's 'Out of scope' included). On a later pass, add 'Changes made': each review issue and what was changed for it. When the review found that a claim's source does not say it, the claim cannot be fixed by rewording: take it out of the answer and the sub-question answers, add it to 'Unknowns' with the reason 'failed the review's citation check', and rewrite any answer that rested on it (as 'Inconclusive' if nothing else settles it). State no claim as a fact unless it is confirmed or moved, and cite a moved claim by both its original citation and its new file:line. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "The answer addresses the question directly, or starts with 'Inconclusive' and says what is missing",
+     "Every claim the brief states as a fact is taken from a confirmed or moved entry of 'Verified findings' that gives its id, sub-question id, claim text and citation, and cites that id and citation; a moved claim cites both its original citation and its new file:line",
+     "Every entry of the verified 'Unknowns' appears under 'Unknowns' with its reason",
+     "Next steps and what was not covered are present, or say 'none'",
+     "'Covered' gives the 'Verified at' SHA and the counts",
+     "On a later pass, every review issue is answered under 'Changes made', and every claim the review found wrong is out of the answers and under 'Unknowns'"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "product_owner",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "scope_question",
+     "verify_at_head"
+    ]
+   }
+  },
+  "review_brief #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "review_brief",
+    "role": "reviewer",
+    "recommended_tier": "balanced",
+    "brief": "Inputs: the 'Research scope', 'Code findings', 'History and docs', 'Verified findings' and the 'Research brief'. Check against the 'Verified at' SHA. First compare HEAD now with it; if HEAD moved, list the cited files that changed between the two. Then open the sources of at least five claims the brief states as facts (all of them if fewer), from different sub-questions, at the 'Verified at' SHA or their link; sample only claims the brief uses as facts, never entries under 'Unknowns'. Write the review with: 'Commit': the SHA checked, HEAD now, and the changed cited files or 'none'; 'Sampled citations': each claim id and source opened, with its outcome (holds, wrong, or could not open, and why). Approve only if: the answer addresses the question, or says 'Inconclusive' with what is missing; every sub-question is answered or under 'Unknowns'; every sampled citation holds; no dropped or unverified claim is stated as fact; every 'Not found', 'Not reached', 'Unresolved versions', dropped and unverified entry from the earlier documents is under 'Unknowns'; next steps and what was not covered are present; and, if a cited file changed since 'Verified at', the brief says so under 'Unknowns'. Otherwise ask for a revision: give one issue per required change, naming the section or claim id, what is wrong and what to change. For a sampled claim whose source does not say it, the issue says so and asks the writer to move that claim to 'Unknowns'; the writer cannot re-check sources. After two revisions the brief goes back for one more round, or the person stops the run. The writer reads your review and nothing else of this check. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "The review names the SHA checked and HEAD now, and lists the cited files changed between them or says 'none'",
+     "At least five claims the brief states as facts, or all of them if fewer, are listed with the source opened and the outcome; no entry under 'Unknowns' is sampled",
+     "A revision gives one issue per required change, each naming the section or claim id and what to change"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "reviewer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read",
+       "forge_read",
+       "tracker_read",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "output_schema": "review_vote",
+    "review_vote": true,
+    "reads_stages": [
+     "scope_question",
+     "scan_notes_and_code",
+     "history_owners_and_docs",
+     "verify_at_head",
+     "write_brief"
+    ]
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "scope_question #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-1",
+    "stage_id": "scope_question",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'State the question and profile the repository' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scope_question #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "scope_question",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'scope_question'."
+   }
+  },
+  "scope_question #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-1",
+    "stage_id": "scope_question",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the question and profile the repository' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "scope_question #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-1",
+    "stage_id": "scope_question",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the question and profile the repository' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scope_question #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "scope_question",
+    "reason_code": "stopped_by_person",
+    "message": "The run ended as 'stopped_by_person'."
+   }
+  },
+  "write_brief #2": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "write_brief",
+    "role": "product_owner",
+    "recommended_tier": "balanced",
+    "brief": "Inputs: the 'Research scope' and 'Verified findings', and on a later pass the review, whose issues list each required change. Write the 'Research brief' from confirmed and moved claims only, with these sections. 'Answer': a direct answer to the question in at most five sentences; when the retained claims do not settle it, start with 'Inconclusive' and say what is missing. 'By sub-question': each sub-question id with its answer and claim citations, or 'not established' and the matching unknown. 'Unknowns': every entry of the verified 'Unknowns', with its reason; none may be left out. 'Next steps': concrete actions, each tied to an unknown or a finding. 'Covered': the 'Verified at' SHA, the counts, and what was and was not researched (the scope's 'Out of scope' included). On a later pass, add 'Changes made': each review issue and what was changed for it. When the review found that a claim's source does not say it, the claim cannot be fixed by rewording: take it out of the answer and the sub-question answers, add it to 'Unknowns' with the reason 'failed the review's citation check', and rewrite any answer that rested on it (as 'Inconclusive' if nothing else settles it). State no claim as a fact unless it is confirmed or moved, and cite a moved claim by both its original citation and its new file:line. Your final answer is this step's output: The app keeps it on the person's computer with the run's step outputs, under this step's id, whether the step passes or fails, and gives it to the later steps that read it. Keep it under 60 KB; a longer output is cut.",
+    "acceptance_checks": [
+     "The answer addresses the question directly, or starts with 'Inconclusive' and says what is missing",
+     "Every claim the brief states as a fact is taken from a confirmed or moved entry of 'Verified findings' that gives its id, sub-question id, claim text and citation, and cites that id and citation; a moved claim cites both its original citation and its new file:line",
+     "Every entry of the verified 'Unknowns' appears under 'Unknowns' with its reason",
+     "Next steps and what was not covered are present, or say 'none'",
+     "'Covered' gives the 'Verified at' SHA and the counts",
+     "On a later pass, every review issue is answered under 'Changes made', and every claim the review found wrong is out of the answers and under 'Unknowns'"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "product_owner",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "scope_question",
+     "verify_at_head",
+     "review_brief"
+    ]
+   }
+  },
+  "verify_at_head #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-1",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "rework",
+      "label": "Rework",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-2",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "rework",
+      "label": "Rework"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "verify_at_head",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'verify_at_head'."
+   }
+  },
+  "review_brief #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-1",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "review_rounds_spent",
+    "question": "'Check the brief against the evidence' needs a decision (review_rounds_spent). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "escalate",
+      "label": "Escalate"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scope_question #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-1",
+    "stage_id": "scope_question",
+    "kind": "action_approval",
+    "reason_code": "approval_missing",
+    "question": "'State the question and profile the repository' needs your approval. Allow it?",
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "label": "Deny"
+     }
+    ],
+    "action_key": "scope_question",
+    "expires": "after 3600 s"
+   }
+  },
+  "verify_at_head #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-2",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "rework",
+      "label": "Rework",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-3",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "rework",
+      "label": "Rework",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-4",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "rework",
+      "label": "Rework",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-5",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "rework",
+      "label": "Rework"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "review_brief",
+    "reason_code": "needs_person",
+    "message": "The run ended as 'needs_person'."
+   }
+  },
+  "scan_notes_and_code #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scan_notes_and_code-1",
+    "stage_id": "scan_notes_and_code",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather evidence from the project notes and the code' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scan_notes_and_code #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scan_notes_and_code-2",
+    "stage_id": "scan_notes_and_code",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather evidence from the project notes and the code' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scan_notes_and_code #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "scan_notes_and_code",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'scan_notes_and_code'."
+   }
+  },
+  "history_owners_and_docs #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-history_owners_and_docs-1",
+    "stage_id": "history_owners_and_docs",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather history, related work, owners, pins and official docs' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "history_owners_and_docs #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-history_owners_and_docs-2",
+    "stage_id": "history_owners_and_docs",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather history, related work, owners, pins and official docs' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "history_owners_and_docs #4": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "history_owners_and_docs",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'history_owners_and_docs'."
+   }
+  },
+  "write_brief #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_brief-1",
+    "stage_id": "write_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Write the research brief' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_brief #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_brief-2",
+    "stage_id": "write_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Write the research brief' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_brief #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "write_brief",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'write_brief'."
+   }
+  },
+  "review_brief #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-1",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Check the brief against the evidence' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-2",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Check the brief against the evidence' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "review_brief",
+    "reason_code": "aborted_by_person",
+    "message": "A person answered at stage 'review_brief'."
+   }
+  },
+  "scope_question #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-2",
+    "stage_id": "scope_question",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'State the question and profile the repository' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scope_question #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-2",
+    "stage_id": "scope_question",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the question and profile the repository' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "after 3600 s"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "wait_expired",
+    "message": "The wait at stage 'scope_question' was not answered in time."
+   }
+  },
+  "scope_question #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scope_question-2",
+    "stage_id": "scope_question",
+    "kind": "escalation",
+    "reason_code": "action_denied",
+    "question": "'State the question and profile the repository' needs a decision (action_denied). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-3",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "rework",
+      "label": "Rework"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-4",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "rework",
+      "label": "Rework"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_at_head #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_at_head-5",
+    "stage_id": "verify_at_head",
+    "kind": "escalation",
+    "reason_code": "claims_not_verified",
+    "question": "'Re-check every citation at a recorded commit' needs a decision (claims_not_verified). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "rework",
+      "label": "Rework",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scan_notes_and_code #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scan_notes_and_code-2",
+    "stage_id": "scan_notes_and_code",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather evidence from the project notes and the code' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scan_notes_and_code #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scan_notes_and_code-3",
+    "stage_id": "scan_notes_and_code",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather evidence from the project notes and the code' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scan_notes_and_code #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scan_notes_and_code-3",
+    "stage_id": "scan_notes_and_code",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather evidence from the project notes and the code' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "scan_notes_and_code #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-scan_notes_and_code-4",
+    "stage_id": "scan_notes_and_code",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather evidence from the project notes and the code' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "history_owners_and_docs #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-history_owners_and_docs-2",
+    "stage_id": "history_owners_and_docs",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather history, related work, owners, pins and official docs' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "history_owners_and_docs #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-history_owners_and_docs-3",
+    "stage_id": "history_owners_and_docs",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather history, related work, owners, pins and official docs' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "history_owners_and_docs #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-history_owners_and_docs-3",
+    "stage_id": "history_owners_and_docs",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather history, related work, owners, pins and official docs' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "history_owners_and_docs #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-history_owners_and_docs-4",
+    "stage_id": "history_owners_and_docs",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Gather history, related work, owners, pins and official docs' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_brief #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_brief-2",
+    "stage_id": "write_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Write the research brief' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_brief #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_brief-3",
+    "stage_id": "write_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Write the research brief' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_brief #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_brief-3",
+    "stage_id": "write_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Write the research brief' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "write_brief #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-write_brief-4",
+    "stage_id": "write_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Write the research brief' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-2",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Check the brief against the evidence' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #8": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-3",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Check the brief against the evidence' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #9": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-3",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Check the brief against the evidence' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again",
+      "orchestrator": true
+     },
+     {
+      "id": "ask_person",
+      "label": "Ask person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #10": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-4",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "step_failed",
+    "question": "'Check the brief against the evidence' needs a decision (step_failed). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "abort",
+      "label": "Stop the run"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "review_brief #11": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-review_brief-2",
+    "stage_id": "review_brief",
+    "kind": "escalation",
+    "reason_code": "review_rounds_spent",
+    "question": "'Check the brief against the evidence' needs a decision (review_rounds_spent). What should happen next?",
+    "options": [
+     {
+      "id": "retry",
+      "label": "Try again"
+     },
+     {
+      "id": "escalate",
+      "label": "Escalate"
+     }
+    ],
+    "expires": "never"
+   }
+  }
+ },
+ "receipts": {
+  "scope_question succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "scan_notes_and_code succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "history_owners_and_docs succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "verify_at_head succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "write_brief succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "product_owner"
+  },
+  "review_brief succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": true,
+   "executed_role": "reviewer"
+  },
+  "scope_question failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "scope_question blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "scope_question failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "scope_question needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "scan_notes_and_code needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "scan_notes_and_code failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "history_owners_and_docs needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "history_owners_and_docs failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "verify_at_head needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "verify_at_head failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "researcher"
+  },
+  "write_brief needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "write_brief failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "review_brief needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "reviewer"
+  },
+  "review_brief failed #1": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "reviewer"
+  },
+  "scope_question blocked #2": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the question names no repository area and only the person can say"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "scope_question failed #3": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "no question text could be read"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "verify_at_head failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the cited file cannot be read at HEAD"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "verify_at_head failed #3": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "verified 6, dropped 3"
+    }
+   ],
+   "executed_role": "researcher"
+  },
+  "review_brief succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "review",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "review with one issue per required change, each with its owner"
+    }
+   ],
+   "review_approved": false,
+   "executed_role": "reviewer"
+  },
+  "scope_question succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the step asks to open the tracker issue"
+    }
+   ],
+   "action_outcome": "needs_approval",
+   "executed_role": "researcher"
+  },
+  "scope_question succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "the step's tool use was refused"
+    }
+   ],
+   "action_outcome": "denied",
+   "executed_role": "researcher"
+  },
+  "review_brief succeeded #3": {
+   "status": "succeeded",
+   "documents": [],
+   "review_approved": false,
+   "executed_role": "reviewer"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "scope_question #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "scope_question",
+       "stage_label": "scope_question",
+       "waiting_for": "step",
+       "decision": "scope_question #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "scan_notes_and_code",
+       "stage_label": "scan_notes_and_code",
+       "waiting_for": "step",
+       "decision": "scan_notes_and_code #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "history_owners_and_docs",
+       "stage_label": "history_owners_and_docs",
+       "waiting_for": "step",
+       "decision": "history_owners_and_docs #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "verify_at_head",
+       "stage_label": "verify_at_head",
+       "waiting_for": "step",
+       "decision": "verify_at_head #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "write_brief",
+       "stage_label": "write_brief",
+       "waiting_for": "step",
+       "decision": "write_brief #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "review_brief",
+       "stage_label": "review_brief",
+       "waiting_for": "step",
+       "decision": "review_brief #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "research",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "scope_question"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "scope_question",
+       "to_stage": "scope_question"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "scan_notes_and_code",
+       "from_stage": "scope_question",
+       "to_stage": "scan_notes_and_code"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "history_owners_and_docs",
+       "from_stage": "scan_notes_and_code",
+       "to_stage": "history_owners_and_docs"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_at_head",
+       "from_stage": "history_owners_and_docs",
+       "to_stage": "verify_at_head"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "write_brief",
+       "from_stage": "verify_at_head",
+       "to_stage": "write_brief"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "review_brief",
+       "from_stage": "write_brief",
+       "to_stage": "review_brief"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "review_brief",
+       "outcome": "completed",
+       "reason_code": "done"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #2",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question blocked #1",
+   "scope_question #4",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question failed #2",
+   "scope_question #5",
+   "  -> stop",
+   "scope_question #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question needs_revision #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code needs_revision #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs needs_revision #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head needs_revision #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief needs_revision #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief needs_revision #1",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "scope_question #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "scope_question",
+       "stage_label": "scope_question",
+       "waiting_for": "step",
+       "decision": "scope_question #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "scan_notes_and_code",
+       "stage_label": "scan_notes_and_code",
+       "waiting_for": "step",
+       "decision": "scan_notes_and_code #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "history_owners_and_docs",
+       "stage_label": "history_owners_and_docs",
+       "waiting_for": "step",
+       "decision": "history_owners_and_docs #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "verify_at_head",
+       "stage_label": "verify_at_head",
+       "waiting_for": "step",
+       "decision": "verify_at_head #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "write_brief",
+       "stage_label": "write_brief",
+       "waiting_for": "step",
+       "decision": "write_brief #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "review_brief",
+       "stage_label": "review_brief",
+       "waiting_for": "step",
+       "decision": "review_brief #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "research",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "scope_question"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "scope_question",
+       "to_stage": "scope_question"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "scan_notes_and_code",
+       "from_stage": "scope_question",
+       "to_stage": "scan_notes_and_code"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "history_owners_and_docs",
+       "from_stage": "scan_notes_and_code",
+       "to_stage": "history_owners_and_docs"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_at_head",
+       "from_stage": "history_owners_and_docs",
+       "to_stage": "verify_at_head"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "write_brief",
+       "from_stage": "verify_at_head",
+       "to_stage": "write_brief"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "review_brief",
+       "from_stage": "write_brief",
+       "to_stage": "review_brief"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "review_brief",
+       "outcome": "completed",
+       "reason_code": "done"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #2",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "scope_question #1",
+   "  -> scope_question blocked #1",
+   "scope_question #4",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "scope_question #1",
+   "  -> scope_question failed #2",
+   "scope_question #5",
+   "  -> stop",
+   "scope_question #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "scope_question #1",
+   "  -> scope_question needs_revision #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code needs_revision #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs needs_revision #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head needs_revision #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief needs_revision #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief needs_revision #1",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "scope_question #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "scope_question",
+       "stage_label": "scope_question",
+       "waiting_for": "step",
+       "decision": "scope_question #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "scan_notes_and_code",
+       "stage_label": "scan_notes_and_code",
+       "waiting_for": "step",
+       "decision": "scan_notes_and_code #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "history_owners_and_docs",
+       "stage_label": "history_owners_and_docs",
+       "waiting_for": "step",
+       "decision": "history_owners_and_docs #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "verify_at_head",
+       "stage_label": "verify_at_head",
+       "waiting_for": "step",
+       "decision": "verify_at_head #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "write_brief",
+       "stage_label": "write_brief",
+       "waiting_for": "step",
+       "decision": "write_brief #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "research",
+       "stage_id": "review_brief",
+       "stage_label": "review_brief",
+       "waiting_for": "step",
+       "decision": "review_brief #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "research",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "scope_question"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "scope_question",
+       "to_stage": "scope_question"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "scan_notes_and_code",
+       "from_stage": "scope_question",
+       "to_stage": "scan_notes_and_code"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "history_owners_and_docs",
+       "from_stage": "scan_notes_and_code",
+       "to_stage": "history_owners_and_docs"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_at_head",
+       "from_stage": "history_owners_and_docs",
+       "to_stage": "verify_at_head"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "write_brief",
+       "from_stage": "verify_at_head",
+       "to_stage": "write_brief"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "review_brief",
+       "from_stage": "write_brief",
+       "to_stage": "review_brief"
+      },
+      {
+       "flow_id": "research",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "review_brief",
+       "outcome": "completed",
+       "reason_code": "done"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #2",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question blocked #1",
+   "scope_question #4",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #2",
+   "scope_question #5",
+   "  -> stop",
+   "scope_question #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question needs_revision #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code needs_revision #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs needs_revision #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head needs_revision #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief needs_revision #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief needs_revision #1",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: the question cannot be scoped without the person": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question blocked #2",
+   "scope_question #4",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v1, routing only: the scope cannot be read": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #2",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v1, routing only: a claim cannot be checked at HEAD": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v1, routing only: too many claims are dropped, and the run goes back to gather the evidence": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: review_brief spends its rounds, and the person sends it round once more": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "review_brief #2",
+   "  -> retry",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: a step's action needs the person's approval": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #2",
+   "scope_question #7",
+   "  -> approve",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: a step's work is refused, and the person retries": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #3",
+   "scope_question #5",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: review_brief asks for changes once": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v1, routing only: review_brief asks for changes until the rounds are spent": [
+   "started as v1",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "review_brief #2",
+   "  -> escalate",
+   "review_brief #3",
+   "finished: escalate:needs_person"
+  ],
+  "v3, routing only: the question cannot be scoped without the person": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question blocked #2",
+   "scope_question #4",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: the scope cannot be read": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #2",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: a claim cannot be checked at HEAD": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: too many claims are dropped, and the run goes back to gather the evidence": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: review_brief spends its rounds, and the person sends it round once more": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "review_brief #2",
+   "  -> retry",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a step's action needs the person's approval": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #2",
+   "scope_question #7",
+   "  -> approve",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a step's work is refused, and the person retries": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #3",
+   "scope_question #5",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: review_brief asks for changes once": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: review_brief asks for changes until the rounds are spent": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "review_brief #2",
+   "  -> escalate",
+   "review_brief #3",
+   "finished: escalate:needs_person"
+  ],
+  "v3, scope_question fails": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #2",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, scan_notes_and_code fails": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #2",
+   "  -> ask_person",
+   "scan_notes_and_code #3",
+   "  -> abort",
+   "scan_notes_and_code #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, history_owners_and_docs fails": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #2",
+   "  -> ask_person",
+   "history_owners_and_docs #3",
+   "  -> abort",
+   "history_owners_and_docs #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, verify_at_head fails": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, write_brief fails": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #3",
+   "  -> ask_person",
+   "write_brief #4",
+   "  -> abort",
+   "write_brief #5",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, review_brief fails": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #4",
+   "  -> ask_person",
+   "review_brief #5",
+   "  -> abort",
+   "review_brief #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, review_brief rejects": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "review_brief #2",
+   "  -> escalate",
+   "review_brief #3",
+   "finished: escalate:needs_person"
+  ],
+  "v3, fail, scope_question answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #2",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #8",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, scope_question answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question blocked #1",
+   "scope_question #4",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question blocked #1",
+   "scope_question #9",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, blocked, scope_question expired": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question blocked #1",
+   "scope_question #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, denied, scope_question answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #2",
+   "scope_question #5",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question failed #2",
+   "scope_question #10",
+   "  -> stop",
+   "scope_question #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, routing only: the question cannot be scoped without the person, scope_question answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question blocked #2",
+   "scope_question #4",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question blocked #2",
+   "scope_question #9",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: the question cannot be scoped without the person, scope_question expired": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question blocked #2",
+   "scope_question #4",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, routing only: the scope cannot be read, scope_question answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #2",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #1",
+   "  -> scope_question failed #3",
+   "scope_question #8",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: a claim cannot be checked at HEAD, verify_at_head answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #5",
+   "  -> ask_person",
+   "verify_at_head #9",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: a claim cannot be checked at HEAD, verify_at_head answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #2",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #5",
+   "  -> ask_person",
+   "verify_at_head #9",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: a claim cannot be checked at HEAD, verify_at_head (time 2) answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #6",
+   "  -> ask_person",
+   "verify_at_head #10",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: a claim cannot be checked at HEAD, verify_at_head (time 2) answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #2",
+   "verify_at_head #6",
+   "  -> ask_person",
+   "verify_at_head #10",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: too many claims are dropped, and the run goes back to gather the evidence, verify_at_head answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: too many claims are dropped, and the run goes back to gather the evidence, verify_at_head answered ask_person": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: review_brief spends its rounds, and the person sends it round once more, review_brief answered escalate": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "review_brief #2",
+   "  -> escalate",
+   "review_brief #3",
+   "finished: escalate:needs_person"
+  ],
+  "v3, routing only: a step's action needs the person's approval, scope_question answered deny": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #2",
+   "scope_question #7",
+   "  -> deny",
+   "scope_question #10",
+   "  -> stop",
+   "scope_question #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, routing only: a step's action needs the person's approval, scope_question expired": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #2",
+   "scope_question #7",
+   "  -> expired",
+   "halt #1",
+   "finished: halt:wait_expired"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head answered ask_person": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #11",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 2) answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 2) answered ask_person": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> ask_person",
+   "verify_at_head #9",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #11",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 3) answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 3) answered ask_person": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> ask_person",
+   "verify_at_head #10",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #11",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 4) answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> rework",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 4) answered ask_person": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> ask_person",
+   "verify_at_head #8",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 5) answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the Orchestrator's three retries of the check at HEAD run out, and the person retries, verify_at_head (time 5) answered abort": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #5",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #6",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #3",
+   "verify_at_head #7",
+   "  -> retry",
+   "verify_at_head #8",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, routing only: a step's work is refused, and the person retries, scope_question answered stop": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #3",
+   "scope_question #5",
+   "  -> stop",
+   "scope_question #6",
+   "finished: escalate:stopped_by_person"
+  ],
+  "v3, routing only: review_brief asks for changes until the rounds are spent, review_brief answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #2",
+   "review_brief #2",
+   "  -> retry",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, scope_question fails, scope_question answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #2",
+   "  -> retry",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #1",
+   "  -> scope_question failed #1",
+   "scope_question #8",
+   "  -> abort",
+   "scope_question #3",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, scan_notes_and_code fails, scan_notes_and_code answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #2",
+   "  -> retry",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #5",
+   "  -> ask_person",
+   "scan_notes_and_code #6",
+   "  -> abort",
+   "scan_notes_and_code #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, scan_notes_and_code fails, scan_notes_and_code (time 2) answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #2",
+   "  -> ask_person",
+   "scan_notes_and_code #3",
+   "  -> retry",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code failed #1",
+   "scan_notes_and_code #7",
+   "  -> ask_person",
+   "scan_notes_and_code #8",
+   "  -> abort",
+   "scan_notes_and_code #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, history_owners_and_docs fails, history_owners_and_docs answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #2",
+   "  -> retry",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #5",
+   "  -> ask_person",
+   "history_owners_and_docs #6",
+   "  -> abort",
+   "history_owners_and_docs #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, history_owners_and_docs fails, history_owners_and_docs (time 2) answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #2",
+   "  -> ask_person",
+   "history_owners_and_docs #3",
+   "  -> retry",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs failed #1",
+   "history_owners_and_docs #7",
+   "  -> ask_person",
+   "history_owners_and_docs #8",
+   "  -> abort",
+   "history_owners_and_docs #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, verify_at_head fails, verify_at_head answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #2",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #5",
+   "  -> ask_person",
+   "verify_at_head #9",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, verify_at_head fails, verify_at_head answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #2",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #5",
+   "  -> ask_person",
+   "verify_at_head #9",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, verify_at_head fails, verify_at_head (time 2) answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> retry",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #6",
+   "  -> ask_person",
+   "verify_at_head #10",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, verify_at_head fails, verify_at_head (time 2) answered rework": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #2",
+   "  -> ask_person",
+   "verify_at_head #3",
+   "  -> rework",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head failed #1",
+   "verify_at_head #6",
+   "  -> ask_person",
+   "verify_at_head #10",
+   "  -> abort",
+   "verify_at_head #4",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, write_brief fails, write_brief answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #3",
+   "  -> retry",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #6",
+   "  -> ask_person",
+   "write_brief #7",
+   "  -> abort",
+   "write_brief #5",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, write_brief fails, write_brief (time 2) answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #3",
+   "  -> ask_person",
+   "write_brief #4",
+   "  -> retry",
+   "write_brief #1",
+   "  -> write_brief failed #1",
+   "write_brief #8",
+   "  -> ask_person",
+   "write_brief #9",
+   "  -> abort",
+   "write_brief #5",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, review_brief fails, review_brief answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #4",
+   "  -> retry",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #7",
+   "  -> ask_person",
+   "review_brief #8",
+   "  -> abort",
+   "review_brief #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, review_brief fails, review_brief (time 2) answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #4",
+   "  -> ask_person",
+   "review_brief #5",
+   "  -> retry",
+   "review_brief #1",
+   "  -> review_brief failed #1",
+   "review_brief #9",
+   "  -> ask_person",
+   "review_brief #10",
+   "  -> abort",
+   "review_brief #6",
+   "finished: escalate:aborted_by_person"
+  ],
+  "v3, review_brief rejects, review_brief answered retry": [
+   "started as v3",
+   "scope_question #1",
+   "  -> scope_question succeeded #1",
+   "scan_notes_and_code #1",
+   "  -> scan_notes_and_code succeeded #1",
+   "history_owners_and_docs #1",
+   "  -> history_owners_and_docs succeeded #1",
+   "verify_at_head #1",
+   "  -> verify_at_head succeeded #1",
+   "write_brief #1",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "review_brief #2",
+   "  -> retry",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "write_brief #2",
+   "  -> write_brief succeeded #1",
+   "review_brief #1",
+   "  -> review_brief succeeded #3",
+   "review_brief #11",
+   "  -> escalate",
+   "review_brief #3",
+   "finished: escalate:needs_person"
+  ]
+ }
+}
