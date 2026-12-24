@@ -2,7 +2,7 @@
   "$schema": "../../schema/brain-flow.schema.json",
   "definitionId": "deliver-pull-request",
   "name": "Deliver a pull request",
-  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, first looks up on the code host what an earlier try already pushed, opened or merged (a change already merged at its head is returned as delivered), pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews, asks a person to approve the merge of that exact pull request and head commit into the base it reads from the pull request (the branch the run's working copy was made from), has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. A delivery that a person declined or stopped ends as not_delivered, and a refused push, pull request or merge ends escalated, each with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
+  "description": "Shared sub-flow. Takes the change the caller committed on the run's branch, first looks up on the code host what an earlier try already pushed, opened or merged (a change already merged at its head is returned as delivered), pushes it and confirms that the push landed, has a pull request opened for it, waits for its checks in one step and reads them and its reviews (which checks failed and why, when one did), asks a person to approve the merge of that exact pull request and head commit into the base it reads from the pull request (the branch the run's working copy was made from), has it merged on the code host at that head, confirms the merge, and returns the pull request and merge commit. Only a person has a push or a merge made again. A delivery that a person declined or stopped ends as not_delivered, one whose merge may have happened but cannot be confirmed as merge_unconfirmed, and a refused push, pull request or merge ends escalated, each with a report of where the work is. Failing checks end as checks_failing, for the caller to fix.",
   "version": 1,
   "requires": {
     "engine": ">=18"
@@ -29,7 +29,7 @@
       "outputs": [
         {
           "name": "result",
-          "meaning": "The final step's result. Delivered (completed): data.pr, data.pr_url, data.merge_commit, data.base, data.contains_change (false: the base lacks part of the change), data.checks and data.policy_used. not_delivered: data.branch, data.worktree, data.head_commit, data.stopped_at, data.why and data.next_steps. checks_failing: the failing checks: data.failing and data.unmergeable of check_pull_request when it ran, else the wait's checks_failed. change_unverified: Desktop found the verified change gone or different when the run resumed, at the push, the pull request or the merge: the caller reviews it again"
+          "meaning": "The final step's result. Delivered (completed): data.pr, data.pr_url, data.merge_commit, data.base, data.contains_change (false: the base lacks part of the change), data.checks and data.policy_used. not_delivered: data.branch, data.worktree, data.head_commit, data.stopped_at, data.why and data.next_steps. merge_unconfirmed: the merge may have happened and could not be confirmed: data.pr, data.pr_url, data.merged_head, data.why and data.next_steps. checks_failing: data.failing and data.unmergeable of read_failed_checks or check_pull_request. change_unverified: Desktop found the verified change gone or different when the run resumed, at the push, the pull request or the merge: the caller reviews it again"
         },
         {
           "name": "status",
@@ -48,6 +48,7 @@
       "open-wait",
       "orchestrator-asks",
       "pr-delivery",
+      "read-only-steps",
       "routes",
       "step-outputs",
       "step-report"
@@ -56,14 +57,12 @@
       "workflow_id": "deliver-pull-request",
       "max_steps": 60,
       "loops": {
-        "redeliver": {
-          "max": 2
-        },
         "person": {}
       },
       "outcomes": {
         "checks_failing": "escalate",
         "not_delivered": "escalate",
+        "merge_unconfirmed": "escalate",
         "change_unverified": "escalate"
       },
       "hashes": [
@@ -84,7 +83,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Copy what the caller handed over into from_caller, then describe the committed change this flow delivers, from the run's own working copy. Name the working branch and the base it will merge into (the branch this run's working copy was made from, which the pull request merges into), the commits on the branch that the base does not have, oldest first, and the head commit. Check that the working copy has no uncommitted change. Read the project's contributing notes (README, CONTRIBUTING, code owners, the CI configuration and agent instruction files) and list the checks and reviews they require before a merge, each with where it is written. Change nothing. Reply data: `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (change, policy) and each caller step result it received. Later steps of this flow read only this copy; always present; `branch` (string): the working branch; always present; `base` (string): the branch the change merges into; always present; `worktree` (string): the folder of the run's working copy; always present; `head_commit` (string): the full SHA of the branch's head; always present; `commits` (list of (sha, subject)): every commit on the branch that the base lacks, oldest first; always present; `clean` (boolean): true when the working copy has no uncommitted change; always present; `required_checks` (list of (name, source)): each check or review the project's notes require; empty when the notes require none; `merge_method` (string or null): the merge method the project's notes ask for, with its source; null when they name none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the branch has no commit the base lacks, or the working copy has an uncommitted change: list the files in open_questions.",
+          "brief": "Copy what the caller handed over into from_caller, then describe the committed change this flow delivers, from the run's own working copy. Name the working branch and the base it will merge into (the branch this run's working copy was made from, which the pull request merges into), the commits on the branch that the base does not have, oldest first, and the head commit. Check that the working copy has no uncommitted change. Read the project's contributing notes (README, CONTRIBUTING, code owners, the CI configuration and agent instruction files) and list the checks and reviews they require before a merge, each with where it is written. Change nothing. Reply data: `from_caller` (object (inputs, steps: list of (step, summary, data, files))): what the caller handed to this flow, copied as received: this flow's inputs (change, policy) and each caller step result it received. Later steps of this flow read only this copy; always present; `branch` (string): the working branch; always present; `base` (string): the branch the change merges into; always present; `worktree` (string): the folder of the run's working copy; always present; `head_commit` (string): the full SHA of the branch's head; always present; `commits` (list of (sha, subject)): every commit on the branch that the base lacks, oldest first; empty when the base already holds them all; `clean` (boolean): true when the working copy has no uncommitted change; always present; `required_checks` (list of (name, source)): each check or review the project's notes require; empty when the notes require none; `merge_method` (string or null): the merge method the project's notes ask for, with its source; null when they name none; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the working copy has an uncommitted change: list the files in open_questions. A branch with no commit the base lacks is not a failure here: an earlier try may have merged it, and the next step looks that up.",
           "acceptance_checks": [
             "head_commit is the branch's head and commits lists every commit the base lacks",
             "clean is true, or the step failed",
@@ -93,16 +92,6 @@
           ],
           "routes": {
             "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -127,7 +116,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "An earlier try of this delivery may already have pushed the branch, opened its pull request or merged it. Before anything is done again, look up on the code host, with forge_read, what it already has: the working branch's head there, and the pull requests from the working branch into the base that `receive_change` named, open or merged. Report `merged` when such a pull request was merged at the head_commit of receive_change and the base holds its merge commit; `pr_open` when one is open and its head is head_commit; `pr_behind` when one is open but its head is another commit, so the push updates it; `pushed` when the branch's head there is head_commit and no such pull request is open; `not_pushed` when the code host has no such branch, or its head is another commit, and no such pull request is open; `unknown` when the code host cannot be read, with the error: it is never reported as anything else. Change nothing. Reads from `receive_change`: `branch`, `base`, `head_commit`, `commits`, `open_questions`. Reply data: `remote_head` (string or null): the full SHA of the branch's head on the code host; null when the code host has no such branch; `pr` (number or null): the pull request from the working branch into the base, open or merged; null when there is none; `pr_url` (string or null): its link; null when there is none; `pr_head` (string or null): the full SHA of its head; null when there is none; `merge_commit` (string or null): the full SHA of the commit that brought it into the base; null unless the result is merged; `contains_change` (boolean or null): true when the base holds the merge commit and the changed files' new content; null unless the result is merged; `checks` (list of (name, state, url)): every check on the merged head; empty unless the result is merged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+          "brief": "An earlier try of this delivery may already have pushed the branch, opened its pull request or merged it. Before anything is done again, look up on the code host, with forge_read, what it already has: the working branch's head there, and the pull requests from the working branch into the base that `receive_change` named, open or merged. Report `merged` when such a pull request was merged at the head_commit of receive_change and the base holds its merge commit; `pr_open` when one is open and its head is head_commit; `pr_behind` when one is open but its head is another commit, so the push updates it; `pushed` when the branch's head there is head_commit and no such pull request is open; `not_pushed` when the code host has no such branch, or its head is another commit, and no such pull request is open; `unknown` when the code host cannot be read, with the error: it is never reported as anything else. Change nothing. Reads from `receive_change`: `branch`, `base`, `head_commit`, `commits`, `open_questions`. Reply data: `remote_head` (string or null): the full SHA of the branch's head on the code host; null when the code host has no such branch; `pr` (number or null): the pull request from the working branch into the base, open or merged; null when there is none; `pr_url` (string or null): its link; null when there is none; `pr_head` (string or null): the full SHA of its head; null when there is none; `merge_commit` (string or null): the full SHA of the commit that brought it into the base; null unless the result is merged; `contains_change` (boolean or null): true when the base holds the merge commit and the changed files' new content; null unless the result is merged; `checks` (list of (name, state, url)): every check on the merged head; empty unless the result is merged; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step, or when `commits` is empty and no such pull request was merged: there is nothing to deliver.",
           "acceptance_checks": [
             "remote_head and the pull request are read from the code host in this step",
             "The result is merged only when the pull request was merged at the head_commit of receive_change",
@@ -162,7 +151,7 @@
                     "ask": {
                       "choices": {
                         "report": {
-                          "goto": "report_not_delivered"
+                          "goto": "report_merge_unconfirmed"
                         },
                         "stop": "halt"
                       },
@@ -175,16 +164,6 @@
               }
             },
             "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -242,49 +221,59 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the working branch's head on the code host with forge_read and confirm that it is the head_commit of `receive_change`. When the code host has no such branch, it was not pushed: say \"not pushed\", never \"delivered\". Change nothing. Reads from `receive_change`: `branch`, `head_commit`, `open_questions`. Reply data: `remote_head` (string or null): the full SHA of the branch's head on the code host; null when the code host has no such branch; `pushed` (boolean): true only when remote_head equals the head_commit of receive_change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no such branch, or its head is not head_commit: the push did not land.",
+          "brief": "Read the working branch's head on the code host with forge_read and confirm that it is the head_commit of `receive_change`. Report `pushed` when it is; `not_pushed` when the code host has no such branch, or its head is another commit: say \"not pushed\", never \"delivered\"; `unknown` when the code host cannot be read, with the error: it is never reported as anything else. Change nothing. Reads from `receive_change`: `branch`, `head_commit`, `open_questions`. Reply data: `remote_head` (string or null): the full SHA of the branch's head on the code host; null when the code host has no such branch; `pushed` (boolean): true only when remote_head equals the head_commit of receive_change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "remote_head is read from the code host in this step",
-            "pushed is true only when remote_head equals head_commit",
+            "pushed is true, and the result pushed, only when remote_head equals head_commit",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
             "receive_change"
           ],
+          "result": [
+            "pushed",
+            "not_pushed",
+            "unknown"
+          ],
           "routes": {
-            "failed": {
+            "pushed": "next",
+            "not_pushed": {
               "ask": {
                 "choices": {
                   "push": {
-                    "goto": "push_branch",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "push": {
-                            "goto": "push_branch",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                    "goto": "look_up_delivery",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
                   },
                   "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
                 },
                 "timeout": "none",
                 "answers": "orchestrator"
               }
             },
-            "blocked": {
+            "failed": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -347,7 +336,7 @@
           "routes": {
             "passed": "next",
             "checks_failed": {
-              "end": "checks_failing"
+              "goto": "read_failed_checks"
             },
             "denied": {
               "goto": "report_not_delivered"
@@ -370,31 +359,19 @@
               "ask": {
                 "choices": {
                   "push": {
-                    "goto": "push_branch",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "push": {
-                            "goto": "push_branch",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                    "goto": "look_up_delivery",
+                    "loop": "person"
+                  },
+                  "wait": {
+                    "goto": "wait_for_checks",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
                   },
                   "stop": "halt"
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
               }
             }
           },
@@ -494,41 +471,15 @@
               "ask": {
                 "choices": {
                   "push": {
-                    "goto": "push_branch",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "push": {
-                            "goto": "push_branch",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                    "goto": "look_up_delivery",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
                   },
                   "stop": "halt"
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
               }
             }
           }
@@ -582,35 +533,7 @@
               "goto": "confirm_merged"
             },
             "hash_changed": {
-              "ask": {
-                "choices": {
-                  "check": {
-                    "goto": "wait_for_checks",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "check": {
-                            "goto": "wait_for_checks",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
-                  },
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
+              "goto": "confirm_merged"
             }
           },
           "hash": {
@@ -630,7 +553,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Read the pull request of `check_pull_request` on the code host with forge_read and confirm that it is merged at the head_commit of `check_pull_request`, and read the base branch there and confirm that it contains the change: its history holds the merge commit, and the files the commits changed have their new content there. Report `merged` when the code host shows it merged at that head, even if the base lacks part of the change (contains_change then says so, for the caller to fix); `not_merged` when it is not merged, or the head it was merged at is not the head_commit of check_pull_request; `unknown` when the code host or the base cannot be read, with the error: it is never reported as `merged`. Reads from `receive_change`: `base`, `head_commit`, `commits`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `head_commit`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `merged` (boolean): true when the code host shows it merged; always present; `merged_head` (string or null): the full SHA of the head the pull request was merged at; null when it is not merged; `merge_commit` (string or null): the full SHA of the commit that brought the change into the base; null unless the result is merged; `base_head` (string): the full SHA of the base's head when read; always present; `contains_change` (boolean): true when the base holds the merge commit and the changed files' new content; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+          "brief": "Read the pull request of `check_pull_request` on the code host with forge_read and confirm that it is merged at the head_commit of `check_pull_request`, and read the base branch there and confirm that it contains the change: its history holds the merge commit, and the files the commits changed have their new content there. Report `merged` when the code host shows it merged at that head, even if the base lacks part of the change (contains_change then says so, for the caller to fix); `merged_other_head` when it is merged, but at a head that is not the head_commit of check_pull_request, so not what was approved; `not_merged` when it is not merged; `unknown` when the code host or the base cannot be read, with the error: it is never reported as `merged`. Reads from `receive_change`: `base`, `head_commit`, `commits`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `head_commit`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `merged` (boolean): true when the code host shows it merged; always present; `merged_head` (string or null): the full SHA of the head the pull request was merged at; null when it is not merged; `merge_commit` (string or null): the full SHA of the commit that brought the change into the base; null when it is not merged; `base_head` (string): the full SHA of the base's head when read; always present; `contains_change` (boolean): true when the base holds the merge commit and the changed files' new content; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
           "acceptance_checks": [
             "merged and contains_change are read from the code host and the base, or the result is unknown",
             "The result is merged only when the code host shows it merged at the head_commit of check_pull_request",
@@ -644,6 +567,7 @@
           "result": [
             "merged",
             "not_merged",
+            "merged_other_head",
             "unknown"
           ],
           "routes": {
@@ -653,30 +577,26 @@
                 "choices": {
                   "merge": {
                     "goto": "wait_for_checks",
-                    "loop": "redeliver",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "merge": {
-                            "goto": "wait_for_checks",
-                            "loop": "person",
-                            "reset": [
-                              "redeliver"
-                            ]
-                          },
-                          "report": {
-                            "goto": "report_not_delivered"
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
                   },
                   "stop": "halt"
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
+              }
+            },
+            "merged_other_head": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "report": {
+                    "goto": "report_merge_unconfirmed"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
               }
             },
             "unknown": {
@@ -687,7 +607,7 @@
                     "ask": {
                       "choices": {
                         "report": {
-                          "goto": "report_not_delivered"
+                          "goto": "report_merge_unconfirmed"
                         },
                         "stop": "halt"
                       },
@@ -700,16 +620,6 @@
               }
             },
             "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -754,16 +664,6 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
-            },
-            "blocked": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
             }
           }
         },
@@ -799,8 +699,135 @@
                 "timeout": "none",
                 "answers": "orchestrator"
               }
+            }
+          }
+        },
+        {
+          "stage_id": "read_failed_checks",
+          "title": "Read the checks that failed",
+          "role": "tester",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "The wait ended because a check failed on the pull request. Find on the code host, with forge_read, the open pull request from the working branch into the base that `receive_change` named, at its head_commit, and read every check on that commit and whether the pull request can be merged. Default: the required checks are those the project marks required, or else every check reported on the head commit; a required review the project's notes name must be given. A rule the project records replaces the default; say in `policy_used` which one you applied and cite the project's rule when you use it. The project's rule is read from the policy input in from_caller, then the project's notes and the code host's branch rules. Report `failing` when a required check failed or the pull request cannot be merged, with the first error each failed check's log shows; `not_failing` when no required check has failed and it can be merged, naming the check that is not required or has run again since: the checks are then waited for again, and nothing is merged from here; `unknown` when the code host, a check or a log cannot be read, with the error: it is never reported as anything else. Change nothing: a check is not run again from here. Reads from `receive_change`: `from_caller`, `branch`, `base`, `head_commit`, `required_checks`, `open_questions`. Reply data: `pr` (number): the pull request; always present; `pr_url` (string): its link; always present; `head_commit` (string): the full SHA of its head; always present; `checks` (list of (name, required, state: passed | failed | pending | skipped, url)): every check on the head commit; always present; `failing` (list of (name, url, first_error)): every required check that failed, with the first error its log shows; empty when no required check failed; `unmergeable` (string or null): why the code host cannot merge it, such as a conflict with the base, with the files; null when it can be merged; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the code host has no such open pull request, or its head is not head_commit.",
+          "acceptance_checks": [
+            "Every failing check has its link and the first error its log shows",
+            "The result follows the rule in policy_used",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_change"
+          ],
+          "result": [
+            "failing",
+            "not_failing",
+            "unknown"
+          ],
+          "routes": {
+            "failing": {
+              "end": "checks_failing"
             },
-            "blocked": {
+            "not_failing": {
+              "ask": {
+                "choices": {
+                  "wait": {
+                    "goto": "wait_for_checks",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            },
+            "unknown": {
+              "ask": {
+                "choices": {
+                  "again": "retry",
+                  "person": {
+                    "ask": {
+                      "choices": {
+                        "report": {
+                          "goto": "report_not_delivered"
+                        },
+                        "stop": "halt"
+                      },
+                      "timeout": "none"
+                    }
+                  }
+                },
+                "timeout": "none",
+                "answers": "orchestrator"
+              }
+            },
+            "failed": {
+              "ask": {
+                "choices": {
+                  "push": {
+                    "goto": "look_up_delivery",
+                    "loop": "person"
+                  },
+                  "report": {
+                    "goto": "report_not_delivered"
+                  },
+                  "stop": "halt"
+                },
+                "timeout": "none"
+              }
+            }
+          }
+        },
+        {
+          "stage_id": "report_not_delivered",
+          "title": "Report why it was not delivered",
+          "role": "tech_writer",
+          "kind": "work",
+          "allowed_tools": [
+            "read",
+            "git_read",
+            "forge_read"
+          ],
+          "recommended_tier": "balanced",
+          "proof_kind": "document",
+          "max_retries": 2,
+          "brief": "A refusal, a decline or a person's choice stopped the delivery before the change was merged. Say that the work itself is done and committed, where it is (the branch and the working folder), what the code host holds of it (the pushed branch, the open pull request), which step stopped it, and what a person does to deliver it. A step the run did not come to has no result: say so, and never fill it in. Read the branch and its pull request on the code host again, with forge_read. Change nothing. Report `not_delivered` when the code host shows that the change is not merged; `merge_unconfirmed` when the code host shows the pull request merged after all, or cannot be read and a merge may have been made: a merge that may have happened is never reported as not delivered. Reads from `receive_change`: `branch`, `base`, `worktree`, `head_commit`, `commits`, `open_questions`; from `look_up_delivery`: `remote_head`, `pr`, `pr_url`, `pr_head`, `merge_commit`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `head_commit`, `checks`, `reviews_wanted`, `failing`, `unmergeable`, `open_questions`; from `read_failed_checks`: `pr`, `pr_url`, `failing`, `unmergeable`, `open_questions`; from `confirm_merged`: `pr`, `merged`, `merged_head`, `merge_commit`, `open_questions`. Reply data: `delivered` (false or null): false only when the code host shows that the change is not merged; null when that cannot be told; `branch` (string): as receive_change gave it; always present; `worktree` (string): as receive_change gave it; always present; `head_commit` (string): as receive_change gave it; always present; `pr` (number or null): the pull request; null when there is none; `pr_url` (string or null): its link; null when there is none; `stopped_at` (lookup | push | pull_request | checks | merge_approval | merge | stopped): where delivery stopped; stopped when a person stopped it; always present; `why` (string): the refusal, the decline or the choice, as the run recorded it; always present; `next_steps` (list of string): what a person does to deliver the change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Where the work is', 'What stopped it', 'Next steps'.",
+          "acceptance_checks": [
+            "branch, worktree and head_commit are those of receive_change",
+            "stopped_at names the step that stopped the delivery",
+            "The result is not_delivered only when the code host shows in this step that the change is not merged",
+            "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+            "Every open question of the steps it reads is in its own open_questions"
+          ],
+          "reads_stages": [
+            "receive_change",
+            "look_up_delivery",
+            "confirm_push",
+            "check_pull_request",
+            "read_failed_checks",
+            "confirm_merged"
+          ],
+          "read_only": true,
+          "result": [
+            "not_delivered",
+            "merge_unconfirmed"
+          ],
+          "routes": {
+            "not_delivered": {
+              "end": "not_delivered"
+            },
+            "merge_unconfirmed": {
+              "end": "merge_unconfirmed"
+            },
+            "failed": {
               "ask": {
                 "choices": {
                   "again": "retry",
@@ -813,42 +840,39 @@
           }
         },
         {
-          "stage_id": "report_not_delivered",
-          "title": "Report why it was not delivered",
+          "stage_id": "report_merge_unconfirmed",
+          "title": "Report the merge that is not confirmed",
           "role": "tech_writer",
           "kind": "work",
           "allowed_tools": [
             "read",
-            "git_read"
+            "git_read",
+            "forge_read"
           ],
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "A push, the pull request or the merge was refused or declined, or a person stopped the delivery. Say that the work itself is done and committed, where it is (the branch and the working folder), which step stopped it, and what a person does to deliver it. Read the branch's state. Change nothing. Reads from `receive_change`: `branch`, `base`, `worktree`, `head_commit`, `commits`, `open_questions`. Reply data: `delivered` (boolean): false; always present; `branch` (string): as receive_change gave it; always present; `worktree` (string): as receive_change gave it; always present; `head_commit` (string): as receive_change gave it; always present; `stopped_at` (push | pull_request | merge_approval | merge | stopped): where delivery stopped; stopped when a person stopped it; always present; `why` (string): the refusal or the decline, as the run recorded it; always present; `next_steps` (list of string): what a person does to deliver the change; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Not delivered' with the sections 'Where the work is', 'What stopped it', 'Next steps'.",
+          "brief": "The change may have been merged: the code host could not be read, or it shows the pull request merged at another head than the approved one. Say first that the merge is not confirmed, never that the change was not delivered. Say where the work is, what was approved (the pull request and head commit), what the code host showed, with each error, and what a person checks before anything is delivered again. A step the run did not come to has no result: say so, and never fill it in. Read the branch and its pull request on the code host again, with forge_read. Change nothing. Reads from `receive_change`: `branch`, `base`, `worktree`, `head_commit`, `commits`, `open_questions`; from `look_up_delivery`: `remote_head`, `pr`, `pr_url`, `pr_head`, `merge_commit`, `open_questions`; from `confirm_push`: `remote_head`, `pushed`, `open_questions`; from `check_pull_request`: `pr`, `pr_url`, `head_commit`, `checks`, `reviews_wanted`, `failing`, `unmergeable`, `open_questions`; from `read_failed_checks`: `pr`, `pr_url`, `failing`, `unmergeable`, `open_questions`; from `confirm_merged`: `pr`, `merged`, `merged_head`, `merge_commit`, `open_questions`. Reply data: `delivered` (null): always null: whether the change was merged as approved is not known; always present; `branch` (string): as receive_change gave it; always present; `worktree` (string): as receive_change gave it; always present; `head_commit` (string): as receive_change gave it; always present; `pr` (number or null): the pull request that may have been merged; null when no step could read it; `pr_url` (string or null): its link; null when no step could read it; `merged_head` (string or null): the full SHA of the head it was merged at; null when that could not be read; `why` (string): why the merge is not confirmed, with the error or the two heads; always present; `next_steps` (list of string): what a person checks, and then does; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Merge not confirmed' with the sections 'What may have happened', 'What was approved', 'Next steps'.",
           "acceptance_checks": [
             "branch, worktree and head_commit are those of receive_change",
-            "stopped_at names the step that was refused or declined",
+            "The report never says that the change was not delivered, or that it was",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
             "Every open question of the steps it reads is in its own open_questions"
           ],
           "reads_stages": [
-            "receive_change"
+            "receive_change",
+            "look_up_delivery",
+            "confirm_push",
+            "check_pull_request",
+            "read_failed_checks",
+            "confirm_merged"
           ],
+          "read_only": true,
           "routes": {
             "pass": {
-              "end": "not_delivered"
+              "end": "merge_unconfirmed"
             },
             "failed": {
-              "ask": {
-                "choices": {
-                  "again": "retry",
-                  "stop": "halt"
-                },
-                "timeout": "none",
-                "answers": "orchestrator"
-              }
-            },
-            "blocked": {
               "ask": {
                 "choices": {
                   "again": "retry",

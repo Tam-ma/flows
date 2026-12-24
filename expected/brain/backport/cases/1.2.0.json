@@ -55,18 +55,9 @@
   "deliver-pull-request/confirm_push": [
    {
     "receipt": {
-     "status": "failed"
-    }
-   },
-   {
-    "receipt": {
-     "status": "failed"
-    }
-   },
-   {
-    "receipt": {
-     "status": "failed"
-    }
+     "result": "not_pushed"
+    },
+    "choice": "push"
    },
    {}
   ]
@@ -91,7 +82,8 @@
    {
     "receipt": {
      "result": "not_merged"
-    }
+    },
+    "choice": "merge"
    },
    {}
   ]
@@ -218,7 +210,15 @@
     }
    },
    {}
-  ]
+  ],
+  "deliver-pull-request/read_failed_checks": {
+   "receipt": {
+    "result": "failing"
+   }
+  },
+  "fix_checks": {
+   "choice": "deliver"
+  }
  },
  "routing only: the pull request cannot be read": {
   "deliver-pull-request/check_pull_request": [
@@ -417,6 +417,297 @@
   ],
   "deliver": {
    "choice": "verify_again"
+  }
+ },
+ "routing only: an earlier try already merged the pull request": {
+  "deliver-pull-request/look_up_delivery": {
+   "receipt": {
+    "result": "merged"
+   }
+  }
+ },
+ "routing only: an earlier try already opened the pull request": {
+  "deliver-pull-request/look_up_delivery": {
+   "receipt": {
+    "result": "pr_open"
+   }
+  }
+ },
+ "routing only: an earlier try already pushed the branch": {
+  "deliver-pull-request/look_up_delivery": {
+   "receipt": {
+    "result": "pushed"
+   }
+  }
+ },
+ "routing only: an earlier try's pull request is behind the change": {
+  "deliver-pull-request/look_up_delivery": {
+   "receipt": {
+    "result": "pr_behind"
+   }
+  }
+ },
+ "routing only: it cannot be read whether an earlier try merged the change, and a person has that reported": {
+  "deliver-pull-request/look_up_delivery": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ],
+  "deliver": {
+   "choice": "report_unconfirmed"
+  }
+ },
+ "routing only: the pushed branch cannot be read once": {
+  "deliver-pull-request/confirm_push": [
+   {
+    "receipt": {
+     "result": "unknown"
+    }
+   },
+   {}
+  ]
+ },
+ "routing only: the pushed branch cannot be read, and a person has that reported": {
+  "deliver-pull-request/confirm_push": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ]
+ },
+ "routing only: the pull request is refused": {
+  "deliver-pull-request/open_pull_request": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   }
+  },
+  "deliver": {
+   "choice": "report"
+  }
+ },
+ "routing only: Desktop finds the change unverified at the pull request, and a person verifies it again": {
+  "deliver-pull-request/open_pull_request": [
+   {
+    "receipt": {
+     "tests_passed": false,
+     "lint_passed": false,
+     "review_approved": false,
+     "changed": false,
+     "outcome": null,
+     "acceptance": {
+      "criteria": 2,
+      "met": 1,
+      "unmet": 1,
+      "untested": 0
+     },
+     "status": "needs_revision"
+    }
+   },
+   {}
+  ],
+  "deliver": {
+   "choice": "verify_again"
+  },
+  "verify_backport": {
+   "receipt": {
+    "result": "verified"
+   }
+  }
+ },
+ "routing only: the wait for the checks is refused": {
+  "deliver-pull-request/wait_for_checks": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   }
+  }
+ },
+ "routing only: the wait for the checks fails, and a person has the delivery looked up again": {
+  "deliver-pull-request/wait_for_checks": [
+   {
+    "receipt": {
+     "status": "failed"
+    },
+    "choice": "push"
+   },
+   {}
+  ]
+ },
+ "routing only: a check that is not required fails, and a person has the checks waited for again": {
+  "deliver-pull-request/wait_for_checks": [
+   {
+    "receipt": {
+     "result": "checks_failed"
+    }
+   },
+   {}
+  ],
+  "deliver-pull-request/read_failed_checks": {
+   "receipt": {
+    "result": "not_failing"
+   },
+   "choice": "wait"
+  }
+ },
+ "routing only: the failed checks cannot be read, and a person has that reported": {
+  "deliver-pull-request/wait_for_checks": {
+   "receipt": {
+    "result": "checks_failed"
+   }
+  },
+  "deliver-pull-request/read_failed_checks": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ]
+ },
+ "routing only: no open pull request is found, and a person has the delivery looked up again": {
+  "deliver-pull-request/check_pull_request": [
+   {
+    "receipt": {
+     "status": "failed"
+    },
+    "choice": "push"
+   },
+   {
+    "receipt": {
+     "status": "failed"
+    }
+   },
+   {
+    "receipt": {
+     "status": "failed"
+    }
+   },
+   {}
+  ]
+ },
+ "routing only: the merge is refused": {
+  "deliver-pull-request/merge_pull_request": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   }
+  },
+  "deliver": {
+   "choice": "report"
+  }
+ },
+ "routing only: the merge does not match what was approved and did not happen, and a person has it merged again": {
+  "deliver-pull-request/merge_pull_request": [
+   {
+    "receipt": {
+     "hashes": {
+      "merge": "1111111111111111111111111111111111111111111111111111111111111111"
+     }
+    }
+   },
+   {}
+  ],
+  "deliver-pull-request/confirm_merged": [
+   {
+    "receipt": {
+     "result": "not_merged"
+    },
+    "choice": "merge"
+   },
+   {}
+  ]
+ },
+ "routing only: the pull request was merged at another head than the approved one, and a person has that reported": {
+  "deliver-pull-request/merge_pull_request": [
+   {
+    "receipt": {
+     "hashes": {
+      "merge": "1111111111111111111111111111111111111111111111111111111111111111"
+     }
+    }
+   },
+   {}
+  ],
+  "deliver-pull-request/confirm_merged": {
+   "receipt": {
+    "result": "merged_other_head"
+   },
+   "choice": "report"
+  },
+  "deliver": {
+   "choice": "report_unconfirmed"
+  }
+ },
+ "routing only: it cannot be read whether the merge happened, and a person has that reported": {
+  "deliver-pull-request/confirm_merged": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ],
+  "deliver": {
+   "choice": "report_unconfirmed"
+  }
+ },
+ "routing only: it cannot be read whether the merge happened, and the next try finds it merged": {
+  "deliver-pull-request/confirm_merged": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ],
+  "deliver": {
+   "choice": "redeliver"
+  },
+  "deliver-pull-request/look_up_delivery": [
+   {
+    "receipt": {
+     "result": "not_pushed"
+    }
+   },
+   {
+    "receipt": {
+     "result": "merged"
+    }
+   }
+  ]
+ },
+ "routing only: the person declines the merge, and the report finds it merged after all": {
+  "deliver-pull-request/approve_merge": {
+   "choice": "decline"
+  },
+  "deliver-pull-request/report_not_delivered": {
+   "receipt": {
+    "result": "merge_unconfirmed"
+   }
+  },
+  "deliver": {
+   "choice": "report_unconfirmed"
   }
  }
 }

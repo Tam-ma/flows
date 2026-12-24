@@ -87,14 +87,14 @@
    },
    {}
   ],
-  "deliver-pull-request/check_pull_request": [
-   {
-    "receipt": {
-     "result": "failing"
-    }
-   },
-   {}
-  ]
+  "deliver-pull-request/read_failed_checks": {
+   "receipt": {
+    "result": "failing"
+   }
+  },
+  "fix_checks": {
+   "choice": "deliver"
+  }
  },
  "routing only: the pull request's checks fail once": {
   "deliver-pull-request/check_pull_request": [
@@ -146,7 +146,8 @@
    {
     "receipt": {
      "result": "not_merged"
-    }
+    },
+    "choice": "merge"
    },
    {}
   ]
@@ -321,22 +322,7 @@
  "routing only: the deployed release is not healthy": {
   "release-repo/deploy-and-watch/check_health": {
    "receipt": {
-    "status": "failed"
-   }
-  }
- },
- "routing only: a tool is refused while deploying": {
-  "release-repo/deploy-and-watch/run_deploy": {
-   "receipt": {
-    "status": "failed",
-    "action_outcome": "denied"
-   }
-  }
- },
- "routing only: the deploy needs a sign-in partway": {
-  "release-repo/deploy-and-watch/run_deploy": {
-   "receipt": {
-    "status": "blocked"
+    "result": "unhealthy"
    }
   }
  },
@@ -350,20 +336,10 @@
    {}
   ]
  },
- "routing only: the health signals cannot be read": {
-  "release-repo/deploy-and-watch/check_health": [
-   {
-    "receipt": {
-     "result": "unknown"
-    }
-   },
-   {}
-  ]
- },
  "routing only: the way back of the deploy fails": {
   "release-repo/deploy-and-watch/check_health": {
    "receipt": {
-    "status": "failed"
+    "result": "unhealthy"
    }
   },
   "release-repo/deploy-and-watch/roll_back": {
@@ -375,7 +351,7 @@
  "routing only: production is not restored after the way back": {
   "release-repo/deploy-and-watch/check_health": {
    "receipt": {
-    "status": "failed"
+    "result": "unhealthy"
    }
   },
   "release-repo/deploy-and-watch/check_rolled_back": {
@@ -560,5 +536,378 @@
   "deliver": {
    "choice": "verify_again"
   }
+ },
+ "routing only: an earlier try already merged the pull request": {
+  "deliver-pull-request/look_up_delivery": {
+   "receipt": {
+    "result": "merged"
+   }
+  }
+ },
+ "routing only: an earlier try already opened the pull request": {
+  "deliver-pull-request/look_up_delivery": {
+   "receipt": {
+    "result": "pr_open"
+   }
+  }
+ },
+ "routing only: the merge does not match what was approved and did not happen, and a person has it merged again": {
+  "deliver-pull-request/merge_pull_request": [
+   {
+    "receipt": {
+     "hashes": {
+      "merge": "1111111111111111111111111111111111111111111111111111111111111111"
+     }
+    }
+   },
+   {}
+  ],
+  "deliver-pull-request/confirm_merged": [
+   {
+    "receipt": {
+     "result": "not_merged"
+    },
+    "choice": "merge"
+   },
+   {}
+  ]
+ },
+ "routing only: it cannot be read whether the merge happened, and a person has that reported": {
+  "deliver-pull-request/confirm_merged": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ],
+  "deliver": {
+   "choice": "report_unconfirmed"
+  }
+ },
+ "routing only: the deploy command fails": {
+  "release-repo/deploy-and-watch/run_deploy": {
+   "receipt": {
+    "status": "failed"
+   }
+  }
+ },
+ "routing only: the deploy command and the way back fail": {
+  "release-repo/deploy-and-watch/run_deploy": {
+   "receipt": {
+    "status": "failed"
+   }
+  },
+  "release-repo/deploy-and-watch/roll_back": {
+   "receipt": {
+    "status": "failed"
+   }
+  },
+  "release-repo/deploy-and-watch/check_rolled_back": {
+   "receipt": {
+    "result": "not_restored"
+   }
+  }
+ },
+ "routing only: a tool is refused while deploying, and a person has it run again": {
+  "release-repo/deploy-and-watch/run_deploy": [
+   {
+    "receipt": {
+     "status": "failed",
+     "action_outcome": "denied"
+    },
+    "choice": "again"
+   },
+   {}
+  ]
+ },
+ "routing only: a tool is refused while deploying, and a person rolls back": {
+  "release-repo/deploy-and-watch/run_deploy": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   },
+   "choice": "rollback"
+  }
+ },
+ "routing only: a tool is refused while deploying, and a person has that reported": {
+  "release-repo/deploy-and-watch/run_deploy": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   },
+   "choice": "report"
+  }
+ },
+ "routing only: the deploy needs a sign-in partway, and a person has production checked": {
+  "release-repo/deploy-and-watch/run_deploy": {
+   "receipt": {
+    "status": "blocked"
+   },
+   "choice": "check"
+  }
+ },
+ "routing only: the deploy needs a sign-in partway, and a person has it run again": {
+  "release-repo/deploy-and-watch/run_deploy": [
+   {
+    "receipt": {
+     "status": "blocked"
+    },
+    "choice": "again"
+   },
+   {}
+  ]
+ },
+ "routing only: a status read is refused after the deploy, and a person rolls back": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   },
+   "choice": "rollback"
+  }
+ },
+ "routing only: a status read is refused after the deploy, and a person keeps the release": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   },
+   "choice": "keep"
+  }
+ },
+ "routing only: the health check cannot work, and a person has it run again": {
+  "release-repo/deploy-and-watch/check_health": [
+   {
+    "receipt": {
+     "status": "failed"
+    },
+    "choice": "recheck"
+   },
+   {
+    "receipt": {
+     "status": "failed"
+    }
+   },
+   {
+    "receipt": {
+     "status": "failed"
+    }
+   },
+   {}
+  ]
+ },
+ "routing only: the health signals cannot be read, and a person rolls back": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "result": "unknown"
+   },
+   "choice": "rollback"
+  }
+ },
+ "routing only: the health signals cannot be read, and a person keeps the release": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "result": "unknown"
+   },
+   "choice": "keep"
+  }
+ },
+ "routing only: the health signals cannot be read, and a person has them read again": {
+  "release-repo/deploy-and-watch/check_health": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "recheck"
+   },
+   {}
+  ]
+ },
+ "routing only: the health signals cannot be read, and a person has that reported": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "result": "unknown"
+   },
+   "choice": "report"
+  }
+ },
+ "routing only: the health watch does not end, and a person has it watched on": {
+  "release-repo/deploy-and-watch/check_health": [
+   {
+    "receipt": {
+     "result": "watching"
+    },
+    "choice": "watch"
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {}
+  ]
+ },
+ "routing only: the health watch does not end, and a person rolls back": {
+  "release-repo/deploy-and-watch/check_health": [
+   {
+    "receipt": {
+     "result": "watching"
+    },
+    "choice": "rollback"
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   },
+   {
+    "receipt": {
+     "result": "watching"
+    }
+   }
+  ]
+ },
+ "routing only: the way back is refused": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "result": "unhealthy"
+   }
+  },
+  "release-repo/deploy-and-watch/roll_back": {
+   "receipt": {
+    "status": "failed",
+    "action_outcome": "denied"
+   }
+  },
+  "release-repo/deploy-and-watch/check_rolled_back": {
+   "receipt": {
+    "result": "not_restored"
+   }
+  }
+ },
+ "routing only: production cannot be read once after the way back": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "result": "unhealthy"
+   }
+  },
+  "release-repo/deploy-and-watch/check_rolled_back": [
+   {
+    "receipt": {
+     "result": "unknown"
+    }
+   },
+   {}
+  ]
+ },
+ "routing only: production cannot be read after the way back, and a person has that reported": {
+  "release-repo/deploy-and-watch/check_health": {
+   "receipt": {
+    "result": "unhealthy"
+   }
+  },
+  "release-repo/deploy-and-watch/check_rolled_back": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "report"
+   }
+  ]
+ },
+ "routing only: what runs cannot be read before the deploy, and a person has it planned again": {
+  "release-repo/deploy-and-watch/recheck_live": [
+   {
+    "receipt": {
+     "result": "unknown"
+    },
+    "choice": "person"
+   },
+   {
+    "choice": "plan"
+   }
+  ]
  }
 }

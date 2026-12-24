@@ -62,9 +62,6 @@
       "workflow_id": "release-repo",
       "max_steps": 500,
       "loops": {
-        "republish": {
-          "max": 2
-        },
         "redeploy": {
           "max": 2
         },
@@ -230,8 +227,7 @@
                   "again": "retry",
                   "stop": "halt"
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
               }
             },
             "needs_approval": {
@@ -292,27 +288,11 @@
                 "choices": {
                   "publish": {
                     "goto": "receive_release",
-                    "loop": "republish",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "publish": {
-                            "goto": "receive_release",
-                            "loop": "person",
-                            "reset": [
-                              "republish"
-                            ]
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                    "loop": "person"
                   },
                   "stop": "halt"
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
               }
             },
             "release_missing": {
@@ -399,33 +379,23 @@
                 "choices": {
                   "deploy": {
                     "goto": "deploy",
-                    "loop": "redeploy",
-                    "else": {
-                      "ask": {
-                        "choices": {
-                          "deploy": {
-                            "goto": "deploy",
-                            "loop": "person",
-                            "reset": [
-                              "redeploy"
-                            ]
-                          },
-                          "stop": "halt"
-                        },
-                        "timeout": "none"
-                      }
-                    }
+                    "loop": "person"
                   },
                   "stop": "halt"
                 },
-                "timeout": "none",
-                "answers": "orchestrator"
+                "timeout": "none"
               }
             },
             "escalated": {
               "goto": "return_deploy_failed"
             },
             "rolled_back": {
+              "goto": "return_deploy_failed"
+            },
+            "not_restored": {
+              "goto": "return_deploy_failed"
+            },
+            "unconfirmed": {
               "goto": "return_deploy_failed"
             },
             "halted": {
@@ -479,7 +449,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "Return the release to the caller unchanged: this is the result the caller reads. The deploy did not run when the release says not to deploy: give deployed false then. Reads from `receive_release`: `release`, `items`, `policy_used`, `open_questions`; from `verify_published`: `tag`, `published`, `matches`, `open_questions`; from `deploy`: `deployed`, `target`, `live_before`, `live_after`, `readings`, `policy_used`, `open_questions`. Reply data: `release` (object (repository, tag, commit)): as receive_release gave it; always present; `published` (object (exists, title, url)): as verify_published read it; always present; `deployed` (boolean): true only when the deploy ran and found the release healthy; always present; `live_after` (object or null): as the deploy read it; null when there was no deploy; `readings` (list): the health readings of the deploy; empty when there was no deploy; `policy_used` (list): those of receive_release and of the deploy; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when verify_published did not find the release published.",
+          "brief": "Return the release to the caller unchanged: this is the result the caller reads. The deploy did not run when the release says not to deploy: give deployed false then. When a person kept a release whose health was not confirmed, health_confirmed is false. Reads from `receive_release`: `release`, `items`, `policy_used`, `open_questions`; from `verify_published`: `tag`, `published`, `matches`, `open_questions`; from `deploy`: `deployed`, `health_confirmed`, `target`, `live_before`, `live_after`, `readings`, `policy_used`, `open_questions`. Reply data: `release` (object (repository, tag, commit)): as receive_release gave it; always present; `published` (object (exists, title, url)): as verify_published read it; always present; `deployed` (boolean): true only when the deploy ran and the release runs; always present; `health_confirmed` (boolean or null): as the deploy gave it: false when a person kept the release with its health not confirmed; null when there was no deploy; `live_after` (object or null): as the deploy read it; null when there was no deploy; `readings` (list): the health readings of the deploy; empty when there was no deploy; `policy_used` (list): those of receive_release and of the deploy; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when verify_published did not find the release published.",
           "acceptance_checks": [
             "Every field is the one the earlier steps gave",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -525,7 +495,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The release is published, but a person declined the deploy. Return the release to the caller: this is the result the caller reads. Give deployed false, and what the deploy's results say about why, when it gave any. Reads from `receive_release`: `release`, `items`, `policy_used`, `open_questions`; from `verify_published`: `tag`, `published`, `matches`, `open_questions`; from `deploy`: `target`, `live_before`, `live_after`, `readings`, `policy_used`, `open_questions`. Reply data: `release` (object (repository, tag, commit)): as receive_release gave it; always present; `published` (object (exists, title, url)): as verify_published read it; always present; `deployed` (boolean): false; always present; `live_after` (object or null): what the deploy read last; null when it read nothing; `readings` (list): the health readings of the deploy; empty when there are none; `why` (string): why it was not deployed, from the deploy's results; always present; `policy_used` (list): those of receive_release and of the deploy; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no step result can be read.",
+          "brief": "The release is published, but a person declined the deploy. Return the release to the caller: this is the result the caller reads. Give what the deploy's results say about why, when it gave any. Reads from `receive_release`: `release`, `items`, `policy_used`, `open_questions`; from `verify_published`: `tag`, `published`, `matches`, `open_questions`; from `deploy`: `deployed`, `restored`, `target`, `live_before`, `live_after`, `readings`, `left`, `policy_used`, `open_questions`. Reply data: `release` (object (repository, tag, commit)): as receive_release gave it; always present; `published` (object (exists, title, url)): as verify_published read it; always present; `deployed` (boolean): false; always present; `live_after` (object or null): what the deploy read last; null when it read nothing; `readings` (list): the health readings of the deploy; empty when there are none; `why` (string): why it was not deployed, from the deploy's results; always present; `policy_used` (list): those of receive_release and of the deploy; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every field is the one the earlier steps gave",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
@@ -573,7 +543,7 @@
           "recommended_tier": "balanced",
           "proof_kind": "document",
           "max_retries": 2,
-          "brief": "The release is published, but the deploy did not finish healthy. Return the release to the caller: this is the result the caller reads. Give deployed false, and what the deploy's results say about why, when it gave any. Reads from `receive_release`: `release`, `items`, `policy_used`, `open_questions`; from `verify_published`: `tag`, `published`, `matches`, `open_questions`; from `deploy`: `target`, `live_before`, `live_after`, `readings`, `policy_used`, `open_questions`. Reply data: `release` (object (repository, tag, commit)): as receive_release gave it; always present; `published` (object (exists, title, url)): as verify_published read it; always present; `deployed` (boolean): false; always present; `live_after` (object or null): what the deploy read last; null when it read nothing; `readings` (list): the health readings of the deploy; empty when there are none; `why` (string): why it was not deployed, from the deploy's results; always present; `policy_used` (list): those of receive_release and of the deploy; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no step result can be read.",
+          "brief": "The release is published, but the deploy did not finish healthy. Return the release to the caller: this is the result the caller reads. Say first which it is: production was restored to what ran before, production is not shown to be restored, or the release may be running with its health not confirmed. Give what the deploy's results say about why, when it gave any. Reads from `receive_release`: `release`, `items`, `policy_used`, `open_questions`; from `verify_published`: `tag`, `published`, `matches`, `open_questions`; from `deploy`: `deployed`, `restored`, `target`, `live_before`, `live_after`, `readings`, `left`, `policy_used`, `open_questions`. Reply data: `release` (object (repository, tag, commit)): as receive_release gave it; always present; `published` (object (exists, title, url)): as verify_published read it; always present; `deployed` (false or null): false when the way back restored what ran before; null when the deploy's results do not show what runs; `live_after` (object or null): what the deploy read last; null when it read nothing; `readings` (list): the health readings of the deploy; empty when there are none; `why` (string): why it was not deployed, from the deploy's results; always present; `policy_used` (list): those of receive_release and of the deploy; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when no step result can be read.",
           "acceptance_checks": [
             "Every field is the one the earlier steps gave",
             "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
