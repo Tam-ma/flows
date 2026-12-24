@@ -508,7 +508,8 @@ def failure_route(stage: dict, ids: list[str], i: int) -> str | None:
 FAILURE_KEYS = ("failed", "denied", "timed_out")  # the route keys that may lead to an undo stage (engine 5)
 
 
-GOTO_FIELDS = {"goto", "loop", "else", "reset"}  # routes.py _parse_object: a goto that may count a loop, with an else
+# routes.py _parse_object: a goto that may count a loop, with an else
+GOTO_FIELDS = {"goto", "loop", "else", "reset", routes.ACCEPTS}
 
 
 def _route(stages: list[dict], i: int, key: str):
