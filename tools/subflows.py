@@ -765,8 +765,8 @@ def problems(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
 # --- what a caller has to declare ---------------------------------------------------------
 # A caller declares at least what every version it pins needs, nested pins included: the engine (`requires`), Desktop
 # features and, for a Lite playbook, `min_protocol`. The engine is also at least that of a flow it only offers
-# (next_flow) or sends a refusal to (refusalRoutes): engine_problems. Then a version that pins a held sub-flow is held by the same
-# rule, and a product that cannot run the sub-flow never chooses the caller (docs/STORE.md).
+# (next_flow) or sends a refusal to (refusalRoutes): engine_problems. Then a version that pins a held sub-flow is held
+# by the same rule, and a product that cannot run the sub-flow never chooses the caller (docs/STORE.md).
 
 def floor(needs: list[str]) -> tuple[int, ...] | None:
     """The highest of `>=N` needs, or None when none can be read (check.py names a bad one)."""
@@ -863,12 +863,12 @@ def callees(tree: Tree, path: str, doc: dict, lock: dict) -> dict[str, list[str]
     return out
 
 
+LOWEST = (1,)
+
+
 def engine_of(tree: Tree, path: str) -> tuple[int, ...]:
     """The engine a version declares. None, or one that cannot be read (check.py names it), counts as the lowest."""
     return floor([requires(FLOW_PATH.fullmatch(path)[1], load(tree[path]) or {}).get("engine")]) or LOWEST
-
-
-LOWEST = (1,)
 
 
 def shown(engine: tuple[int, ...]) -> str:
