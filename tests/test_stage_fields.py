@@ -176,9 +176,11 @@ class Later(unittest.TestCase):
         self.assertEqual(sf.later_problems(tree(copy(later=LATER)), d), [])
         self.assertEqual(sf.later_problems(tree(), d), [])
 
-    def test_the_repository_file_names_read_only_from_engine_17(self):
+    def test_the_pinned_tamma_has_read_only(self):
+        """Engine 17 brought it, and the released pin is past it: it is one of `fields`, and nothing is `later`."""
         here = json.loads((ROOT / sf.FILE).read_text("utf-8"))
-        self.assertEqual(here.get("later"), LATER)
+        self.assertIn("read_only", here["fields"])
+        self.assertNotIn("later", here)
 
 
 class AtTamma(unittest.TestCase):
