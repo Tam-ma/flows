@@ -692,6 +692,22 @@ def brain_spec_fields(catalog: dict) -> dict[str, int]:
     return catalog_table("brain", catalog) or {}
 
 
+CODED_RULE = re.compile(rf"({ID}) ([a-z][a-z0-9_]*)")
+
+
+def outcome_codes(catalog: dict) -> dict[str, tuple[str, int]]:
+    """{"install_requested": ("desktop-coding", 23)}: the codes a coded flow knows, and since which engine, from the
+    `coded_rules_added` of tamma's engines table (BrainEngine.CodedRulesIntroduced). A flow that can end with one tells
+    a coded caller something an older one does not honour. A rule written as a sentence names no code."""
+    if catalog_table("brain", catalog) is None:
+        return {}
+    out: dict[str, tuple[str, int]] = {}
+    for e in sorted(catalog["engines"], key=lambda e: e["engine"]):
+        for m in filter(None, (CODED_RULE.fullmatch(r) for r in e.get("coded_rules_added") or [])):
+            out.setdefault(m[2], (m[1], e["engine"]))
+    return out
+
+
 def spec_uses(node, path: list[str]) -> bool:
     """As tamma's RequiredEngine counts a field: there and not null; a flag only when true. An empty list counts."""
     if not path:
@@ -741,7 +757,9 @@ def lite_workflows(doc: dict) -> list[dict]:
 
 def catalog_problems(tier: str, catalog: dict, versions: dict[str, bytes]) -> list[str]:
     """A version that uses a field its declared `requires.engine` is too low for, by the product's own catalog:
-    tamma's engines table (spec_fields_added) for Brain, tamma-brain's engine.features for Lite."""
+    tamma's engines table (spec_fields_added) for Brain, tamma-brain's engine.features for Lite. For Brain also an
+    outcome code it can end with that a coded flow honours only from a later engine (coded_rules_added); tamma's own
+    checker covers the activities and inputs of that table, and not these."""
     out = []
     for path, data in sorted(versions.items()):
         try:
@@ -751,6 +769,10 @@ def catalog_problems(tier: str, catalog: dict, versions: dict[str, bytes]) -> li
                 for field, since in sorted(brain_spec_fields(catalog).items()):
                     if says < (since,) and any(spec_field_used(spec, field) for spec in catalog_specs(doc)):
                         out.append(f"{path}: uses the catalog spec field {field}, from engine {since}; its requires.engine is lower")
+                ends = set().union(*(routes.endings(spec) for spec in catalog_specs(doc)))
+                for code, (coded, since) in sorted(outcome_codes(catalog).items()):
+                    if says < (since,) and code in ends:
+                        out.append(f"{path}: can end with {code}, which {coded} honours from engine {since}; its requires.engine is lower")
             elif tier == "lite":
                 keys = catalog_table("lite", catalog) or {}
                 for n, w in enumerate(lite_workflows(doc), 1):

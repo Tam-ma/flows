@@ -248,13 +248,24 @@ def later_fields(spec) -> list[str]:
 
 def offered_flows(spec: dict) -> set[str]:
     """The flows an end only offers (`next_flow`, engine 10): requires.flows lists them, but no run starts them."""
+    return _on_routes(spec, "next_flow")
+
+
+def endings(spec: dict) -> set[str]:
+    """The outcome codes a run can end with: what `outcomes` declares, and each `end` a route names."""
+    declared = spec.get("outcomes")
+    return _on_routes(spec, "end") | (set(declared) if isinstance(declared, dict) else set())
+
+
+def _on_routes(spec: dict, field: str) -> set[str]:
+    """Every text `field` has on a route of the spec, its else and its ask's choices included."""
     found: set[str] = set()
 
     def walk(route) -> None:
         if not isinstance(route, dict):
             return
-        if isinstance(route.get("next_flow"), str):
-            found.add(route["next_flow"])
+        if isinstance(route.get(field), str):
+            found.add(route[field])
         walk(route.get("else"))
         ask = route.get("ask")
         if isinstance(ask, dict) and isinstance(ask.get("choices"), dict):

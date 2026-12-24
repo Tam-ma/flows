@@ -354,7 +354,9 @@ fields once the products have agreed them.
 catalog lists `spec_fields_added` per engine, tamma-brain's catalog has `engine.features`. A new version has to
 declare `requires.engine` at least as high as every field it uses needs; the product check reads the tables
 from the product clone. A Brain version using `reads_stages`, for example, needs `>=3`: an older cell drops the
-field without a word. A Brain or Lite version whose `requires` the released tamma or tamma-brain does not meet
+field without a word. The same check reads `coded_rules_added`, the codes a coded flow honours from an engine on: a
+version that can end with `install_requested` needs `>=23`, because `desktop-coding` honours it from there. A Brain or
+Lite version whose `requires` the released tamma or tamma-brain does not meet
 is held back the same way. `reads_stages` in a Brain catalog spec also has to follow Full's rules: only on
 `work` and `review_vote` stages, a stage with `call`, a `sub_flow` stage and a gate that shows a filled text or
 questions; ids of letters, digits and `. _ - :`, at most 64 characters; no gate without `questions_from`, itself or
@@ -682,6 +684,12 @@ A new version fails the check when:
 - no version of it fits the range, or the version is neither exact nor a range;
 - it passes an input the sub-flow does not declare, leaves out one it requires, or passes one that is not fixed;
 - the sub-flow declares no inputs and outputs, or `requires.flows` does not list the call or pins it otherwise.
+
+**The engine of a caller.** A version's `requires.engine` is at least that of every flow version it starts, offers
+(`next_flow`) or sends a disputed refusal to (`refusalRoutes`, a `flow:<id>` target), and of what those pin. A cell
+applies a flow's rules by the engine that version itself declares, so a lower one would lose them without a word.
+Where the lock pins the version, that one counts; for a range without a pin, the highest engine of all versions that
+fit. A version that declares no engine counts as the lowest. The message names both versions and both engines.
 
 The same in a published version is a note. `requires.flows` alone, as Brain's fan-out uses it, needs only the
 first two.

@@ -911,7 +911,8 @@ class Floors(unittest.TestCase):
     def test_rule_2_the_engine_is_at_least_what_it_pins(self):
         self.assertEqual(self.floors(self.tree()), [])
         self.assertEqual(self.floors(self.tree(child_engine=">=3")), [
-            "brain/add-logging/1.0.0.json: requires.engine is lower than a sub-flow it pins needs, nested pins included"])
+            "brain/add-logging/1.0.0.json: requires.engine is lower than a flow it starts, offers or routes to needs: "
+            "add-logging@1.0.0 declares >=1, review-and-fix@1.0.0 needs >=3"])
         self.assertEqual(self.floors(self.tree(child_engine=">=3", caller_engine=">=3")), [])
 
     def test_rule_2_features_are_at_least_what_it_pins_nested_included(self):
@@ -933,9 +934,134 @@ class Floors(unittest.TestCase):
         child.pop("subflow", None)
         doc = {"workflows": [{**parent, "min_protocol": 2, "requires": {"engine": ">=4"}}, child]}
         self.assertEqual(sf.lite_floor_problems(doc), [f"{parent['workflow_id']}: min_protocol is lower than a playbook it spawns needs",
-                                                       f"{parent['workflow_id']}: requires.engine is lower than a playbook it spawns needs"])
+                                                       f"{parent['workflow_id']}: requires.engine is lower than a playbook it spawns needs: "
+                                                       f"{parent['workflow_id']}@{parent['version']} declares >=4, "
+                                                       f"{child['workflow_id']}@{child['version']} needs >=5"])
         doc["workflows"][0].update(min_protocol=3, requires={"engine": ">=5"})
         self.assertEqual(sf.lite_floor_problems(doc), [])
+
+
+class CalleeEngines(unittest.TestCase):
+    """requires.engine is at least that of every flow version it starts, offers or routes to: the cell applies a coded
+    flow's rules by the engine the caller itself declares."""
+
+    CODING_INIT = "Tamma.BrainCell.DesktopCodingInitActivity"
+
+    def at(self, data: bytes, engine) -> bytes:
+        doc = json.loads(data)
+        doc["requires"].pop("engine")
+        if engine is not None:
+            doc["requires"]["engine"] = engine
+        return j(doc)
+
+    def helper(self, *versions, id="helper") -> dict:
+        """{path: file} of helper versions, each (version, engine)."""
+        return {f"brain/{id}/{v}.json": self.at(brain(id, v, iface=IFACE), e) for v, e in versions}
+
+    def main(self, engine, flows=None, stages=(), routes=None, id="main-flow") -> dict:
+        """A flow; `routes` is refusalRoutes, as the literal text on tamma's coding activity."""
+        doc = json.loads(self.at(brain(id, stages=stages, flows=flows), engine))
+        if routes is not None:
+            text = routes if isinstance(routes, str) else json.dumps(routes)
+            doc["root"] = {"activities": [{"type": self.CODING_INIT, "refusalRoutes": {
+                "typeName": "String", "expression": {"type": "Literal", "value": text}}}]}
+        return {f"brain/{id}/1.0.0.json": j(doc)}
+
+    def found(self, *trees, base=None) -> list[str]:
+        tree = with_lock({p: d for t in trees for p, d in t.items()})
+        return [p.split(": ", 2)[2] for p in sf.problems(base or {}, tree)[0] if "requires.engine is lower" in p]
+
+    def low(self, have, callee, need) -> list[str]:
+        return [f"main-flow@1.0.0 declares {have}, {callee} needs {need}"]
+
+    def test_a_step_that_starts_a_flow(self):
+        for more in ({}, {"for_each": {"stage": "plan"}}):
+            step = call_stage("help", call("helper", "1.0.0", checklist="x"), **more)
+            for have, want in ((">=22", self.low(">=22", "helper@1.0.0", ">=23")), (">=23", []), (">=24", [])):
+                with self.subTest(have=have, more=more):
+                    self.assertEqual(self.found(self.helper(("1.0.0", ">=23")),
+                                                self.main(have, {"helper": "1.0.0"}, [stage("plan"), step])), want)
+
+    def test_a_flow_listed_in_requires_flows_alone(self):
+        helper = self.helper(("1.0.0", ">=23"))
+        self.assertEqual(self.found(helper, self.main(">=22", {"helper": "1.0.0"})), self.low(">=22", "helper@1.0.0", ">=23"))
+        self.assertEqual(self.found(helper, self.main(">=23", {"helper": "1.0.0"})), [])
+
+    def test_a_flow_an_end_only_offers(self):
+        for route in ({"end": "done", "next_flow": "helper"}, {"stage": "x", "else": {"end": "done", "next_flow": "helper"}},
+                      {"ask": {"choices": {"go": {"end": "done", "next_flow": "helper"}}}}):
+            steps = [stage("finish", routes={"pass": route})]
+            with self.subTest(route=route):
+                self.assertEqual(self.found(self.helper(("1.0.0", ">=23")), self.main(">=22", {"helper": "^1.0.0"}, steps)),
+                                 self.low(">=22", "helper@1.0.0", ">=23"))
+                self.assertEqual(self.found(self.helper(("1.0.0", ">=23")), self.main(">=23", {"helper": "^1.0.0"}, steps)), [])
+
+    def test_a_target_of_refusal_routes(self):
+        routes = {"tool_missing": "flow:tool-availability", "refusal_agreed": "same_stage", "unsettled": "person"}
+        tool = self.helper(("1.0.0", ">=23"), id="tool-availability")
+        for flows in (None, {"tool-availability": "^1.0.0"}):  # one tamma wants listed, and one it does not (desktop-debug)
+            with self.subTest(flows=flows):
+                self.assertEqual(self.found(tool, self.main(">=22", flows, routes=routes)),
+                                 self.low(">=22", "tool-availability@1.0.0", ">=23"))
+                self.assertEqual(self.found(tool, self.main(">=23", flows, routes=routes)), [])
+        self.assertEqual(self.found(tool, self.main(">=22", routes={"tool_missing": "person"})), [])
+
+    def test_refusal_routes_in_every_shape_it_can_be_written(self):
+        self.assertEqual(sf.refusal_flows(json.loads(self.main(">=1", routes="not json")["brain/main-flow/1.0.0.json"])), set())
+        routes = {"tool_missing": "flow:tool-availability", "tests_change": "stage:red_review", "real_bug": 3}
+        for doc in ({"root": {"refusalRoutes": routes}}, {"root": {"RefusalRoutes": json.dumps(routes)}},
+                    {"inputs": [{"name": "refusalRoutes", "defaultValue": json.dumps(routes)}]},
+                    {"variables": [{"name": "RefusalRoutes", "value": routes}]},
+                    {"customProperties": {"tamma:catalogSpec": json.dumps({"inputs": {"refusalRoutes": {"default": routes}}})}}):
+            with self.subTest(doc=doc):
+                self.assertEqual(sf.refusal_flows(doc), {"tool-availability"})
+
+    def test_a_range_counts_the_highest_engine_it_may_pick(self):
+        # The highest engine is not the newest version's, and 2.0.0 is out of the range.
+        helper = self.helper(("1.0.0", ">=5"), ("1.1.0", ">=23"), ("1.2.0", ">=8"), ("2.0.0", ">=30"))
+        offers = [stage("finish", routes={"pass": {"end": "done", "next_flow": "helper"}})]
+        self.assertEqual(self.found(helper, self.main(">=22", {"helper": "^1.0.0"}, offers)), self.low(">=22", "helper@1.1.0", ">=23"))
+        self.assertEqual(self.found(helper, self.main(">=23", {"helper": "^1.0.0"}, offers)), [])
+
+    def test_a_range_the_lock_pins_counts_the_pin(self):
+        helper = self.helper(("1.1.0", ">=23"), ("1.2.0", ">=8"))
+        self.assertEqual(self.found(helper, self.main(">=8", {"helper": "^1.0.0"})), [])
+        self.assertEqual(self.found(helper, self.main(">=7", {"helper": "^1.0.0"})), self.low(">=7", "helper@1.2.0", ">=8"))
+
+    def test_engines_compare_as_numbers(self):
+        self.assertEqual(self.found(self.helper(("1.0.0", ">=9")), self.main(">=10", {"helper": "1.0.0"})), [])
+        self.assertEqual(self.found(self.helper(("1.0.0", ">=9.0")), self.main(">=9", {"helper": "1.0.0"})), [])
+
+    def test_no_declared_engine_is_the_lowest(self):
+        self.assertEqual(self.found(self.helper(("1.0.0", None)), self.main(">=1", {"helper": "1.0.0"})), [])
+        self.assertEqual(self.found(self.helper(("1.0.0", None)), self.main(None, {"helper": "1.0.0"})), [])
+        self.assertEqual(self.found(self.helper(("1.0.0", ">=2")), self.main(None, {"helper": "1.0.0"})),
+                         self.low("no engine", "helper@1.0.0", ">=2"))
+
+    def test_an_engine_that_cannot_be_read_is_not_repeated(self):
+        got = self.found(self.helper(("1.0.0", ">=2")), self.main("secret", {"helper": "1.0.0"}))
+        self.assertEqual(got, self.low("no engine", "helper@1.0.0", ">=2"))
+
+    def test_a_flow_below_the_one_it_starts(self):
+        middle = self.main(">=2", {"helper": "1.0.0"}, id="middle")
+        got = self.found(self.helper(("1.0.0", ">=23")), middle, self.main(">=22", {"middle": "1.0.0"}))
+        self.assertEqual(sorted(got), ["main-flow@1.0.0 declares >=22, helper@1.0.0 needs >=23",
+                                       "middle@1.0.0 declares >=2, helper@1.0.0 needs >=23"])
+
+    def test_a_desktop_flow(self):
+        def flow(id, engine, flows=None):
+            return j({"id": id, "version": "1.0.0", "requires": {"engine": engine, **({"flows": flows} if flows else {})}, "stages": []})
+        tree = with_lock({"shared/a.b/1.0.0.json": flow("a.b", ">=4"), "local/c.d/1.0.0.json": flow("c.d", ">=3", {"a.b": "1.0.0"})})
+        self.assertIn("local/c.d/1.0.0.json: requires.engine is lower than a flow it starts, offers or routes to needs: "
+                      "c.d@1.0.0 declares >=3, a.b@1.0.0 needs >=4", sf.problems({}, tree)[0])
+
+    def test_a_published_caller_is_a_note(self):
+        tree = with_lock({**self.helper(("1.0.0", ">=23")), **self.main(">=22", routes={"tool_missing": "flow:helper"})})
+        failed, notes = sf.problems(tree, tree)
+        self.assertEqual([f for f in failed if "requires.engine" in f], [])
+        self.assertEqual([n for n in notes if "requires.engine" in n], [
+            "brain/main-flow/1.0.0.json: requires.engine is lower than a flow it starts, offers or routes to needs: "
+            "main-flow@1.0.0 declares >=22, helper@1.0.0 needs >=23 (published)"])
 
 
 class SpecForms(unittest.TestCase):

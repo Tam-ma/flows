@@ -697,6 +697,36 @@ class ProductCatalogs(unittest.TestCase):
         self.assertEqual(len(ft.catalog_problems("brain", BRAIN_CATALOG, {"p": json.dumps(d).encode()})), 1)
         self.assertEqual(len(problems({ft.REGISTRY: reg()}, {ft.REGISTRY: reg(), "brain/alpha/1.0.0.json": json.dumps(d).encode()})), 1)  # step-outputs
 
+    def test_an_outcome_code_a_coded_flow_honours_later_needs_that_engine(self):
+        """tamma's engines table says since when a coded flow honours a code (`coded_rules_added`, "<flow> <code>")."""
+        catalog = {"engine_version": 23, "engines": [
+            {"engine": 1, "spec_fields_added": []},
+            {"engine": 21, "spec_fields_added": [], "coded_rules_added": ["desktop-coding refusals are not debugged"]},
+            {"engine": 23, "spec_fields_added": [], "coded_rules_added": ["desktop-coding install_requested"]}]}
+        self.assertEqual(ft.outcome_codes(catalog), {"install_requested": ("desktop-coding", 23)})
+        end = {"end": "install_requested"}
+
+        def doc(engine, as_string=False, outcomes=None, **more):
+            d = json.loads(brain(stages=[{**stage("a"), **more}], engine=engine))
+            spec = d["customProperties"]["tamma:catalogSpec"]
+            if outcomes:
+                spec["outcomes"] = outcomes
+            if as_string:
+                d["customProperties"]["tamma:catalogSpec"] = json.dumps(spec)
+            return json.dumps(d).encode()
+
+        ways = [{"routes": {"pass": end}}, {"routes": {"pass": {"stage": "b", "else": end}}}, {"routes": {"pass": end}, "as_string": True},
+                {"routes": {"pass": {"ask": {"choices": {"install": end}}}}}, {"outcomes": {"install_requested": "complete"}}]
+        for way in ways:
+            with self.subTest(way=way):
+                self.assertEqual(ft.catalog_problems("brain", catalog, {"p": doc(22, **way)}), [
+                    "p: can end with install_requested, which desktop-coding honours from engine 23; its requires.engine is lower"])
+                self.assertEqual(ft.catalog_problems("brain", catalog, {"p": doc(23, **way)}), [])
+        # A step's result of that name that leads on is no end, and a table without coded rules asks nothing.
+        on = {"result": ["install_requested"], "routes": {"install_requested": {"stage": "b"}}}
+        self.assertEqual(ft.catalog_problems("brain", catalog, {"p": doc(22, **on)}), [])
+        self.assertEqual(ft.catalog_problems("brain", BRAIN_CATALOG, {"p": doc(22, **ways[0])}), [])
+
     def test_lite_keys_come_from_tamma_brains_catalog(self):
         def found(**stage):
             return [p.split(": ", 1)[1] for p in ft.catalog_problems("lite", LITE_CATALOG, {"lite/pack/1.0.0.json": lite(**stage)})]
