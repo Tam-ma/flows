@@ -692,6 +692,52 @@ def brain_spec_fields(catalog: dict) -> dict[str, int]:
     return catalog_table("brain", catalog) or {}
 
 
+CODED_RULE = re.compile(rf"({ID}) ([a-z][a-z0-9_]*)")
+# Rules of a coded flow (BrainEngine.CodedRulesIntroduced) that are no end code of a flow it starts, in tamma at 5d2dfb9
+# (src/Tamma.ElsaServer/BrainCell): so a flow of ours that ends with that name tells it nothing. The end codes
+# desktop-coding reads are in DesktopCodingPolicy.Refusals.cs:536-548. A rule not listed here counts as an end code, so
+# that a new code is never skipped without a word; add it here when it is none.
+NO_END_CODES = frozenset({
+    "desktop-issue-cycle unverified_change",  # why its own question is asked (DesktopCyclePolicy.cs:269)
+    "desktop-coding red_change_repeat",       # a field of a receipt (BrainCellDtos.cs:867)
+    "desktop-coding refusal_disputed",        # why its own question is asked (DesktopCodingPolicy.Refusals.cs:90)
+    "desktop-coding refusal_flow",            # what the run waits for (DesktopCodingPolicy.Refusals.cs:87)
+    "desktop-coding tool_vouched_for",        # why it starts no flow again (DesktopCodingPolicy.Refusals.cs:318)
+})
+
+
+def outcome_codes(catalogs) -> dict[str, tuple[str, int]]:
+    """{"install_requested": ("desktop-coding", 23)}: the end codes of a flow that a coded flow honours, and from which
+    engine on, from the `coded_rules_added` ("<coded flow> <code>") of the engines tables of tamma's `catalogs`, all
+    taken together. A rule written as a sentence names no code. When two coded flows honour one code, the later engine
+    counts: a flow is published before what starts it, so either may."""
+    out: dict[str, tuple[str, int]] = {}
+    for catalog in catalogs:
+        if catalog_table("brain", catalog) is None:
+            continue
+        for e in catalog["engines"]:
+            for rule in e.get("coded_rules_added") or []:
+                m = CODED_RULE.fullmatch(rule)
+                if m and rule not in NO_END_CODES and (m[2] not in out or e["engine"] > out[m[2]][1]):
+                    out[m[2]] = m[1], e["engine"]
+    return out
+
+
+def outcome_problems(codes: dict[str, tuple[str, int]], versions: dict[str, bytes]) -> list[str]:
+    """A Brain version that can end with a code of outcome_codes, and declares an engine from before it was honoured."""
+    out = []
+    for path, data in sorted(versions.items()):
+        try:
+            doc = json.loads(data)
+            says = minimum((doc.get("requires") or {}).get("engine") or ">=1")
+            ends = set().union(*(routes.endings(spec) for spec in catalog_specs(doc)))
+        except (AttributeError, TypeError, ValueError):
+            continue  # problems() and the product's own checks say so
+        out += [f"{path}: can end with {code}, which {coded} honours from engine {since}; its requires.engine is lower"
+                for code, (coded, since) in sorted(codes.items()) if says < (since,) and code in ends]
+    return out
+
+
 def spec_uses(node, path: list[str]) -> bool:
     """As tamma's RequiredEngine counts a field: there and not null; a flag only when true. An empty list counts."""
     if not path:
@@ -745,7 +791,8 @@ def lite_workflows(doc: dict) -> list[dict]:
 
 def catalog_problems(tier: str, catalog: dict, versions: dict[str, bytes]) -> list[str]:
     """A version that uses a field its declared `requires.engine` is too low for, by the product's own catalog:
-    tamma's engines table (spec_fields_added) for Brain, tamma-brain's engine.features for Lite."""
+    tamma's engines table (spec_fields_added) for Brain, tamma-brain's engine.features for Lite. tamma's own
+    checker covers the activities and inputs of its table; outcome_problems the codes a version can end with."""
     out = []
     for path, data in sorted(versions.items()):
         try:
