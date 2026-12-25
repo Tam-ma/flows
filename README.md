@@ -271,7 +271,7 @@ written in that shape: `dba/dry-run-database-change`, `devops/implement-hosting`
 `developer`, `senior_developer`, `dba`, `devops`, `tester` and `tech_writer` since. The other actions, copied from
 tamma, still carry their inputs and replies in the method part; splitting them comes next.
 
-A Full cell (tamma engine 23) leaves out every flow version that names a prompt it cannot use, and every version
+A Full cell (tamma engine 24) leaves out every flow version that names a prompt it cannot use, and every version
 that calls one of those through a sub-flow. A cell also sets aside the versions that are not for its pool before
 it checks sub-flow calls, so a caller whose pinned child is not for one of its pools is left out in that pool. The structure check and the deploy refuse the same first, naming the
 prompt or stage and each version a cell would leave out. For every prompt in the index: its object's path is exactly
@@ -403,7 +403,8 @@ the rest is tamma's own checker's, in the product check. Such a version declares
 field on a route, or for a shape of the spec, are checked here as well. A version that uses one declares at least the
 engine it says: an ask with a `timeout` or a loop without `max` 8, an ask with `questions_from` 9, a `next_flow` 10, a
 `for_each` with a `sub_flow` 11, an ask with `answers` 15, a delivery whose `revise` route comes back to it with nobody
-asked 20, and `accepts_open_findings` 23.
+asked 20, `accepts_open_findings` 23, and a `nothing_to_do` route on a stage whose `call` is the `git_action` `commit` 24
+(on any other stage that is a name the flow gave a result).
 
 One route rule is this repository's own, on every new version that declares `requires.engine` `">=22"` or higher: an
 ask with `"answers": "orchestrator"` needs at least one choice the Orchestrator can pick in some state of the run, as
