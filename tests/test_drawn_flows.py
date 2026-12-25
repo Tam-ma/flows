@@ -63,6 +63,19 @@ class DrawnFlows(unittest.TestCase):
                     self.assertTrue(any(f"{n}. {stage['stage_id']}" in t for t in texts), stage["stage_id"])
                 self.assertNotIn("reached from the asks that name it", svg)
 
+    def test_notes_for_the_owner_are_in_the_diagram(self):
+        """A note that starts like one of these says what really happens to a person, so the owner has to see it."""
+        starts = ("Bug:", "In the app:")
+        review, found = _flow_review(), 0
+        for path, flow in self.flows.items():
+            with self.subTest(f"{path.parent.name}/{path.stem}"):
+                svg = ElementTree.fromstring(review.flow_svg(flow["stages"], flow["loops"]))
+                shown = " ".join(" ".join(t[-1].tail.split()) for t in svg.iter() if t.tag.endswith("text"))
+                for note in (n for s in flow["stages"] for n in s.get("notes", ()) if n.startswith(starts)):
+                    found += 1
+                    self.assertIn(note, shown)
+        self.assertGreater(found, 0)
+
     def test_every_path_is_explicit(self):
         """A stage or choice without a route of its own would go to the next stage without a word."""
         for path, flow in self.flows.items():
