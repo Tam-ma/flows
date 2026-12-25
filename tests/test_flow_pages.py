@@ -48,7 +48,9 @@ class FlowPagesTest(unittest.TestCase):
             self.assertIn("The run ends: declined.", read("cloud-architecture"))
             self.assertIn("If it fails</b>: Stop and hand the run to the person.", read("verify-citations"))
             for fid in flow_pages.LEAD:
-                self.assertNotIn("autonomy level", read(fid), fid)
+                spec = flow_pages.FL[fid]["customProperties"]["tamma:catalogSpec"]
+                approvals = sum(1 for x in spec["stages"] if x.get("human_approval_question"))
+                self.assertEqual(read(fid).count(flow_pages.WHO_APPROVES), approvals, fid)
                 self.assertIn(".fd svg{width:100%;height:auto}}</style>", read(fid), fid)
                 self.assertNotRegex(read(fid), r"\nsvg path\{", fid)
 

@@ -2221,7 +2221,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
                    f'stroke="currentColor"{border}/>')
         out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
-        who = "approval" if gate else str(st.get("role") or "")
+        who = "approval: always you, today" if gate else str(st.get("role") or "")
         out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
         for n, note in enumerate(notes[i]):
             out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))

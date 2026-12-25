@@ -161,6 +161,7 @@ def build(fid,d):
             if x.get('choices'): h+='<p>Answers: '+', '.join(f'<b>{E(v)}</b>' for v in x['choices'].values())+'.</p>'
             if x.get('timeout')=='none': h+='<p>There is no deadline. The run waits for the answer.</p>'
             if x['kind']!='gate': h+='<p>The step changes nothing until this is approved.</p>'
+            h+=f'<p>{WHO_APPROVES}</p>'
         if x.get('binds') or (x.get('hash') or {}).get('match'): h+='<p>'+('The approval counts only for the exact version shown.' if x.get('binds') else 'It starts only if the approved version has not changed since.')+'</p>'
         rs=(x.get('sub_flow') or {}).get('reads_stages') or x.get('reads_stages')
         if rs:
@@ -232,6 +233,11 @@ def orchestrator_may(spec: dict) -> dict:
     return {x["stage_id"]: {key: [c for c, yes in routes.orchestrator_options(spec, x["stage_id"], key).items() if yes]
                             for key in (x.get("routes") or {})}
             for x in spec["stages"]}
+
+
+# Read in Brain and Desktop (2026-12-25): every approval wait takes only the person's answer, whatever the dial.
+WHO_APPROVES = ("Who answers: always you, today. The rule that the Orchestrator may answer when your dial allows it "
+                "is not built yet.")
 
 
 def correction(fid: str) -> str:
