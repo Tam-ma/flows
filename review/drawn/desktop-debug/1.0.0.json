@@ -252,6 +252,8 @@
         ]
       },
       "notes": [
+        "In the app: on a run that the Orchestrator started, the Orchestrator may answer any question of this flow with any choice, also where this drawing says that it may pick only some. Its 'retry' then starts every count again, like yours. On every other run only you answer. A step where this is different says so.",
+        "The app's rule for who may answer: its start does not declare marked_answers (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-brain-client/src/devruns.rs:77, protocol.rs:564), so no choice arrives marked for the Orchestrator (BrainCellBridgeService.cs:2046) and the engine takes any answer. On the app's own debugging and coding runs an unmarked question takes the Orchestrator's answer (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-workflows/src/requirements/mod.rs:93, devruns/driver.rs:9225), when the run is its own (orc/asks.rs:1766). Any other run, also every run inside the issue cycle, refuses it (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-brain-client/src/driver.rs:1187, 1354).",
         "An app on protocol 1 cannot start this flow (BrainCellBridgeService.cs:633, BrainCellBridgeService.cs:640).",
         "'retry' by the person starts every try of every step, the refused fixes and the other-cause count again (DesktopDebugPolicy.cs:1238). 'retry' by the Orchestrator does not (DesktopDebugPolicy.cs:1234).",
         "blocked: the Orchestrator may answer only 'retry', once until some step succeeds (DesktopDebugPolicy.cs:1399, AutomaticAnswers.cs:65).",
@@ -289,6 +291,7 @@
         }
       },
       "notes": [
+        "In the app: on a run that the Orchestrator started, the Orchestrator may pick 'escalate' too. On every other run only you answer.",
         "Not a step of the engine: the question it asks at intake. The Orchestrator may pick 'answer' and 'proceed' (AutomaticAnswers.cs:56). The form gives one answerer to a whole question."
       ]
     },
@@ -806,6 +809,7 @@
       "notes": [
         "Bug: when the Orchestrator picks 'no_repro', the later steps are told that you chose it.",
         "Source of the bug above: AutomaticAnswers.cs:56, DesktopDebugPolicy.cs:1595.",
+        "In the app: this happens on a run that the Orchestrator started. There it may pick the other choices too. On every other run only you answer.",
         "The Orchestrator may pick only 'no_repro' (AutomaticAnswers.cs:56)."
       ]
     },
@@ -1875,14 +1879,24 @@
       "role": "you",
       "choices": {
         "accept": "accept the root cause",
+        "approve": "approve what was chosen: accept",
         "revise": "one more round",
         "escalate": "stop"
       },
+      "orchestrator_can_today": true,
       "engine_wait": "review_settle, review_settle_person",
       "routes": {
         "accept": {
           "goto": "fix",
           "source": "DesktopDebugPolicy.cs:1536"
+        },
+        "approve": {
+          "goto": "fix",
+          "source": "DesktopDebugPolicy.cs:1536"
+        },
+        "approve: it chose one more round": {
+          "goto": "hypothesize",
+          "source": "DesktopDebugPolicy.cs:1548"
         },
         "revise": {
           "goto": "hypothesize",
@@ -1909,6 +1923,7 @@
         }
       },
       "notes": [
+        "In the app: on a run that the Orchestrator started, the Orchestrator may answer this approval too, with any choice. On every other run only you answer.",
         "Not a step of the engine: the question after a settle of the root cause. When the team or the Orchestrator decided, 'approve' stands for what it chose, accept or one more round (DesktopReviewSettle.cs:714, DesktopReviewSettle.cs:742).",
         "One more round is offered once in a run (DesktopReviewSettle.cs:522, DesktopReviewSettle.cs:698) and is one round of hypothesize (DesktopDebugPolicy.cs:1551). The form cannot say 'offered once'.",
         "For an app that marks who may answer, no choice is the Orchestrator's (AutomaticAnswers.cs:57); an older app may answer for the person."
@@ -2607,6 +2622,8 @@
         "Source of the bug above: BrainCellBridgeService.cs:303, BrainCellBridgeService.cs:1189, DesktopLoopSettle.cs:133, DesktopDebugPolicy.cs:1153.",
         "Bug: the Orchestrator may pick the same 'retry' when the review is stuck. That is not counted when the question comes back, so the flow sets no end to it.",
         "Source of the bug above: DesktopLoopSettle.cs:98, DesktopLoopSettle.cs:133, AutomaticAnswers.cs:57.",
+        "In the app: when the review is stuck or at its limit, the app refuses every answer to this question on its own run, yours too. You can only cancel the run. So the Orchestrator cannot go round here today.",
+        "The app takes this question for one of its local coding policy, which a run of this engine does not have (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-workflows/src/devruns/driver.rs:9208, 9242, 1250). When 'approve' is offered, the question has another reason (review_settle) and can be answered.",
         "Bug: not sure that it is one. After a direction the count of refused fixes does not start again. If it was used up, one failed check drops the root cause and looks for another one.",
         "Source of the bug above: DesktopDebugPolicy.cs:1112, DesktopDebugPolicy.cs:1167.",
         "Not a step of the engine: the question after a settle of the fix review. 'approve' is offered only when the Orchestrator chose something; a direction of its own is possible once in a run (DesktopDebugPolicy.cs:1110, DesktopReviewSettle.cs:647)."
@@ -2638,8 +2655,8 @@
       },
       "notes": [
         "Not filed covers denied, a second 'needs approval', blocked, failed, an unusable receipt and a step not finished in time (DesktopFileIssue.cs:293, DesktopFileIssue.cs:297, DesktopFileIssue.cs:300, DesktopFileIssue.cs:302). The fix is done either way.",
-        "Bug: if filing the issue runs out of time, the run does not stop and you are not told to look. It completes, with the issue not filed.",
-        "Source of the bug above: DesktopDebugPolicy.cs:878.",
+        "Bug: if filing the issue runs out of time, the reason you get is 'failed', not that the time ran out. The run completes and says 'not filed (failed)'.",
+        "Source of the bug above: DesktopFileIssue.cs:302, DesktopFileIssue.cs:369, DesktopDebugPolicy.cs:1565.",
         "Bug: when the app says it cannot file issues, the flow writes 'failed' as the reason, not 'unsupported': it drops the note that says so.",
         "Source of the bug above: DesktopFileIssue.cs:299, DesktopDebugPolicy.cs:508."
       ]

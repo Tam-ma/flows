@@ -109,18 +109,43 @@ class DrawnPagesTest(unittest.TestCase):
         self.assertEqual(flow_pages.live_line({"1.0.0": {"live": True}}, on=True), "1.0.0")
         self.assertIn("Not known", flow_pages.live_line({"1.0.0": {"live": False, "switched_off": True}}, on=True))
 
-    def test_only_the_approvals_of_the_person_say_who_answers(self):
+    def test_every_approval_says_who_answers(self):
         for fid, versions in self.drawn.items():
             with self.subTest(fid):
-                gates = sum(s["kind"] == "gate" for d in versions.values() for s in d["stages"])
-                self.assertEqual(self.pages[fid].count(flow_pages.WHO_APPROVES), gates)
+                gates = [s for d in versions.values() for s in d["stages"] if s["kind"] == "gate"]
+                either = sum(s.get("orchestrator_can_today", False) for s in gates)
+                self.assertEqual(self.pages[fid].count(flow_pages.WHO_APPROVES), len(gates) - either)
+                self.assertEqual(self.pages[fid].count(flow_pages.WHO_APPROVES_TOO), either)
 
-    def test_every_bug_is_told_beside_its_step_too(self):
+    def test_every_note_for_the_owner_is_told_beside_its_step_too(self):
+        found = set()
         for fid, versions in self.drawn.items():
             text = self.pages[fid]
             for d in versions.values():
-                for note in (n for s in d["stages"] for n in s.get("notes", ()) if n.startswith("Bug:")):
+                for note in (n for s in d["stages"] for n in s.get("notes", ()) if n.startswith(flow_pages.TOLD)):
+                    found.add(note.split(":")[0])
                     self.assertIn(f"<li>{flow_pages.E(note)}</li>", text)
+        self.assertEqual(found, {"Bug", "In the app", "Note"})
+
+    def test_the_legend_explains_every_way_a_run_ends(self):
+        ends = set()
+
+        def walk(x):
+            if isinstance(x, dict):
+                ends.update([x["end"]] if isinstance(x.get("end"), str) else [])
+                x = list(x.values())
+            for y in x if isinstance(x, list) else ():
+                walk(y)
+        walk([d["stages"] for versions in self.drawn.values() for d in versions.values()])
+        self.assertIn("not_delivered", ends)
+        for end in ends:
+            self.assertIn(f"<i>{end}</i>:", flow_pages.HOW_DRAWN)
+
+    def test_a_triage_says_which_label_each_ending_leaves(self):
+        page = self.pages["desktop-triage"]
+        steps = page[page.index('id="step-1.0.0-labels.write"'):page.index('id="step-1.0.0-triage.unmark"')]
+        for label in ("tamma:error", "tamma:needs-human"):
+            self.assertIn(label, steps)
 
     def test_the_orchestrator_is_named_only_with_the_choices_it_may_pick(self):
         page = self.pages["desktop-debug"]

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import review_status
 import routes
-from flow_review import flow_svg
+from flow_review import TOLD, flow_svg
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAD = json.loads((ROOT / "review" / "flow-pages.json").read_text(encoding="utf-8"))
@@ -291,14 +291,14 @@ def drawn_step(version: str, i: int, stage: dict, loops: dict) -> str:
     """One step in words: who does it, every way on, and what is wrong with it."""
     gate = stage["kind"] == "gate"
     kind, word = ("gate", "Approval") if gate else ("review", "Question") if stage["kind"] == "wait" else ("work", "Step")
-    told = [n for n in stage.get("notes", ()) if n.startswith(("Bug:", "In the app:"))]
+    told = [n for n in stage.get("notes", ()) if n.startswith(TOLD)]
     may = stage.get("orchestrator_may", {})
     ways = "".join(f'<li><b>{E(cap(stage.get("choices", {}).get(label, label)))}</b>: '
                    f'{drawn_way(route, version, stage["stage_id"], loops, may.get(label, ()))}</li>'
                    for label, route in stage["routes"].items())
     return (f'<section class="step {kind}"><h3 id="step-{E(version)}-{E(stage["stage_id"])}"><span class="n">{i + 1}</span>'
             f'{E(stage["stage_id"])}</h3><p class="who"><span class="k {kind}">{word}</span> {E(stage["role"])}</p>'
-            + (f"<p>{WHO_APPROVES}</p>" if gate else "")
+            + (f"<p>{WHO_APPROVES_TOO if stage.get('orchestrator_can_today') else WHO_APPROVES}</p>" if gate else "")
             + f"<h4>What happens next</h4><ul>{ways}</ul>"
             + (f"<h4>Good to know</h4><ul>{''.join(f'<li>{E(n)}</li>' for n in told)}</ul>" if told else "") + "</section>")
 def shown(fid: str) -> str:
@@ -319,6 +319,8 @@ def orchestrator_may(spec: dict) -> dict:
 # Read in Brain and Desktop (2026-12-25): every approval wait takes only the person's answer, whatever the dial.
 WHO_APPROVES = ("Who answers: always you, today. The rule that the Orchestrator may answer when your dial allows it "
                 "is not built yet.")
+# The app's own debugging and coding runs are the exception (tamma-desktop a1ae94bd, requirements/mod.rs:86-100).
+WHO_APPROVES_TOO = "Who answers, today: you. On a run that the Orchestrator started, the Orchestrator may answer too."
 
 
 def correction(fid: str) -> str:
@@ -350,9 +352,10 @@ HOW_DRAWN = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid 
              "Inside a box: where it asks what to do (with the choices, and the step each choice goes to), where the run "
              "ends, and what is wrong (<b>Bug</b>). <i>max 2</i>: at most 2 times, then the line in the box that starts "
              "with the same words. <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. "
-             "<i>halted</i>: it was stopped or ran out of time. <b>asks you</b>: only you answer, unless it says the "
-             "Orchestrator may pick a choice. On a phone, swipe the diagram sideways to see the other lines, or tap it to "
-             "see it whole.</p>")
+             "<i>halted</i>: it was stopped or ran out of time. <i>not_delivered</i>: nothing was committed or applied, for "
+             "example because you said no. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a "
+             "choice; a line that starts with <b>In the app</b> says what is different in today’s app. On a phone, swipe the "
+             "diagram sideways to see the other lines, or tap it to see it whole.</p>")
 
 
 def diagram(spec: dict) -> str:

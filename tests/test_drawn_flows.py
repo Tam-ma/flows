@@ -76,8 +76,9 @@ class DrawnFlows(unittest.TestCase):
 
     def test_notes_for_the_owner_are_in_the_diagram(self):
         """A note that starts like one of these says what really happens to a person, so the owner has to see it."""
-        starts = ("Bug:", "In the app:")
         review, found = _flow_review(), 0
+        starts = review.TOLD
+        self.assertEqual(starts, ("Bug:", "In the app:", "Note:"))
         for path, flow in self.flows.items():
             with self.subTest(f"{path.parent.name}/{path.stem}"):
                 svg = ElementTree.fromstring(review.flow_svg(flow["stages"], flow["loops"]))
@@ -86,6 +87,22 @@ class DrawnFlows(unittest.TestCase):
                     found += 1
                     self.assertIn(note, shown)
         self.assertGreater(found, 0)
+
+    def test_an_approval_the_orchestrator_can_give_is_not_called_yours_alone(self):
+        """`orchestrator_can_today`: on a run it started, today's app lets the Orchestrator answer this approval."""
+        review = _flow_review()
+        gate = {"stage_id": "ok", "kind": "gate", "choices": {"approve": "yes"}, "routes": {"approve": "complete"}}
+        self.assertIn("approval: always you, today", review.flow_svg([gate], {}))
+        can = review.flow_svg([{**gate, "orchestrator_can_today": True}], {})
+        self.assertNotIn("always you", can)
+        self.assertIn("approval: you; sometimes the Orchestrator", can)
+        for path, flow in self.flows.items():
+            for stage in flow["stages"]:
+                if "orchestrator_can_today" in stage:
+                    with self.subTest(f"{path.parent.name}/{path.stem}: {stage['stage_id']}"):
+                        self.assertIs(stage["orchestrator_can_today"], True)
+                        self.assertEqual(stage["kind"], "gate")
+                        self.assertTrue(any(n.startswith("In the app:") for n in stage["notes"]), "say when")
 
     def test_every_path_is_explicit(self):
         """A stage or choice without a route of its own would go to the next stage without a word."""

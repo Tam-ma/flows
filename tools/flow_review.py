@@ -2067,6 +2067,11 @@ def _asked(route: dict, stage_id: str, next_id: str | None, may: list | None = N
     return f"asks {who} ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
 
 
+# A note of a drawn flow (review/drawn) that starts with one of these is for the owner: the diagram and the page show it.
+# The other notes are for who checks the drawing against the engine.
+TOLD = ("Bug:", "In the app:", "Note:")
+
+
 def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
     """(arrows as (label, target stage id), lines for inside the box). "" is the end of the flow.
 
@@ -2109,8 +2114,7 @@ def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | Non
             extra(route, label)
         else:
             notes.append(f"{label}: {_path(route, next_id, loops, end, words)}")
-    # Only a drawn flow (review/drawn) has notes. Its other notes are for who checks the drawing against the engine.
-    notes += [str(n) for n in stage.get("notes") or () if str(n).startswith(("Bug:", "In the app:"))]
+    notes += [str(n) for n in stage.get("notes") or () if str(n).startswith(TOLD)]
     return arrows, notes
 
 
@@ -2223,7 +2227,8 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
                    f'stroke="currentColor"{border}/>')
         out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
-        who = "approval: always you, today" if gate else str(st.get("role") or "")
+        who = (str(st.get("role") or "") if not gate else "approval: you; sometimes the Orchestrator"
+               if st.get("orchestrator_can_today") else "approval: always you, today")
         out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
         for n, note in enumerate(notes[i]):
             out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))
