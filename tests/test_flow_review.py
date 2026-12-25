@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -702,6 +703,23 @@ class Paths(unittest.TestCase):
         self.assertIn("Where it goes", html)
         self.assertIn("&lt;no&gt;: store_y", html)
         self.assertNotIn("<no>", html)
+
+    def test_the_diagram_has_every_step_and_an_arrow_for_each_path(self) -> None:
+        stages = [{"stage_id": "draft", "kind": "work", "role": "architect"},
+                  self.CHECK,
+                  {"stage_id": "accept", "kind": "gate", "choices": {"approve": "Accept", "reject": "Send back"},
+                   "routes": {"approve": "next", "reject": {"goto": "draft"}}},
+                  {"stage_id": "<store>", "kind": "work"}]
+        svg = FRP.flow_svg(stages, self.LOOPS)
+        ElementTree.fromstring(svg)  # well formed
+        for n, sid in enumerate(("draft", "check", "accept", "&lt;store&gt;"), 1):
+            self.assertIn(f">{n}. {sid}</text>", svg)
+        # Down the middle: draft, check, accept and the last to the end. Back: check and the gate to draft.
+        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 6)
+        self.assertIn("no (max 2) → draft", svg)
+        self.assertIn("Send back → draft", svg)
+        self.assertIn("failed: asks (abort)", svg)
+        self.assertNotIn("<store>", svg)
 
 
 class WithDesktop(unittest.TestCase):

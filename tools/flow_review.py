@@ -1982,6 +1982,142 @@ def stage_paths(stage: dict, next_id: str | None, loops: dict) -> list[str]:
     return out + [f"{k}: {_path(v, next_id, loops)}" for k, v in routes.items()]
 
 
+_BOX_W, _LABEL_W, _LANE_W, _LINE_H, _GAP = 300, 170, 14, 15, 28
+
+
+def _diagram_stage(stage: dict, next_id: str | None, loops: dict) -> tuple[list[tuple[str, str]], list[str]]:
+    """(arrows as (label, target stage id), lines for inside the box). "" is the end of the flow.
+
+    An arrow is a path to another stage. What ends, asks or retries there is a line in the box: drawn as
+    arrows, the retry and report choices of every step would hide the flow.
+    """
+    arrows, notes = [], []
+    routes = dict(stage.get("routes") or {})
+    labels = stage.get("choices") or {}
+    if any(k in stage for k in ("on_pass", "on_fail", "on_revise", "on_exhausted")):
+        routes = {label: stage[key] for key, label in (("on_pass", "pass"), ("on_fail", "fail"), ("on_revise", "revise"),
+                                                      ("on_exhausted", "retries used up")) if key in stage}
+    elif stage.get("kind") == "gate":
+        for c in list(labels) or ["approve"]:
+            routes.setdefault(c, "next")
+    elif not set(routes) - _NOT_DONE:
+        routes = {"done": "next", **routes}
+    for key, route in routes.items():
+        label = str(labels.get(key, key))
+        if route == "next":
+            arrows.append((label, next_id or ""))
+        elif isinstance(route, dict) and "goto" in route:
+            most = (loops.get(route.get("loop")) or {}).get("max")
+            arrows.append((label + (f" (max {most})" if most else ""), str(route["goto"])))
+        elif isinstance(route, dict) and isinstance(route.get("ask"), dict):
+            choices = " \u00b7 ".join(str(c) for c in route["ask"].get("choices") or {})
+            notes.append(f"{label}: asks" + (f" ({choices})" if choices else ""))
+        else:
+            notes.append(f"{label}: {_path(route, next_id, loops)}")
+    return arrows, notes
+
+
+def _lanes(spans: list[tuple[int, int]]) -> list[int]:
+    """A lane for each span of rows, so that no two in one lane overlap. Short spans lie nearest."""
+    lane = [0] * len(spans)
+    used: list[list[tuple[int, int]]] = []
+    for k in sorted(range(len(spans)), key=lambda k: (spans[k][1] - spans[k][0], spans[k])):
+        low, high = spans[k]
+        n = next((n for n, held in enumerate(used) if all(high < a or low > b for a, b in held)), len(used))
+        if n == len(used):
+            used.append([])
+        used[n].append((low, high))
+        lane[k] = n
+    return lane
+
+
+def flow_svg(stages: list[dict], loops: dict) -> str:
+    """Every stage of a flow, top to bottom, with an arrow for each path: onward down the middle, a jump
+    ahead on the right, a way back on the left. Colours come from the page (currentColor)."""
+    if not stages:
+        return ""
+    ids = [s["stage_id"] for s in stages]
+    row = {sid: i for i, sid in enumerate(ids)}
+    row[""] = len(ids)
+    notes, down, jumps = [], [], {}
+    for i, st in enumerate(stages):
+        arrows, inside = _diagram_stage(st, ids[i + 1] if i + 1 < len(ids) else None, loops)
+        notes.append(inside)
+        down.append([])
+        for label, target in arrows:
+            if target not in row:
+                inside.append(f"{label}: {target}")
+            elif row[target] == i + 1:
+                down[i].append(label)
+            else:
+                jumps.setdefault((i, row[target]), []).append(label)
+    right = [k for k in jumps if k[1] > k[0]]
+    left = [k for k in jumps if k[1] <= k[0]]
+    right_lane = _lanes([k for k in right])
+    left_lane = _lanes([(b, a) for a, b in left])
+    ports: dict[tuple[int, str], list] = {}
+    for side, keys in (("right", right), ("left", left)):
+        for k in keys:
+            ports.setdefault((k[0], side), []).append(("out", k))
+            ports.setdefault((k[1], side), []).append(("in", k))
+    heights = []
+    for i in range(len(stages) + 1):
+        body = 36 + _LINE_H * len(notes[i]) if i < len(stages) else 28
+        heights.append(max(body, _LINE_H * max(len(ports.get((i, s), [])) for s in ("left", "right")) + 14))
+    tops, y = [], 8
+    for h in heights:
+        tops.append(y)
+        y += h + _GAP
+    x = 12 + _LANE_W * (max(left_lane, default=-1) + 1) + _LABEL_W
+    width = x + _BOX_W + _LABEL_W + _LANE_W * (max(right_lane, default=-1) + 1) + 12
+    at = {}
+    for (i, side), here in ports.items():
+        for n, (end, k) in enumerate(here):
+            at[(end, k)] = tops[i] + 14 + _LINE_H * n
+
+    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 46) -> str:
+        shown = value if len(value) <= limit else value[: limit - 1] + "\u2026"
+        return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}" fill="currentColor"{cls}>'
+                f"<title>{esc(value)}</title>{esc(shown)}</text>")
+
+    def line(d: str, dashed: bool = False) -> str:
+        dash = ' stroke-dasharray="4 3"' if dashed else ""
+        return f'<path d="{d}" fill="none" stroke="currentColor" stroke-opacity="0.55"{dash} marker-end="url(#arrow)"/>'
+
+    out = []
+    for i, st in enumerate(stages):
+        top, h = tops[i], heights[i]
+        gate = st.get("kind") == "gate"
+        border = ' stroke-width="2.5"' if gate else ' stroke-opacity="0.6"'
+        out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
+                   f'stroke="currentColor"{border}/>')
+        out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
+        who = "you decide" if gate else str(st.get("role") or "")
+        out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
+        for n, note in enumerate(notes[i]):
+            out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))
+        mid = x + _BOX_W / 2
+        if down[i]:
+            out.append(line(f"M{mid} {top + h} V{tops[i + 1]}"))
+            out.append(text(mid + 6, top + h + _GAP / 2 + 4, " \u00b7 ".join(down[i])))
+    end = len(stages)
+    out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
+               'fill="none" stroke="currentColor"/>')
+    out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle"))
+    for keys, lanes, sign, edge, anchor in ((right, right_lane, 1, x + _BOX_W, "start"), (left, left_lane, -1, x, "end")):
+        for k, lane in zip(keys, lanes):
+            lx = edge + sign * (_LABEL_W + _LANE_W * lane)
+            y1, y2 = at[("out", k)], at[("in", k)]
+            into = edge - sign * (_BOX_W / 2 - 50) if k[1] == end else edge
+            out.append(line(f"M{edge} {y1} H{lx} V{y2} H{into}", dashed=sign < 0))
+            out.append(text(edge + sign * 6, y1 - 3, " \u00b7 ".join(jumps[k]) + f" \u2192 {ids[k[1]] if k[1] < end else 'end'}",
+                            anchor, limit=30))
+    return (f'<svg class="flow-diagram" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" '
+            'aria-label="The steps of this flow and where each one goes" font-family="ui-monospace, monospace" font-size="11">'
+            '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
+            '<path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>' + "".join(out) + "</svg>")
+
+
 def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
     tier = entry["tier"]
     def_id = entry["definition_id"]
@@ -2151,7 +2287,9 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         "</div>"
         f'<p class="tier-desc">{esc(entry.get("description") or entry.get("title") or "")}</p>'
         f'<div class="meta-line"><strong>Stages ({len(entry["stages"])}):</strong> · <strong>Ends:</strong> {esc(ends_str)}</div>'
-        '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th><th>Where it goes</th></tr></thead>'
+        + ('<details class="trace-box" open><summary>Diagram of all steps</summary><div style="overflow:auto">'
+           f'{flow_svg(entry["stages"], entry.get("loops") or {})}</div></details>' if entry.get("has_paths") else "")
+        + '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th><th>Where it goes</th></tr></thead>'
         f'<tbody>{"".join(stage_rows)}</tbody></table></div>'
         f'<div class="sub-block"><strong>Human approval gates:</strong><ul class="gate-list">{gates_html}</ul></div>'
         f'<div class="sub-block"><strong>Action keys &amp; shipped levels:</strong><div class="pill-row">{action_pills}</div></div>'
