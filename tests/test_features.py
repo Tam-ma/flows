@@ -239,11 +239,11 @@ class Activation(unittest.TestCase):
         # Pinning a lower release would.
         self.assertTrue(baseline_changes({**tree, ft.REGISTRY: reg(brain="1")}))
         # Engines 13 (stage-prompts, tamma 84addf9), 14 (tamma 69db5bf), 15 (asks the Orchestrator may answer,
-        # tamma 5444175a), 16 (tamma f64987a) and 17 to 23 (tamma 4f6b6f9) moved nothing: engine 12 activates the
-        # same versions and holds the same ones. A version
+        # tamma 5444175a), 16 (tamma f64987a) 17 to 23 (tamma 4f6b6f9) and 24 (tamma 314d8b4) moved
+        # nothing: engine 12 activates the same versions and holds the same ones. A version
         # that names stored prompts is held at each, since it also waits for the Desktop release that sends them
         # (review/required-features.json).
-        self.assertEqual(registry["targets"]["brain"], {"engine": "23"})
+        self.assertEqual(registry["targets"]["brain"], {"engine": "24"})
         at_12 = {**registry, "targets": {**registry["targets"], "brain": {"engine": "12"}}}
         self.assertEqual(baseline_changes({**tree, ft.REGISTRY: json.dumps(at_12).encode()}), [])
         def held(t):
