@@ -50,6 +50,16 @@ class Gates(unittest.TestCase):
         for action in (None, "", "  "):
             self.assertEqual(cr.findings(flow(gate({"answer": "Send it"}, {"answer": "next"}, action))), [])
 
+    def test_an_action_of_control_characters_is_still_an_action(self):
+        """.NET's IsNullOrWhiteSpace takes U+001C to U+001F for text, so tamma marks the choices of such a gate."""
+        for action in ("\x1c", "\x1f"):
+            with self.subTest(action=action):
+                found = cr.gate_problems(gate({"run": {}, "hold": {}}, {"hold": "next"}, action=action))
+                self.assertEqual(len(found), 1, found)
+        for action in (None, "", "  \t\n"):
+            with self.subTest(blank=action):
+                self.assertEqual(cr.gate_problems(gate({"run": {}, "hold": {}}, {"hold": "next"}, action=action)), [])
+
     def test_a_gate_without_choices_has_approve_alone(self):
         self.assertEqual(cr.findings(flow(gate(None, {"denied": "halt"}))), [])
         self.assertEqual(cr.findings(flow(gate(None, None))), [])

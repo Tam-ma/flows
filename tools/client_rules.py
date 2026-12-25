@@ -42,9 +42,14 @@ def _plain(v) -> bool:
     return isinstance(v, str) and routes.ID.fullmatch(v) is not None
 
 
+def _no_action(v) -> bool:
+    """Blank as tamma reads it (.NET's IsNullOrWhiteSpace): unlike str.strip, U+001C to U+001F are text there."""
+    return v is None or (isinstance(v, str) and all(c.isspace() and not "\x1c" <= c <= "\x1f" for c in v))
+
+
 def gate_problems(stage: dict) -> list[str]:
     action, choices, ways = (stage.get(k) for k in ("human_approval_action", "choices", "routes"))
-    if stage.get("kind") != "gate" or routes._blank(action) or not isinstance(choices, dict) or not isinstance(ways, dict):
+    if stage.get("kind") != "gate" or _no_action(action) or not isinstance(choices, dict) or not isinstance(ways, dict):
         return []  # without choices the one that goes on is `approve`
     return [f"{f'choice {c}' if _plain(c) else 'a choice'} routes next on a gate that names a human_approval_action, so a "
             f"client takes it as the approval: only {', '.join(sorted(YES))} may; send another choice on with a goto"
