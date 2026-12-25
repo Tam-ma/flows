@@ -60,6 +60,16 @@ class Gates(unittest.TestCase):
             with self.subTest(blank=action):
                 self.assertEqual(cr.gate_problems(gate({"run": {}, "hold": {}}, {"hold": "next"}, action=action)), [])
 
+    def test_a_refusal_name_never_goes_on_at_any_gate(self):
+        """Desktop up to 0.1.73 reads an answer with one of these names as a refusal, and takes it unverified."""
+        for name in ("reject", "No", "CANCEL", "abort", "stop", "edit", "change", "deny", "ask-later", "Ask_Later"):
+            for action in (None, "forge.pr.create"):
+                with self.subTest(name=name, action=action):
+                    found = cr.gate_problems(gate({"approve": {}, name: {}}, {"approve": "next", name: "next"}, action=action))
+                    self.assertEqual(len(found), 1, found)
+                    self.assertIn(name, found[0])
+        self.assertEqual(cr.gate_problems(gate({"answer": {}, "stop": {}}, {"answer": "next", "stop": "halt"}, action=None)), [])
+
     def test_a_gate_without_choices_has_approve_alone(self):
         self.assertEqual(cr.findings(flow(gate(None, {"denied": "halt"}))), [])
         self.assertEqual(cr.findings(flow(gate(None, None))), [])

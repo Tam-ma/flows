@@ -30,6 +30,8 @@ from layout import FLOW_PATH, Tree
 
 # The ids of a choice that approves the gate's action. Add one here only when picking it can mean nothing but yes.
 YES = frozenset({"accept", "add", "approve", "create", "file", "go", "post", "publish", "run"})
+# The answer names Desktop up to 0.1.73 reads as a refusal (tamma-brain-client is_plan_rejection_choice), in any case.
+REFUSALS = frozenset({"reject", "no", "cancel", "abort", "stop", "edit", "change", "deny", "ask-later", "ask_later"})
 
 CAPS = {"max_chars": 10_000, "max_items": 100}  # the most each may say
 KEPT = 64 * 1024
@@ -49,11 +51,20 @@ def _no_action(v) -> bool:
 
 def gate_problems(stage: dict) -> list[str]:
     action, choices, ways = (stage.get(k) for k in ("human_approval_action", "choices", "routes"))
-    if stage.get("kind") != "gate" or _no_action(action) or not isinstance(choices, dict) or not isinstance(ways, dict):
+    if stage.get("kind") != "gate" or not isinstance(choices, dict) or not isinstance(ways, dict):
         return []  # without choices the one that goes on is `approve`
-    return [f"{f'choice {c}' if _plain(c) else 'a choice'} routes next on a gate that names a human_approval_action, so a "
-            f"client takes it as the approval: only {', '.join(sorted(YES))} may; send another choice on with a goto"
-            for c in choices if c not in YES and c in ways and routes.parse(ways[c]).kind == "next"]
+    out = []
+    for c in choices:
+        if c not in ways or routes.parse(ways[c]).kind != "next":
+            continue
+        name = f"choice {c}" if _plain(c) else "a choice"
+        if c.lower() in REFUSALS:
+            out.append(f"{name} routes next on a gate, and Desktop up to 0.1.73 takes an answer of that name for a "
+                       "refusal, which needs no verified plan: give it another id, or send it on with a goto")
+        elif c not in YES and not _no_action(action):
+            out.append(f"{name} routes next on a gate that names a human_approval_action, so a client takes it as the "
+                       f"approval: only {', '.join(sorted(YES))} may; send another choice on with a goto")
+    return out
 
 
 def _caps_ok(caps) -> bool:

@@ -607,13 +607,16 @@ done by a recorded procedure at all.
 
 ### Gate choices and output fields
 
-Two rules hold for every Brain version (`tools/client_rules.py`), because of what a client does with it:
+These rules hold for every Brain version (`tools/client_rules.py`), because of what a client does with it:
 
 - **A choice that approves.** On a gate with a `human_approval_action`, tamma marks each choice whose route is `next`
   as an approval of that action (`approves: true`, Tam-ma/tamma#895). So only a choice whose id is a yes may route
   `next` there: `accept`, `add`, `approve`, `create`, `file`, `go`, `post`, `publish` or `run`. Any other id fails, a
   refusal or not. A "no" after which the run goes on uses a `goto`. A new yes id is added to `YES` in that file. A gate
   without a `human_approval_action` asks a question and is not concerned.
+- **A refusal's name.** On any gate, a choice that routes `next` is not named `reject`, `no`, `cancel`, `abort`, `stop`,
+  `edit`, `change`, `deny`, `ask-later` or `ask_later`, in any letter case. Desktop up to 0.1.73 ignores `approves` and
+  takes such an answer for a refusal, which needs no verified plan.
 - **What a step's `output` declares.** Desktop refuses a step before it runs when its fields break these:
   - Each field of `output.local` has `max_chars` (1 to 10,000), `max_items` (1 to 100) or both. Do not use `sections` or
     `documents`: no client supports them.
