@@ -606,6 +606,30 @@ read it (`tools/standard.py`); a published version's facts never change, except 
 the file is not deployed (`tools/procedure_steps.py`). [`procedures.json`](procedures.json) says which actions may be
 done by a recorded procedure at all.
 
+### Gate choices and output fields
+
+These rules hold for every Brain version (`tools/client_rules.py`), because of what a client does with it:
+
+- **A choice that approves.** On a gate with a `human_approval_action`, tamma marks each choice whose route is `next`
+  as an approval of that action (`approves: true`, Tam-ma/tamma#895). So only a choice whose id is a yes may route
+  `next` there: `accept`, `add`, `approve`, `create`, `file`, `go`, `post`, `publish` or `run`. Any other id fails, a
+  refusal or not. A "no" after which the run goes on uses a `goto`. A new yes id is added to `YES` in that file. A gate
+  without a `human_approval_action` asks a question and is not concerned.
+- **A refusal's name.** On any gate, a choice that routes `next` is not named `reject`, `no`, `cancel`, `abort`, `stop`,
+  `edit`, `change`, `deny`, `ask-later` or `ask_later`, in any letter case. Desktop up to 0.1.73 ignores `approves` and
+  takes such an answer for a refusal, which needs no verified plan. Give such a choice another id.
+  On purpose, a `goto` is not covered: `brain/scope-change` 1.1.0's `reject` goes forward to the step that posts the
+  rejection. It is a real refusal, a person can always say no, and that step re-checks the hash before it posts.
+- **What a step's `output` declares.** Desktop refuses a step before it runs when its fields break these:
+  - Each field of `output.local` has `max_chars` (1 to 10,000), `max_items` (1 to 100) or both. Do not use `sections` or
+    `documents`: no client supports them.
+  - `status`, `data`, `files`, `full_json_path` and `data_omitted_inline` are not field names in `report` or `local`;
+    `summary` is one in `local` only; and no name is in both.
+  - The caps of `output.local` together, `max_items` (or 1) times `max_chars`, summed, are at most 64 KiB (65,536): that
+    is all Desktop keeps of a step's output. A list without `max_chars` adds nothing to the sum, as in Desktop, because
+    nothing says how long its entries are. The step still fails when it runs if its saved output does not hold every
+    local field whole, so give a list whose entries can be long a `max_chars` too.
+
 ### Route-walker rules
 
 `tools/standard.py` walks where a Brain version's routes can take a run (`tools/walk.py`, read as tamma's `EdgesOf`

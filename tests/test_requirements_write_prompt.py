@@ -1,6 +1,6 @@
 """The requirements write step's stored prompt (product_owner/define-acceptance-criteria) links every open point that
-covers a question already asked to that question's id, `restates`. Desktop settles a linked point with the person's
-answer and asks only the rest; it never matches an unlinked rewording by its text, so the prompt has to require the
+covers a question already asked to that question's id, `restates`. Desktop keeps a linked point on an answered question as
+Tamma's assumption and asks only the rest; it never matches an unlinked rewording by its text, so the prompt has to require the
 link and forbid an answered question coming back as an open point without it."""
 import sys
 import unittest
@@ -24,6 +24,25 @@ class OpenPointsRestate(unittest.TestCase):
         self.assertIn("An open point that asks again a question already asked, in any wording, must name that question's id in `restates`", text)
         self.assertIn("`Question <id>:`", text)
         self.assertIn("`r1q5`", text)
+
+    def test_a_linked_answered_point_becomes_an_assumption_the_person_approves(self):
+        # tamma-desktop#1109: the answer no longer settles the point by itself.
+        self.assertIn("A linked point on an answered question is not asked again once you state your decision for it under "
+                      "`assumptions`: that decision is Tamma's assumption, shown with the answer it rests on, and the person "
+                      "still approves the document.", body())
+        self.assertNotIn("the person's answer settles it", body())
+
+    def test_the_link_is_the_question_the_point_repeats_and_an_unlinked_point_is_asked_again(self):
+        self.assertIn("`restates` holds the id of the round question the point repeats, and a point without that link is "
+                      "asked again.", body())
+
+    def test_an_assumption_that_decides_an_asked_point_copies_it_and_names_the_question(self):
+        # Only where the contract asks for objects: a release that asks for plain strings drops an object that has no
+        # `description`.
+        self.assertIn("Where the step's own contract asks for each assumption as an object with `about`, an assumption "
+                      "that decides a linked point has that point's exact text as `about`, copied and not reworded, and as "
+                      "`ask_id` the id of the question the person answered. Where it asks for plain strings, write the "
+                      "assumption as one.", body())
 
     def test_an_answered_question_never_comes_back_unlinked(self):
         self.assertIn("Never list a question already asked as an open point in new words without `restates`", body())
