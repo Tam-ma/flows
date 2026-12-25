@@ -750,6 +750,15 @@ class Paths(unittest.TestCase):
         self.assertIn("failed: asks (abort)", svg)
         self.assertNotIn("<store>", svg)
 
+    def test_the_diagram_takes_the_same_way_on_as_the_table(self) -> None:
+        stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "report"}]
+        svg = FRP.flow_svg(stages, {})
+        ElementTree.fromstring(svg)
+        # open jumps over the undo stage; the undo stage ends escalated, with no arrow to the next one.
+        self.assertIn("done → report", svg)
+        self.assertIn("done: ends escalated", svg)
+        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 2)
+
 
 class WithDesktop(unittest.TestCase):
     def setUp(self) -> None:

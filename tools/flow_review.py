@@ -2031,38 +2031,34 @@ def stage_paths(stage: dict, next_id: str | None, loops: dict, end: str | None =
     return out
 
 
-_BOX_W, _LABEL_W, _LANE_W, _LINE_H, _GAP = 300, 170, 14, 15, 28
+_BOX_W, _LABEL_W, _LANE_W, _LINE_H, _GAP = 300, 280, 14, 15, 28
 
 
-def _diagram_stage(stage: dict, next_id: str | None, loops: dict) -> tuple[list[tuple[str, str]], list[str]]:
+def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
     """(arrows as (label, target stage id), lines for inside the box). "" is the end of the flow.
 
     An arrow is a path to another stage. What ends, asks or retries there is a line in the box: drawn as
-    arrows, the retry and report choices of every step would hide the flow.
+    arrows, the retry and report choices of every step would hide the flow. The paths are those of
+    `stage_paths` (`_ways`).
     """
     arrows, notes = [], []
-    routes = dict(stage.get("routes") or {})
-    labels = stage.get("choices") or {}
-    if any(k in stage for k in ("on_pass", "on_fail", "on_revise", "on_exhausted")):
-        routes = {label: stage[key] for key, label in (("on_pass", "pass"), ("on_fail", "fail"), ("on_revise", "revise"),
-                                                      ("on_exhausted", "retries used up")) if key in stage}
-    elif stage.get("kind") == "gate":
-        for c in list(labels) or ["approve"]:
-            routes.setdefault(c, "next")
-    elif not set(routes) - _NOT_DONE:
-        routes = {"done": "next", **routes}
-    for key, route in routes.items():
-        label = str(labels.get(key, key))
-        if route == "next":
+    words = _LITE_WORDS if any(k in stage for k, _ in _LITE_KEYS) else _PATH_WORDS
+    for label, route in _ways(stage):
+        label = str(label)
+        if stage.get("only_on_fail") and route != "next":
+            notes.append(f"{label}: ends escalated")
+        elif route == "next" and (next_id or not end):
             arrows.append((label, next_id or ""))
+        elif route == "complete":
+            arrows.append((label, ""))
         elif isinstance(route, dict) and "goto" in route:
-            most = (loops.get(route.get("loop")) or {}).get("max")
+            most = route.get("rounds") or (loops.get(route.get("loop")) or {}).get("max")
             arrows.append((label + (f" (max {most})" if most else ""), str(route["goto"])))
         elif isinstance(route, dict) and isinstance(route.get("ask"), dict):
-            choices = " \u00b7 ".join(str(c) for c in route["ask"].get("choices") or {})
-            notes.append(f"{label}: asks" + (f" ({choices})" if choices else ""))
+            choices = " \u00b7 ".join(str(c) for c in route["ask"].get("choices") or {}) or "retry \u00b7 abort"
+            notes.append(f"{label}: asks ({choices})")
         else:
-            notes.append(f"{label}: {_path(route, next_id, loops)}")
+            notes.append(f"{label}: {_path(route, next_id, loops, end, words)}")
     return arrows, notes
 
 
@@ -2090,7 +2086,8 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
     row[""] = len(ids)
     notes, down, jumps = [], [], {}
     for i, st in enumerate(stages):
-        arrows, inside = _diagram_stage(st, ids[i + 1] if i + 1 < len(ids) else None, loops)
+        next_id, end = next_stage(stages, i)
+        arrows, inside = _diagram_stage(st, next_id, loops, end)
         notes.append(inside)
         down.append([])
         for label, target in arrows:
@@ -2150,9 +2147,10 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
             out.append(line(f"M{mid} {top + h} V{tops[i + 1]}"))
             out.append(text(mid + 6, top + h + _GAP / 2 + 4, " \u00b7 ".join(down[i])))
     end = len(stages)
-    out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
-               'fill="none" stroke="currentColor"/>')
-    out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle"))
+    if down[-1] or any(k[1] == end for k in jumps):  # only a flow that some path leaves this way
+        out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
+                   'fill="none" stroke="currentColor"/>')
+        out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle"))
     for keys, lanes, sign, edge, anchor in ((right, right_lane, 1, x + _BOX_W, "start"), (left, left_lane, -1, x, "end")):
         for k, lane in zip(keys, lanes):
             lx = edge + sign * (_LABEL_W + _LANE_W * lane)
@@ -2160,7 +2158,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
             into = edge - sign * (_BOX_W / 2 - 50) if k[1] == end else edge
             out.append(line(f"M{edge} {y1} H{lx} V{y2} H{into}", dashed=sign < 0))
             out.append(text(edge + sign * 6, y1 - 3, " \u00b7 ".join(jumps[k]) + f" \u2192 {ids[k[1]] if k[1] < end else 'end'}",
-                            anchor, limit=30))
+                            anchor, limit=44))
     return (f'<svg class="flow-diagram" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" '
             'aria-label="The steps of this flow and where each one goes" font-family="ui-monospace, monospace" font-size="11">'
             '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
