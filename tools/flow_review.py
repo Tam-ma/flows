@@ -1233,6 +1233,8 @@ def build_full_entry_from_catalog_spec(
             "brief": st.get("brief") or st.get("title") or "",
         }
         st_obj.update({k: st[k] for k in _PATH_KEYS if k in st})
+        if "on_revise_stage" in st:
+            st_obj["max_revise_rounds"] = spec.get("max_revise_rounds")
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
 
@@ -1929,57 +1931,104 @@ def _level_badge_class(level: int) -> str:
 
 _PATH_WORDS = {"complete": "the run completes", "escalate": "escalates", "halt": "halts", "retry": "retries",
                "ask": "asks the person"}
-# Route keys that are not how a step ends well: a step with only these still goes on when it is done.
-_NOT_DONE = frozenset({"failed", "denied", "hash_changed", "nothing_to_do"})
-_PATH_KEYS = ("routes", "choices", "on_pass", "on_fail", "on_revise", "on_exhausted", "max_retries")
+# A Lite run that escalates waits for the person; a Full run ends.
+_LITE_WORDS = {**_PATH_WORDS, "escalate": "pauses for the person"}
+_LITE_KEYS = (("on_pass", "pass"), ("on_fail", "fail"), ("on_revise", "revise"), ("on_denied", "denied"),
+              ("on_depth_limit", "depth limit"), ("on_exhausted", "retries used up"))
+_PATH_KEYS = ("routes", "choices", "result", "only_on_fail", "finally", "on_revise_stage",
+              "max_retries", *(k for k, _ in _LITE_KEYS))
 
 
-def _path(route: Any, next_id: str | None, loops: dict) -> str:
+def next_stage(stages: list[dict], i: int) -> tuple[str | None, str | None]:
+    """(the stage that follows stage i when it goes on, what the run does when none follows and it is not just done).
+
+    As tamma's NextNormal, NextFinally and NextInUndo: undo (`only_on_fail`) stages are no part of the way on,
+    and one that is done goes to the undo stage that directly follows, or the run ends escalated.
+    """
+    later = [s for s in stages[i + 1:]]
+    if stages[i].get("only_on_fail"):
+        after = next((s for s in later if not s.get("finally")), None)
+        return (after["stage_id"], None) if after and after.get("only_on_fail") else (None, "ends escalated")
+    after = (next((s for s in later if not s.get("only_on_fail") and not s.get("finally")), None)
+             or next((s for s in later if s.get("finally")), None))
+    return (after["stage_id"] if after else None), None
+
+
+def _path(route: Any, next_id: str | None, loops: dict, end: str | None = None, words: dict = _PATH_WORDS) -> str:
     """One route of a flow file in words. A route this does not know is shown as written."""
     if route == "next":
-        return f"next ({next_id})" if next_id else "the run completes"
+        return f"next ({next_id})" if next_id else end or "the run completes"
     if isinstance(route, str):
-        return _PATH_WORDS.get(route, route)
+        return words.get(route, route)
     if not isinstance(route, dict):
         return json.dumps(route)
     if "goto" in route:
+        reset = route.get("reset")
+        note = f" (starts the count of {', '.join(map(str, reset))} again)" if isinstance(reset, list) and reset else ""
         loop = route.get("loop")
         if not loop:
-            return str(route["goto"])
+            return str(route["goto"]) + note
         most = (loops.get(loop) or {}).get("max")
-        out = f"back to {route['goto']}" + (f", at most {most} times" if most else "") + f" ({loop})"
-        return out + (f"; then {_path(route['else'], next_id, loops)}" if "else" in route else "")
+        if not most:
+            return f"back to {route['goto']} ({loop}){note}"
+        then = (_path(route["else"], next_id, loops, end, words) if "else" in route
+                else "the step's failed path, or escalates")
+        return f"back to {route['goto']}, at most {most} times ({loop}){note}; then {then}"
     if "end" in route:
         return f"ends {route['end']}"
     ask = route.get("ask")
     if isinstance(ask, dict):
         who = "asks, the Orchestrator may answer" if ask.get("answers") == "orchestrator" else "asks the person"
-        choices = " \u00b7 ".join(f"{k}: {_path(v, next_id, loops)}" for k, v in (ask.get("choices") or {}).items())
-        return f"{who} [{choices}]" if choices else who
+        choices = " \u00b7 ".join(f"{k}: {_path(v, next_id, loops, end, words)}" for k, v in (ask.get("choices") or {}).items())
+        return f"{who} [{choices or 'retry \u00b7 abort'}]"
     return json.dumps(route)
 
 
-def stage_paths(stage: dict, next_id: str | None, loops: dict) -> list[str]:
-    """Where a stage goes, one line for each answer, choice or end of it."""
-    out = []
-    if any(k in stage for k in ("on_pass", "on_fail", "on_revise", "on_exhausted")):
-        for key, label in (("on_pass", "pass"), ("on_fail", "fail"), ("on_revise", "revise"), ("on_exhausted", "retries used up")):
-            if key in stage:
-                line = f"{label}: {_path(stage[key], next_id, loops)}"
-                if key == "on_fail" and stage[key] == "retry" and stage.get("max_retries") is not None:
-                    line += f" (at most {stage['max_retries']} times)"
-                out.append(line)
-        return out
+def _ways(stage: dict) -> list[tuple[str, Any]]:
+    """(answer, route) of a stage, the ways on it takes without a word in the file too."""
+    if any(k in stage for k, _ in _LITE_KEYS):
+        # The engine leaves a retry only for a goto, or (protocol 2) a delivery whose refusal goes somewhere:
+        # otherwise the stage retries until it passes, whatever max_retries and on_exhausted say.
+        leaves = isinstance(stage.get("on_exhausted"), dict) or (
+            stage.get("kind") == "deliver" and stage.get("on_exhausted") == "escalate"
+            and stage.get("on_denied", "escalate") != "escalate")
+        return [(label, stage[k]) for k, label in _LITE_KEYS if k in stage and (k != "on_exhausted" or leaves)]
     routes = stage.get("routes") or {}
-    labels = stage.get("choices") or {}
     if stage.get("kind") == "gate":
-        answers = list(labels) or ["approve"]
-        for c in answers:
-            out.append(f"{labels.get(c, c)}: {_path(routes.get(c, 'next'), next_id, loops)}")
-        return out + [f"{k}: {_path(v, next_id, loops)}" for k, v in routes.items() if k not in answers]
-    if not set(routes) - _NOT_DONE:
-        out.append(f"done: {_path('next', next_id, loops)}")
-    return out + [f"{k}: {_path(v, next_id, loops)}" for k, v in routes.items()]
+        labels = stage.get("choices") or {}
+        if labels:
+            ways = [(labels[c], routes.get(c, "next")) for c in labels]
+        else:
+            labels = {"approve": "approve"}
+            ways = [("approve", routes.get("approve", "next")), ("decline", routes.get("denied", {"end": "declined"}))]
+            labels["denied"] = "decline"
+        return ways + [(k, v) for k, v in routes.items() if k not in labels]
+    ways = [] if stage.get("result") or "pass" in routes or "completed" in routes else [("done", "next")]
+    ways += list(routes.items())
+    if stage.get("on_revise_stage") and "revise" not in routes:
+        ways.append(("revise", {"goto": stage["on_revise_stage"], "rounds": stage.get("max_revise_rounds")}))
+    return ways
+
+
+def stage_paths(stage: dict, next_id: str | None, loops: dict, end: str | None = None) -> list[str]:
+    """Where a stage goes, one line for each answer, choice or end of it."""
+    lite = any(k in stage for k, _ in _LITE_KEYS)
+    words = _LITE_WORDS if lite else _PATH_WORDS
+    out = []
+    for label, route in _ways(stage):
+        if stage.get("only_on_fail") and route != "next":
+            out.append(f"{label}: ends escalated")
+            continue
+        if isinstance(route, dict) and "rounds" in route:
+            most = route["rounds"]
+            out.append(f"{label}: back to {route['goto']}" + (f", at most {most} times; then the step fails" if most else ""))
+            continue
+        line = f"{label}: {_path(route, next_id, loops, end, words)}"
+        if lite and label == "fail" and route == "retry":
+            leaves = any(w == "retries used up" for w, _ in _ways(stage))
+            line = f"fail: retries (at most {stage.get('max_retries')} times)" if leaves else "fail: retries until it passes"
+        out.append(line)
+    return out
 
 
 def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
@@ -2006,9 +2055,9 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
     # A recording of a flow in engine code has the stages it visited, not the flow's routes.
     has_paths = bool(entry.get("has_paths"))
     for i, st in enumerate(entry["stages"]):
-        next_id = entry["stages"][i + 1]["stage_id"] if i + 1 < len(entry["stages"]) else None
+        next_id, end = next_stage(entry["stages"], i)
         paths_html = (
-            "<br>".join(esc(line) for line in stage_paths(st, next_id, loops))
+            "<br>".join(esc(line) for line in stage_paths(st, next_id, loops, end))
             if has_paths else '<span class="muted small">set in engine code</span>'
         )
         role_html = f'<span class="pill role">{esc(st["role"])}</span>'

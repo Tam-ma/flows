@@ -665,7 +665,7 @@ class Paths(unittest.TestCase):
     """A page shows where each stage goes: every answer, choice and loop, not only the list of stages."""
 
     LOOPS = {"rounds": {"max": 2}}
-    CHECK = {"stage_id": "check", "kind": "work", "routes": {
+    CHECK = {"stage_id": "check", "kind": "work", "result": ["yes", "no"], "routes": {
         "yes": "next", "no": {"goto": "draft", "loop": "rounds", "else": {"ask": {"choices": {
             "retry": {"goto": "draft"}, "stop": {"end": "declined"}}}}},
         "failed": {"ask": {"answers": "orchestrator", "choices": {"abort": "escalate"}}}}}
@@ -688,8 +688,37 @@ class Paths(unittest.TestCase):
     def test_a_lite_stage_says_where_pass_fail_and_revise_go(self) -> None:
         stage = {"kind": "review", "on_pass": {"goto": "push"}, "on_fail": "retry", "on_revise": {"goto": "implement"},
                  "on_exhausted": "escalate", "max_retries": 1}
+        # The engine leaves a retry only for a goto, or a refused delivery: the count alone stops nothing.
         self.assertEqual(FRP.stage_paths(stage, "push", {}), [
-            "pass: push", "fail: retries (at most 1 times)", "revise: implement", "retries used up: escalates"])
+            "pass: push", "fail: retries until it passes", "revise: implement"])
+        self.assertEqual(FRP.stage_paths({**stage, "on_exhausted": {"goto": "ask"}}, "push", {})[1:], [
+            "fail: retries (at most 1 times)", "revise: implement", "retries used up: ask"])
+        deliver = {"kind": "deliver", "on_pass": "complete", "on_fail": "escalate", "on_denied": {"goto": "merge_local"}}
+        self.assertEqual(FRP.stage_paths(deliver, None, {}), [
+            "pass: the run completes", "fail: pauses for the person", "denied: merge_local"])
+
+    def test_next_skips_undo_stages_and_an_undo_stage_ends_escalated(self) -> None:
+        stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "undo_more", "only_on_fail": True},
+                  {"stage_id": "report"}]
+        self.assertEqual([FRP.next_stage(stages, i) for i in range(4)],
+                         [("report", None), ("undo_more", None), (None, "ends escalated"), (None, None)])
+        self.assertEqual(FRP.stage_paths({"only_on_fail": True}, None, {}, "ends escalated"), ["done: ends escalated"])
+        self.assertEqual(FRP.stage_paths({"only_on_fail": True, "routes": {"failed": "halt"}}, "undo_more", {}),
+                         ["done: next (undo_more)", "failed: ends escalated"])
+
+    def test_no_way_on_is_left_out(self) -> None:
+        # A reserved route does not take away the way on; a reported result does.
+        self.assertEqual(FRP.stage_paths({"routes": {"blocked": "halt"}}, "b", {}), ["done: next (b)", "blocked: halts"])
+        self.assertEqual(FRP.stage_paths({"result": ["yes"], "routes": {"yes": "next"}}, "b", {}), ["yes: next (b)"])
+        self.assertEqual(FRP.stage_paths({"on_revise_stage": "draft", "max_revise_rounds": 2}, "b", {}),
+                         ["done: next (b)", "revise: back to draft, at most 2 times; then the step fails"])
+        self.assertEqual(FRP.stage_paths({"kind": "gate"}, "b", {}), ["approve: next (b)", "decline: ends declined"])
+        self.assertEqual(FRP.stage_paths({"routes": {"pass": {"goto": "a", "loop": "r"}, "failed": {"ask": {}}}}, "b", {"r": {"max": 2}}), [
+            "pass: back to a, at most 2 times (r); then the step's failed path, or escalates",
+            "failed: asks the person [retry \u00b7 abort]"])
+        retry = {"ask": {"choices": {"retry": {"goto": "a", "reset": ["r"]}}}}
+        self.assertEqual(FRP.stage_paths({"routes": {"failed": retry}}, "b", {})[1],
+                         "failed: asks the person [retry: a (starts the count of r again)]")
 
     def test_the_page_shows_the_paths_escaped(self) -> None:
         doc = _catalog_brain_doc()
