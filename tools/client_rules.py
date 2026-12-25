@@ -19,6 +19,11 @@
      runs. The sum does not bound such a list: if the saved output turns out too large, the step fails when it runs.
 
 Every Brain version is held to both, the published ones too: none broke them when the rules were added.
+
+3. What a `reviewer` step is, for new versions only (published ones cannot change). From 0.1.75 Desktop
+   (tamma-desktop#1250) reads it from the declaration: `review_vote`, seats or a review output make it a review, an
+   `output.report` alone makes it a report, which neither gives nor clears an approval. A new version says which. This
+   cannot tell whether a report was meant as a review: the flow's review reads that.
 """
 from __future__ import annotations
 
@@ -123,4 +128,32 @@ def problems(head: Tree) -> list[str]:
             continue  # check.py says so
         if isinstance(doc, dict):
             out += [f"{path}: {f}" for f in findings(doc)]
+    return out
+
+
+def _undeclared(stage: dict) -> bool:
+    if stage.get("role") != "reviewer" or stage.get("kind") != "work":
+        return False
+    output = stage.get("output")
+    report = output.get("report") if isinstance(output, dict) else None
+    return not (stage.get("seats") or stage.get("output_schema") or (isinstance(report, dict) and report))
+
+
+def undeclared(base: Tree, head: Tree) -> list[str]:
+    out = []
+    for path in sorted(head.keys() - base.keys()):
+        m = FLOW_PATH.fullmatch(path)
+        if not (m and m[1] == "brain"):
+            continue
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # check.py says so
+        for spec in catalog_specs(doc) if isinstance(doc, dict) else []:
+            stages = spec.get("stages")
+            for i, stage in enumerate(stages if isinstance(stages, list) else [], 1):
+                if isinstance(stage, dict) and _undeclared(stage):
+                    at = stage["stage_id"] if _plain(stage.get("stage_id")) else i
+                    out.append(f"{path}: stage {at}: a reviewer step declares whether it is a review (kind review_vote) "
+                               "or a report (output.report)")
     return out

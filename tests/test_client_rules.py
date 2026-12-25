@@ -29,6 +29,28 @@ def local(**fields):
     return cr.findings(flow(step({"local": fields})))
 
 
+class ReviewerSteps(unittest.TestCase):
+    """Desktop 0.1.75 reads from the declaration whether a reviewer step is a review (tamma-desktop#1250)."""
+
+    def found(self, base=False, **more):
+        stage = {"stage_id": "look", "role": "reviewer", "kind": "work", **more}
+        head = {PATH: json.dumps(flow(stage)).encode()}
+        return cr.undeclared(head if base else {}, head)
+
+    def test_a_new_one_declares_a_review_or_a_report(self):
+        self.assertIn(f"{PATH}: stage look: a reviewer step declares", self.found()[0])
+        self.assertTrue(self.found(output={"local": {"text": {"max_chars": 10}}}))
+        self.assertTrue(self.found(output={"report": {}}))
+        for more in ({"kind": "review_vote"}, {"output_schema": "review_findings"}, {"seats": ["tester"]},
+                     {"output": {"report": {"same": {"enum": ["yes", "no"]}}}}):
+            self.assertEqual(self.found(**more), [], more)
+
+    def test_other_roles_and_published_versions_are_left(self):
+        self.assertEqual(self.found(role="architect"), [])
+        self.assertEqual(self.found(kind="gate"), [])
+        self.assertEqual(self.found(base=True), [])
+
+
 class Gates(unittest.TestCase):
     def test_a_yes_may_go_on(self):
         for yes in ("accept", "add", "approve", "create", "file", "go", "post", "publish", "run"):
