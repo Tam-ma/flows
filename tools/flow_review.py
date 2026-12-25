@@ -2059,7 +2059,8 @@ def _asked(route: dict, stage_id: str, next_id: str | None) -> str:
     for choice, then in (route["ask"].get("choices") or {}).items():
         target = str(then["goto"]) if isinstance(then, dict) and "goto" in then else next_id if then == "next" else None
         shown.append(f"{choice}\u2192{target}" if target and target != stage_id else str(choice))
-    return f"asks ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
+    who = "the Orchestrator" if route["ask"].get("answers") == "orchestrator" else "you"
+    return f"asks {who} ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
 
 
 def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
@@ -2215,7 +2216,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
                    f'stroke="currentColor"{border}/>')
         out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
-        who = "you decide" if gate else str(st.get("role") or "")
+        who = "approval: you or the Orchestrator" if gate else str(st.get("role") or "")
         out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
         for n, note in enumerate(notes[i]):
             out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))

@@ -1,0 +1,41 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import flow_pages  # noqa: E402
+
+
+class FlowPagesTest(unittest.TestCase):
+    def test_the_decision_of_a_page_never_changes(self):
+        """A changed key or wording turns an answer already given stale."""
+        self.assertEqual(flow_pages.decision("CI health"), {
+            "key": "flow-review", "question": "Is the CI health flow right?",
+            "context": "Look at the order of the steps, what each one does, and where it asks for approval. "
+                       "To change a step, comment on its heading.",
+            "options": [{"id": "right", "label": "Looks right", "detail": "Keep it as written."},
+                        {"id": "changes", "label": "Needs changes",
+                         "detail": "Say what to change in a comment on the step."}]})
+
+    def test_every_listed_flow_gets_a_page_with_its_diagram(self):
+        with tempfile.TemporaryDirectory() as out:
+            flow_pages.main(["--out", out])
+            for fid in flow_pages.LEAD:
+                page = (Path(out) / f"flow-{fid}" / "up" / "index.html").read_text(encoding="utf-8")
+                self.assertEqual(page.count('class="flow-diagram"'), 1, fid)
+                self.assertEqual(page.count('<section class="step '),
+                                 len(flow_pages.FL[fid]["customProperties"]["tamma:catalogSpec"]["stages"]), fid)
+                made = json.loads((Path(out) / f"flow-{fid}" / "decisions.json").read_text(encoding="utf-8"))
+                self.assertEqual(made, [flow_pages.decision(flow_pages.FL[fid]["name"])])
+
+    def test_a_named_version_is_the_one_shown(self):
+        with tempfile.TemporaryDirectory() as out:
+            flow_pages.main(["--out", out, "--version", "plan=1.1.0"])
+            page = (Path(out) / "flow-plan" / "up" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("<dt>Version</dt><dd>1.1.0</dd>", page)
+
+
+if __name__ == "__main__":
+    unittest.main()
