@@ -1,0 +1,441 @@
+{
+  "flow": "desktop-requirements",
+  "version": "1.0.0",
+  "live": true,
+  "drawn_from": {
+    "repo": "Tam-ma/tamma",
+    "commit": "cc645aa04196f7bb8e343ff1253e04238c34acfd",
+    "path": "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell"
+  },
+  "notes": [
+    "'restarts' on a path names the counts that start again there. It is the form's 'reset', under another name because the diagram writes a 'reset' out in full in every box.",
+    "Cancel: the seat that owns a run can cancel it at any step or question; the run and its child runs end halted (BrainCellBridgeService.cs:1520, BrainCellBridgeService.cs:1695). Drawn on every stage as 'not finished in time, or cancelled'.",
+    "Resume: a run whose app went away gets the same step again, with nothing counted (BrainCellBridgeService.cs:1117). A step the app reports as expired ends the run halted, but not while a question below it is open (BrainCellBridgeService.cs:1072, BrainCellBridgeService.cs:1084). A run nobody comes back to at a step is closed the same way; one that waits for a person is not (BrainCellBridgeService.cs:1863, BrainCellBridgeService.cs:1877). The route form has no word for 'the same step again, not counted'."
+  ],
+  "loops": {
+    "retry_assess": {
+      "max": 2
+    },
+    "retry_ask": {
+      "max": 2
+    },
+    "retry_incorporate": {
+      "max": 2
+    },
+    "retry_write": {
+      "max": 2
+    },
+    "question_rounds": {
+      "max": 3
+    }
+  },
+  "stages": [
+    {
+      "stage_id": "assess",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "proceed",
+        "clarify",
+        "escalate"
+      ],
+      "routes": {
+        "clear enough": {
+          "goto": "write",
+          "source": "DesktopRequirementsPolicy.cs:400"
+        },
+        "something is open, or a person is needed": {
+          "goto": "ask",
+          "loop": "question_rounds",
+          "else": {
+            "goto": "write",
+            "source": "DesktopRequirementsPolicy.cs:440"
+          },
+          "source": "DesktopRequirementsPolicy.cs:403, DesktopRequirementsPolicy.cs:442"
+        },
+        "still open, but the answers raised nothing new": {
+          "goto": "write",
+          "source": "DesktopRequirementsPolicy.cs:441"
+        },
+        "failed, or no verdict": {
+          "goto": "assess",
+          "loop": "retry_assess",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "assess",
+                  "restarts": [
+                    "retry_assess",
+                    "retry_ask",
+                    "retry_incorporate",
+                    "retry_write"
+                  ],
+                  "source": "DesktopRequirementsPolicy.cs:522"
+                },
+                "abort": {
+                  "end": "escalated",
+                  "source": "DesktopRequirementsPolicy.cs:543",
+                  "reason": "needs_person"
+                }
+              }
+            },
+            "source": "DesktopRequirementsPolicy.cs:630"
+          },
+          "source": "DesktopRequirementsPolicy.cs:628"
+        },
+        "blocked": {
+          "ask": {
+            "reason": "blocked",
+            "choices": {
+              "retry": {
+                "goto": "assess",
+                "restarts": [
+                  "retry_assess",
+                  "retry_ask",
+                  "retry_incorporate",
+                  "retry_write"
+                ],
+                "source": "DesktopRequirementsPolicy.cs:522"
+              },
+              "abort": {
+                "end": "escalated",
+                "source": "DesktopRequirementsPolicy.cs:543",
+                "reason": "needs_person"
+              }
+            }
+          },
+          "source": "DesktopRequirementsPolicy.cs:385"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopRequirementsPolicy.cs:383",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopRequirementsPolicy.cs:383"
+            },
+            {
+              "when": "the owner cancelled the run",
+              "source": "BrainCellBridgeService.cs:1520"
+            }
+          ]
+        }
+      },
+      "notes": [
+        "'Needs approval' and 'denied' count as a failed step here (DesktopRequirementsPolicy.cs:386).",
+        "A question has no time limit in this version (waitTimeoutSeconds -1), so its expiry (DesktopRequirementsPolicy.cs:515) cannot happen.",
+        "The counts of the steps start again only after your answer to a blocked or failing step."
+      ]
+    },
+    {
+      "stage_id": "ask",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "questions",
+        "none"
+      ],
+      "routes": {
+        "new questions": {
+          "goto": "questions",
+          "source": "DesktopRequirementsPolicy.cs:414"
+        },
+        "no new questions": {
+          "goto": "write",
+          "source": "DesktopRequirementsPolicy.cs:413"
+        },
+        "failed": {
+          "goto": "ask",
+          "loop": "retry_ask",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "ask",
+                  "restarts": [
+                    "retry_assess",
+                    "retry_ask",
+                    "retry_incorporate",
+                    "retry_write"
+                  ],
+                  "source": "DesktopRequirementsPolicy.cs:522"
+                },
+                "abort": {
+                  "end": "escalated",
+                  "source": "DesktopRequirementsPolicy.cs:543",
+                  "reason": "needs_person"
+                }
+              }
+            },
+            "source": "DesktopRequirementsPolicy.cs:630"
+          },
+          "source": "DesktopRequirementsPolicy.cs:628"
+        },
+        "blocked": {
+          "ask": {
+            "reason": "blocked",
+            "choices": {
+              "retry": {
+                "goto": "ask",
+                "restarts": [
+                  "retry_assess",
+                  "retry_ask",
+                  "retry_incorporate",
+                  "retry_write"
+                ],
+                "source": "DesktopRequirementsPolicy.cs:522"
+              },
+              "abort": {
+                "end": "escalated",
+                "source": "DesktopRequirementsPolicy.cs:543",
+                "reason": "needs_person"
+              }
+            }
+          },
+          "source": "DesktopRequirementsPolicy.cs:385"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopRequirementsPolicy.cs:383",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopRequirementsPolicy.cs:383"
+            },
+            {
+              "when": "the owner cancelled the run",
+              "source": "BrainCellBridgeService.cs:1520"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage_id": "questions",
+      "kind": "wait",
+      "role": "orchestrator, or you",
+      "result": [
+        "answered"
+      ],
+      "engine_wait": "clarifying_questions",
+      "routes": {
+        "answer": {
+          "goto": "incorporate",
+          "source": "DesktopRequirementsPolicy.cs:531"
+        },
+        "proceed (you)": {
+          "goto": "write",
+          "source": "DesktopRequirementsPolicy.cs:536"
+        },
+        "escalate": {
+          "end": "escalated",
+          "source": "DesktopRequirementsPolicy.cs:543",
+          "reason": "needs_person"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Not a step of the engine: the question it asks at ask. In an app that marks who may answer, the Orchestrator may only pick 'answer' (AutomaticAnswers.cs:43); skipping is the person's (BrainCellBridgeService.cs:1167). The form gives one answerer to a whole question.",
+        "A stop here ends the run; the cell calls it needs_person."
+      ]
+    },
+    {
+      "stage_id": "incorporate",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "answers or change added": {
+          "goto": "assess",
+          "source": "DesktopRequirementsPolicy.cs:418"
+        },
+        "failed": {
+          "goto": "incorporate",
+          "loop": "retry_incorporate",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "incorporate",
+                  "restarts": [
+                    "retry_assess",
+                    "retry_ask",
+                    "retry_incorporate",
+                    "retry_write"
+                  ],
+                  "source": "DesktopRequirementsPolicy.cs:522"
+                },
+                "abort": {
+                  "end": "escalated",
+                  "source": "DesktopRequirementsPolicy.cs:543",
+                  "reason": "needs_person"
+                }
+              }
+            },
+            "source": "DesktopRequirementsPolicy.cs:630"
+          },
+          "source": "DesktopRequirementsPolicy.cs:628"
+        },
+        "blocked": {
+          "ask": {
+            "reason": "blocked",
+            "choices": {
+              "retry": {
+                "goto": "incorporate",
+                "restarts": [
+                  "retry_assess",
+                  "retry_ask",
+                  "retry_incorporate",
+                  "retry_write"
+                ],
+                "source": "DesktopRequirementsPolicy.cs:522"
+              },
+              "abort": {
+                "end": "escalated",
+                "source": "DesktopRequirementsPolicy.cs:543",
+                "reason": "needs_person"
+              }
+            }
+          },
+          "source": "DesktopRequirementsPolicy.cs:385"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopRequirementsPolicy.cs:383",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopRequirementsPolicy.cs:383"
+            },
+            {
+              "when": "the owner cancelled the run",
+              "source": "BrainCellBridgeService.cs:1520"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage_id": "write",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "document written": {
+          "goto": "approve",
+          "source": "DesktopRequirementsPolicy.cs:423"
+        },
+        "failed, or no document": {
+          "goto": "write",
+          "loop": "retry_write",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "write",
+                  "restarts": [
+                    "retry_assess",
+                    "retry_ask",
+                    "retry_incorporate",
+                    "retry_write"
+                  ],
+                  "source": "DesktopRequirementsPolicy.cs:522"
+                },
+                "abort": {
+                  "end": "escalated",
+                  "source": "DesktopRequirementsPolicy.cs:543",
+                  "reason": "needs_person"
+                }
+              }
+            },
+            "source": "DesktopRequirementsPolicy.cs:630"
+          },
+          "source": "DesktopRequirementsPolicy.cs:628"
+        },
+        "blocked": {
+          "ask": {
+            "reason": "blocked",
+            "choices": {
+              "retry": {
+                "goto": "write",
+                "restarts": [
+                  "retry_assess",
+                  "retry_ask",
+                  "retry_incorporate",
+                  "retry_write"
+                ],
+                "source": "DesktopRequirementsPolicy.cs:522"
+              },
+              "abort": {
+                "end": "escalated",
+                "source": "DesktopRequirementsPolicy.cs:543",
+                "reason": "needs_person"
+              }
+            }
+          },
+          "source": "DesktopRequirementsPolicy.cs:385"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopRequirementsPolicy.cs:383",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopRequirementsPolicy.cs:383"
+            },
+            {
+              "when": "the owner cancelled the run",
+              "source": "BrainCellBridgeService.cs:1520"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stage_id": "approve",
+      "kind": "gate",
+      "role": "you",
+      "choices": {
+        "approve": "approve",
+        "change": "ask for a change"
+      },
+      "engine_wait": "requirements_review",
+      "routes": {
+        "approve": "complete",
+        "change": {
+          "goto": "incorporate",
+          "source": "DesktopRequirementsPolicy.cs:538"
+        },
+        "approve, cause of the bug unknown": "complete",
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "sources": {
+        "approve": "DesktopRequirementsPolicy.cs:537",
+        "approve, cause of the bug unknown": "DesktopRequirementsPolicy.cs:537, DesktopRequirementsPolicy.cs:558"
+      },
+      "notes": [
+        "Not a step of the engine: the question after write. Once approved, the app is told to start desktop-issue-cycle next, or desktop-debug when the cause is unknown.",
+        "The Orchestrator may approve when no assumption changes what exists today, and may ask for a change at most 3 times (AutomaticAnswers.cs:47, AutomaticAnswers.cs:48, DesktopRequirementsPolicy.cs:723). For the person changes have no limit. The form cannot limit one answerer."
+      ]
+    }
+  ]
+}
