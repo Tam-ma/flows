@@ -12,12 +12,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import features as ft  # noqa: E402
 import routes  # noqa: E402, F401  (test_tool_availability.py uses it)
+from layout import semver  # noqa: E402
 
 NOT_SHOWN = "missing_stage_output"  # what the client reports, not an answer: it could not show the question
 
 
-def load(flow):
-    doc = json.loads((ROOT / "brain" / flow / "1.0.0.json").read_text("utf-8"))
+def load(flow, version=None):
+    """A version of the flow; without one its newest, which a cell starts for a refusal."""
+    version = version or max((p.stem for p in (ROOT / "brain" / flow).glob("*.json")), key=semver)
+    doc = json.loads((ROOT / "brain" / flow / f"{version}.json").read_text("utf-8"))
     return doc, doc["customProperties"]["tamma:catalogSpec"]
 
 
