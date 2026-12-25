@@ -787,6 +787,12 @@ class Paths(unittest.TestCase):
         self.assertIn("undo step: only after a failure", svg)
         self.assertIn("reached from the asks that name it", svg)
 
+    def test_a_flow_without_jumps_still_holds_its_box(self) -> None:
+        svg = FRP.flow_svg([{"stage_id": "a"}, {"stage_id": "b"}], {})
+        root = ElementTree.fromstring(svg)
+        box = root.find("rect")
+        self.assertGreaterEqual(float(root.get("width")), float(box.get("x")) + float(box.get("width")))
+
     def test_no_label_loses_its_target_and_the_page_draws_the_diagram_across_it(self) -> None:
         answers = {f"a_rather_long_answer_{n}": {"goto": "the_target_stage"} for n in range(6)}
         stages = [{"stage_id": "x", "result": list(answers), "routes": answers}, {"stage_id": "y"}, {"stage_id": "the_target_stage"}]

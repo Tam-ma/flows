@@ -2186,8 +2186,8 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
     # Each side is as wide as its longest label, so no lane runs through one. A label beside the middle
     # arrow starts at the middle of the box.
     left_w = max([_CHAR_W * len(said[k]) + 14 for k in left], default=0)
-    right_w = max([_CHAR_W * len(said[k]) + 14 for k in right]
-                  + [_CHAR_W * len(" \u00b7 ".join(d)) + 16 - _BOX_W / 2 for d in down if d], default=0)
+    right_w = max([0.0] + [_CHAR_W * len(said[k]) + 14 for k in right]
+                  + [_CHAR_W * len(" \u00b7 ".join(d)) + 16 - _BOX_W / 2 for d in down if d])
     left_w, right_w = round(left_w), round(right_w)
     x = 12 + _LANE_W * (max(left_lane, default=-1) + 1) + left_w
     width = x + _BOX_W + right_w + _LANE_W * (max(right_lane, default=-1) + 1) + 12
