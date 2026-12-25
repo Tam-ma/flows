@@ -76,11 +76,14 @@ ASK_TIMEOUT_FIELD, ASK_QUESTIONS_FIELD = "stages.routes.ask.timeout", "stages.ro
 NEXT_FLOW_FIELD = "stages.routes.end.next_flow"
 LOOP_WITHOUT_MAX_FIELD, FLOW_PER_TARGET_FIELD = "loops without max", "stages.for_each with sub_flow"
 REVISE_DELIVERY_FIELD = "stages.routes.revise back from a delivery"
+# BrainEngine.SpecNothingToDo (tamma#893): where a commit stage goes when there was nothing to commit.
+NOTHING_TO_DO = "nothing_to_do"
+NOTHING_TO_DO_FIELD = f"stages.routes.{NOTHING_TO_DO}"
 ONLY_A_PERSON_ACCEPTS = "only a person's choice may accept open findings; put an ask before it"  # OnlyAPersonAccepts
 # The engines this module expects, for a check without tamma's catalog (the structure check).
 KNOWN_ENGINES = {**{f: R1_ENGINE for f in R1_FIELDS}, ASK_TIMEOUT_FIELD: 8, LOOP_WITHOUT_MAX_FIELD: 8, ASK_QUESTIONS_FIELD: 9,
                  NEXT_FLOW_FIELD: 10, FLOW_PER_TARGET_FIELD: 11, ANSWERS_FIELD: ANSWERS_ENGINE, REVISE_DELIVERY_FIELD: 20,
-                 ACCEPTS_FIELD: ACCEPTS_ENGINE}
+                 ACCEPTS_FIELD: ACCEPTS_ENGINE, NOTHING_TO_DO_FIELD: 24}
 
 
 # --- reading a spec as tamma's System.Text.Json does --------------------------------------------------------
@@ -1425,8 +1428,19 @@ def _revises_a_delivery(spec: dict) -> bool:
 
 
 # The entries of tamma's engine table that name no literal path, by how a spec uses them.
+def _nothing_to_commit(spec: dict) -> bool:
+    """TakesNothingToDo (CatalogFlowPolicy.NothingToDo.cs at 314d8b4): a stage whose own call is the commit, with a route
+    for nothing_to_do. On any other stage, or as a result the stage declares, it is a name the flow chose."""
+    def takes(s) -> bool:
+        call = s.get("call") if isinstance(s, dict) else None
+        return (isinstance(call, dict) and call.get("type") == "git_action" and call.get("key") == "commit"
+                and s.get("for_each") is None and isinstance(s.get("routes"), dict) and NOTHING_TO_DO in s["routes"]
+                and not (isinstance(s.get("result"), list) and NOTHING_TO_DO in s["result"]))
+    return any(takes(s) for s in _stages(spec))
+
+
 SHAPE_FIELDS = {LOOP_WITHOUT_MAX_FIELD: _loop_without_max, FLOW_PER_TARGET_FIELD: _flow_per_target,
-                REVISE_DELIVERY_FIELD: _revises_a_delivery}
+                REVISE_DELIVERY_FIELD: _revises_a_delivery, NOTHING_TO_DO_FIELD: _nothing_to_commit}
 
 
 def _stages(spec: dict) -> list:

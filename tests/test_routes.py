@@ -675,6 +675,35 @@ class AFieldThatIsNoPathNeedsItsEngine(Base):
             doc = json.dumps(brain_file(spec, f">={says}")).encode()
             self.assertEqual(len(features.catalog_problems("brain", catalog, {"p": doc})), found)
 
+    def test_a_commit_stage_with_a_route_for_nothing_to_commit(self):
+        """TakesNothingToDo (CatalogFlowPolicy.NothingToDo.cs at 314d8b4): only on a stage whose own call is the commit. On
+        any other stage it is a name the flow gave a result or an outcome, which needs no engine of its own."""
+        field, route = "stages.routes.nothing_to_do", ' "routes": {"nothing_to_do": {"end": "completed"}}'
+        commit = ' "call": {"type": "git_action", "key": "commit"},'
+        self.needs(24, Flow("", S("a", commit + route)), field)
+        self.needs(24, Flow("", S("a", commit + ' "result": ["made"],' + route)), field)
+        for other in ("", ' "result": ["nothing_to_do", "found"],', commit + ' "result": ["nothing_to_do"],', commit + ' "for_each": "repos",',
+                      ' "call": {"type": "git_action", "key": "push"},', ' "call": {"type": "tracker_action", "key": "commit"},',
+                      ' "after": [{"type": "git_action", "key": "commit"}],'):
+            with self.subTest(other=other):
+                self.assertNotIn(field, routes.fields_used(json.loads(Flow("", S("a", other + route)))))
+        self.assertNotIn(field, routes.fields_used(json.loads(Flow("", S("a", commit + ' "routes": {"failed": "ask"}')))))
+
+    def test_the_catalog_decides_the_engine_of_nothing_to_do(self):
+        def catalog(engine):
+            return {"engines": CATALOG["engines"] + [{"engine": engine, "spec_fields_added": ["stages.routes.nothing_to_do"]}]}
+        self.assertEqual(routes.catalog_problems(catalog(24)), [])
+        self.assertEqual(routes.catalog_problems(catalog(25)),
+                         ["tamma's catalog puts stages.routes.nothing_to_do at engine 25, not 24; update tools/routes.py"])
+
+    def test_no_published_version_is_held_to_engine_24_for_a_result_of_that_name(self):
+        import features
+        import layout
+        catalog = {"engines": [{"engine": 1}, {"engine": 24, "spec_fields_added": ["stages.routes.nothing_to_do"]}]}
+        brain = {p: d for p, d in layout.work_tree(layout.ROOT).items() if p.startswith("brain/")}
+        self.assertIn("brain/docs-drift-scan/1.1.0.json", brain)
+        self.assertEqual(features.catalog_problems("brain", catalog, brain), [])
+
     def everywhere(self, route):
         """Specs with `route` as it is, in an else, and as an ask's choice."""
         for r in (route, '{"goto": "a", "loop": "again", "else": %s}' % route, '{"ask": {"choices": {"x": %s}}}' % route):
