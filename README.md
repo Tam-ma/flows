@@ -290,6 +290,14 @@ its spawned children's included, fits with the least brief it can have, so the c
 issue titled `x` on a first attempt, and the shortest block. An index entry Lite may not list (a bad name, path, hash
 or size) makes the gateway refuse the whole index, which the message says.
 
+**Before you merge a prompt change,** go through this list:
+
+- [ ] The file's `version` is raised.
+- [ ] The reply is the same, or every reader of it takes the new one.
+- [ ] Does the change alter who is asked, what is checked, or what a step may do? Then it needs a flow review too: a review
+  of each flow version that names the prompt, by another model than the author's. The check only prints which reviewed
+  versions name a prompt that changed ("The review record"); it doesn't stop the change.
+
 A change to prompts alone runs the structure check and the tests, no product build: the products' checks read flow
 files and pins, never a prompt.
 
@@ -495,22 +503,41 @@ reviews:
     version: 1.1.0
     reviewed: true
     reviewer: gpt-6.3-astra    # the reviewing model's id
+    author: claude-opus-5-6    # the id of the model that wrote this version
     date: 2026-12-22
     sha256: 0a1b...            # of the exact content reviewed
+    prompts: none              # or each prompt it names: researcher/_system@5 researcher/investigate-code@2
+  - flow: brain/research       # pulled for a problem
+    version: 1.1.0
+    withdrawn: true
+    date: 2026-12-24
+    sha256: 0a1b...
 ```
 
 (The file itself has no comments, and a `sha256` is all 64 digits.) `python3 tools/review_status.py brain/research 1.2.0`
-prints the hash to record:
+prints the entry to add; only the two models are left to fill in. The `sha256`:
 
 - **Full, shared and Local:** the sha256 of the version's file, the same one the signed index has.
 - **Lite:** the sha256 of the playbook alone: its object in the pack, as JSON with sorted keys and no spaces. A pack is
   published whole, so with the pack file's hash one changed playbook would ask for a new review of every other. The
   pack's shared `orc` (which providers each role uses) is outside the hash.
 
-Each entry has exactly these keys; the flow version must be in the repo, the date real, and there is one entry per
-flow, version and `sha256`. The entries from before `sha256` have none. They stay as history, but don't let a version be
-switched on: a later entry for the same flow and version, with its hash, does. Entries are only added at the end: a
-change that edits, removes, reorders or inserts one fails. Grades, findings and notes don't go in it.
+`prompts` lists each prompt the version's steps name in `prompt`, with its role's `_system`, at the version the
+review saw. Prompts are not in the hash, so a changed prompt fails nothing: the check prints each one that changed since
+the review (`was version 2 at the review and is now 3`).
+
+**`reviewer` and `author` are only a record.** The check refuses an entry where one is missing or both are the same. It can't
+tell who really reviewed a version or who wrote it: whoever adds the entry vouches for both.
+
+**A withdrawal** takes back a version that was pulled for a problem. Of the entries for the same content the last one
+counts, so a review from before the withdrawal no longer stands, and only a new review lets the version run again. A
+withdrawal switches nothing off: do that too, and the check prints a withdrawn version that still runs.
+
+Each entry has exactly the keys of one of these two kinds; the flow version must be in the repo, the date real, and the
+same content can't have two reviews in a row. The entries from before `author`, `sha256` and `prompts` lack them. They
+stay as history, but don't let a version be switched on: a later, whole entry for the same flow and version does. Entries
+are only added at the end: a change that edits, removes, reorders or inserts one fails. Grades, findings and notes
+don't go in it.
 
 **When the check asks for an entry.** It builds the index deploy would build, before and after the change, and compares
 the versions that run of each flow that is on. One that runs only after the change, or with other content, needs its
@@ -544,6 +571,10 @@ versions that ran there of the flows that were on. `tamma:rollbackOf` proves not
 and the pins, or whose index can't be built by today's rules, don't count. It reads what `main` said, not whether that
 commit's deploy succeeded.
 
+Two things can't come back this way and need a normal review: content that is withdrawn, under any version number; and
+a version with no whole entry of its own (from before reviews existed), unless it was live immediately before the version
+being rolled back. When the flow is off, that is the version that ran last, or the one before it.
+
 **A change after the review.** A version can change until it is published. An entry is only for the content it was
 written for, so after a change the check fails until a review of the new content is recorded (change the entry the pull
 request itself adds: only those on `main` are fixed).
@@ -555,8 +586,9 @@ a `flow/*` branch can publish one.
 
 **What it does not check:**
 
-- that the reviewer is another model than the author: nothing here records who wrote a version;
-- the prompts a version names, and a Lite pack's `orc`, which can change after its review;
+- who really reviewed or wrote a version (above);
+- the prompts a version names, beyond printing which changed, and a Lite pack's `orc`. A prompt that no step names in
+  `prompt`, such as one the engine picks itself, isn't listed either;
 - a flow that a shared, Local or Lite flow starts while that flow is off: it isn't counted as running;
 - an older version that a product falls back to because it can't load the newer one, or because a Full cell or Lite
   gateway runs an older engine than the pin. No lowest engine is recorded for those, so covering it would ask a review

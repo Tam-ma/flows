@@ -27,6 +27,7 @@ ALL = {}
 REVIEWED = set()
 COPY_OF = {}
 BEFORE_HASHES = {}
+WITHDRAWN = set()
 ENABLED = {}
 
 
@@ -39,7 +40,7 @@ def flow(fid: str, version: str) -> dict:
 
 
 def load(versions: dict[str, str]) -> None:
-    ENABLED.clear(); FL.clear(); ALL.clear(); REVIEWED.clear(); COPY_OF.clear(); BEFORE_HASHES.clear()
+    ENABLED.clear(); FL.clear(); ALL.clear(); REVIEWED.clear(); COPY_OF.clear(); BEFORE_HASHES.clear(); WITHDRAWN.clear()
     ENABLED.update(json.loads((ROOT / "enabled.json").read_text(encoding="utf-8"))["brain"])
     for f in (ROOT / "brain").iterdir():
         if f.is_dir():
@@ -48,12 +49,13 @@ def load(versions: dict[str, str]) -> None:
         FL[fid] = flow(fid, versions.get(fid) or newest(fid))
     entries = review_status.parse((ROOT / "review" / "status.yaml").read_bytes())
     REVIEWED.update(review_status.reviewed(entries))
+    WITHDRAWN.update(v[:2] for v in review_status.withdrawn(entries))
     BEFORE_HASHES.update(review_status.before_hashes(entries))
     tree = work_tree(ROOT)
     shown_now = {f"brain/{fid}/{shown(fid)}.json": (f"brain/{fid}", shown(fid)) for fid in FL if not is_reviewed(fid, shown(fid))}
     others = {p: b for p, b in tree.items() if p not in shown_now}  # only another version makes one a copy
     live = review_status.already_live(others, tree, [(*v, sha256(tree[p])) for p, v in shown_now.items()],
-                                      review_status.history(ROOT, "HEAD"))
+                                      review_status.history(ROOT, "HEAD"), entries)
     COPY_OF.update({(flow, version): was for (flow, version, _), (was, _) in live.items()})
 
 
@@ -61,6 +63,8 @@ def review_line(fid: str, version: str) -> str:
     at = (f"brain/{fid}", version)
     if is_reviewed(fid, version):
         return "Reviewed by a second model."
+    if at in WITHDRAWN:
+        return "Withdrawn for a problem; a new review is needed to use it again."
     if at in COPY_OF:
         return f"Same content as {COPY_OF[at]}, which was already live."
     if at in BEFORE_HASHES:

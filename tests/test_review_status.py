@@ -37,9 +37,15 @@ def entry(flow="brain/research", version="1.1.0", reviewed="true", reviewer="gpt
     if "sha256" not in more:
         path = f"{flow}/{version}.json"
         more["sha256"] = sha(of) if of else sha(TREE[path]) if path in TREE else LITE if flow == "lite/lite-coding" else "0" * 64
+    if more["sha256"] is not None:  # without one: an entry from before it, author and prompts
+        more = {"author": "claude-opus-5-6", "prompts": "none", **more}
     fields = {"flow": flow, "version": version, "reviewed": reviewed, "reviewer": reviewer, "date": date, **more}
     lines = [f"{k}: {v}" for k, v in fields.items() if v is not None]
     return "  - " + "\n    ".join(lines) + "\n"
+
+
+def withdrawal(flow="brain/research", version="1.1.0", of=None, **more) -> str:
+    return entry(flow, version, of=of, reviewed=None, reviewer=None, author=None, prompts=None, withdrawn="true", **more)
 
 
 def status(*entries: str) -> bytes:
@@ -79,14 +85,15 @@ class Schema(unittest.TestCase):
 
     def test_exactly_these_keys(self):
         for bad, field in ((entry(notes="fine"), "notes"), (entry(grade="A"), "grade"), (entry(reviewer=None), "reviewer"),
-                           (entry(date=None), "date")):
+                           (entry(date=None), "date"), (entry(author=None), "author"), (entry(prompts=None), "prompts"), (entry(withdrawn="true"), "withdrawn")):
             found = self.found(status(bad))
             self.assertTrue(any(f"entry 1: {field}" in p or "entry 1: has exactly" in p for p in found), (field, found))
 
     def test_each_value(self):
         for kw, field in (({"reviewed": "false"}, "reviewed"), ({"reviewed": "yes"}, "reviewed"), ({"date": "2026-13-01"}, "date"),
                           ({"date": "2026-02-30"}, "date"), ({"date": "22/12/2026"}, "date"), ({"version": "1.1"}, "version"),
-                          ({"reviewer": "has spaces in it"}, "reviewer"), ({"flow": "research"}, "flow"), ({"sha256": "ABC"}, "sha256"), ({"sha256": "a" * 63}, "sha256")):
+                          ({"reviewer": "has spaces in it"}, "reviewer"), ({"flow": "research"}, "flow"), ({"sha256": "ABC"}, "sha256"), ({"sha256": "a" * 63}, "sha256"),
+                          ({"author": "two words"}, "author"), ({"prompts": "developer/_system"}, "prompts"), ({"prompts": ""}, "prompts")):
             found = self.found(status(entry(**kw)))
             self.assertEqual(found, [f"{FILE}: entry 1: {field} " + rs.WANT[field]], kw)
 
@@ -104,9 +111,42 @@ class Schema(unittest.TestCase):
         old = {**TREE, FILE: status(entry(sha256=None))}
         self.assertEqual(rs.problems(old, old), [])
         self.assertEqual(rs.problems(old, {**old, FILE: status(entry(sha256=None), entry())}), [])
-        self.assertEqual(self.found(status(entry(sha256=None))), [f"{FILE}: entry 1: a new entry has the sha256 of the content reviewed"])
+        self.assertEqual(self.found(status(entry(sha256=None))), [f"{FILE}: entry 1: a new entry also has author, sha256, prompts"])
         self.assertEqual(rs.problems(old, {**old, FILE: status(entry(sha256=None), entry(sha256=None))}),
-                         [f"{FILE}: entry 2: a new entry has the sha256 of the content reviewed"])
+                         [f"{FILE}: entry 2: a new entry also has author, sha256, prompts"])
+
+    def test_the_reviewer_is_not_the_author(self):
+        for author in ("gpt-6.3-astra", "GPT-6.3-Astra"):
+            self.assertEqual(self.found(status(entry(author=author))), [
+                f"{FILE}: entry 1: the reviewer is the author; a version is reviewed by another model than the one that wrote it"])
+
+    def test_the_prompts_are_those_the_version_names(self):
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "prompt": {"role": "developer", "action": "fix"}}]}
+        doc = brain(v="1.2.0", customProperties={"tamma:flowVersion": "1.2.0", "tamma:catalogSpec": spec})
+        at = lambda n: b"---\nversion: %d\n---\nText" % n
+        tree = {**TREE, "brain/research/1.2.0.json": doc, "prompts/developer/_system.md": at(5), "prompts/developer/fix.md": at(2), FILE: status()}
+        named = lambda text: {**tree, FILE: status(entry(version="1.2.0", of=doc, prompts=text))}
+        good = named("developer/_system@5 developer/fix@2")
+        self.assertEqual(rs.review(tree, good), ([], []))
+        for text in ("none", "developer/fix@2", "developer/_system@5 developer/other@2", "developer/_system@5 developer/fix@3"):
+            self.assertEqual(rs.problems(tree, named(text)),
+                             [f"{FILE}: entry 1: its prompts are not those this flow version names, at a version there has been"], text)
+        # A prompt that changed since is printed and fails nothing, for an entry of this change and for one on main.
+        later = {**good, "prompts/developer/fix.md": at(3)}
+        said = [f"{FILE}: brain/research 1.2.0: prompt developer/fix was version 2 at the review and is now 3"]
+        self.assertEqual(rs.review(tree, later), ([], said))
+        self.assertEqual(rs.review(good, later), ([], said))
+        out = io.StringIO()
+        with unittest.mock.patch.object(rs, "work_tree", return_value=later), contextlib.redirect_stdout(out):
+            self.assertEqual(rs.main(["brain/research", "1.2.0"]), 0)
+        self.assertIn("    prompts: developer/_system@5 developer/fix@3\n", out.getvalue())
+
+    def test_a_withdrawal_and_a_review_after_it(self):
+        self.assertEqual(self.found(status(entry(), withdrawal(), entry())), [])
+        self.assertEqual(self.found(status(withdrawal())), [])
+        self.assertEqual(self.found(status(withdrawal(), withdrawal())), [f"{FILE}: entry 2: the same flow, version and sha256 as entry 1"])
+        self.assertEqual(self.found(status(withdrawal(sha256="1" * 64))),
+                         [f"{FILE}: entry 1: its sha256 is not that of this flow version's content here"])
 
     def test_a_new_entry_is_for_the_content_here(self):
         """A version changed after its review, before it is published: the entry no longer stands, even while it is off."""
@@ -428,6 +468,53 @@ class AlreadyLive(unittest.TestCase):
         other = {**copy, "brain/facts/1.0.1.json": child, "subflows/lock.json": lock(v1_0_0="1.0.0", v1_1_1="1.0.1")}
         self.assertEqual(rs.problems(base, other, past), [missing("brain facts now runs 1.0.1", "brain/facts", "1.0.1", sha(child))])
 
+    def refused(self, base, head, past, *entries):
+        """How many versions are asked for, with these entries on main already."""
+        record = {FILE: status(*entries)}
+        return len(rs.problems({**base, **record}, {**head, **record}, past))
+
+    def test_withdrawn_content_never_comes_back_this_way(self):
+        copy = {**self.base, "brain/research/1.1.1.json": self.back()}
+        old = {"version": "1.0.0", "of": self.old}
+        self.assertEqual(self.refused(self.base, copy, self.past), 0)
+        self.assertEqual(self.refused(self.base, copy, self.past, withdrawal(**old)), 1)
+        self.assertEqual(self.refused(self.base, copy, self.past, entry(**old), withdrawal(**old)), 1)
+        self.assertEqual(self.refused(self.base, copy, self.past, withdrawal(**old), entry(**old)), 0)  # reviewed since
+        # In the same change too, and for the same version pointed back at.
+        self.assertEqual(len(rs.problems(self.base, {**copy, FILE: status(withdrawal(**old))}, self.past)), 1)
+        off = {**self.first, "enabled.json": flags(research=False)}
+        again = [("c" * 40, off), ("a" * 40, self.first)]
+        self.assertEqual(self.refused(off, self.first, again), 0)
+        self.assertEqual(self.refused(off, self.first, again, withdrawal(**old)), 1)
+        # A review from before the withdrawal does not stand, and one after it does.
+        self.assertEqual(self.refused(off, self.first, (), entry(**old), withdrawal(**old)), 1)
+        self.assertEqual(self.refused(off, self.first, (), entry(**old), withdrawal(**old), entry(**old)), 0)
+        self.assertIn(f"{FILE}: brain/research 1.0.0 is withdrawn and still runs",
+                      rs.review(self.first, {**self.first, FILE: status(withdrawal(**old))})[1])
+
+    def test_an_unreviewed_version_only_from_immediately_before(self):
+        third = {**self.base, "brain/research/1.2.0.json": brain(v="1.2.0", steps=["d"])}
+        past = [("c" * 40, third), *self.past]
+        old = {**third, "brain/research/1.2.1.json": self.back().replace(b"1.1.1", b"1.2.1")}
+        bad = {**third, "brain/research/1.2.1.json": brain(v="1.2.1", steps=["a", "c"])}
+        self.assertEqual(self.refused(third, bad, past), 0)  # 1.1.0, live just before 1.2.0
+        self.assertEqual(self.refused(third, old, past), 1)  # 1.0.0, older
+        self.assertEqual(self.refused(third, old, past, entry(version="1.0.0", of=self.old)), 0)  # reviewed: whenever it ran
+        self.assertEqual(self.refused(third, old, past, entry(version="1.0.0", sha256=None)), 1)  # an old entry is none
+        # Switched off in between changes nothing: 1.2.0 ran last, 1.1.0 before it.
+        off = {**third, "enabled.json": flags(research=False)}
+        on = {"enabled.json": flags(research=True)}
+        gap = [("e" * 40, off), ("d" * 40, off), *past]
+        self.assertEqual(self.refused(off, {**off, **on}, gap), 0)
+        self.assertEqual(self.refused(off, {**bad, **on}, gap), 0)
+        self.assertEqual(self.refused(off, {**old, **on}, gap), 1)
+
+    def test_a_state_that_cannot_be_read_ends_immediately_before(self):
+        copy = {**self.base, "brain/research/1.1.1.json": self.back()}
+        broken = [self.past[0], ("c" * 40, {**self.base, "engine-features.json": b"{}"}), self.past[1]]
+        self.assertEqual(self.refused(self.base, copy, broken), 1)
+        self.assertEqual(self.refused(self.base, copy, broken, entry(version="1.0.0", of=self.old)), 0)
+
     def test_another_flows_content_does_not_count(self):
         base = {**self.base, "enabled.json": flags(research=True, other=False)}
         other = self.back().replace(b'"research"', b'"other"')
@@ -624,11 +711,14 @@ class InTheCheck(unittest.TestCase):
         self.assertEqual(rs.problems(base, head), [missing("brain research now runs 1.2.0", "brain/research", "1.2.0", sha(data))])
         self.assertEqual(rs.problems(base, {**head, FILE: status(entry(sha256=None), entry(version="1.2.0", of=data))}), [])
 
-    def test_the_hash_a_reviewer_records(self):
+    def test_what_an_entry_needs_is_printed(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(rs.main(["brain/research", "1.1.0"]), 0)
-        self.assertEqual(out.getvalue(), sha((ROOT / "brain/research/1.1.0.json").read_bytes()) + "\n")
+        made = out.getvalue().replace("<the model that reviewed it>", "a").replace("<the model that wrote it>", "b")
+        self.assertIn(f"    sha256: {sha((ROOT / 'brain/research/1.1.0.json').read_bytes())}\n", made)
+        tree = cr.work_tree(ROOT)
+        self.assertEqual(rs.problems(tree, {**tree, FILE: tree[FILE] + made.encode()}), [])  # paste, name both, done
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(rs.main(["brain/research", "99.0.0"]), 1)
 

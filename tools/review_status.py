@@ -1,7 +1,7 @@
 """review/status.yaml: the record of flow reviews. It says only which flow version was reviewed, its exact content, by
 which model, and when; nothing else, no grades, findings, notes or links.
 
-  review_status.py <tier>/<id> <version>    print the sha256 an entry for that version records
+  review_status.py <tier>/<id> <version>    print the entry a review of that version adds, but for who
 
     schema: tamma.flow-reviews.v1
     reviews:
@@ -9,7 +9,14 @@ which model, and when; nothing else, no grades, findings, notes or links.
         version: 1.1.0
         reviewed: true
         reviewer: gpt-6.3-astra
+        author: claude-opus-5-6
         date: 2026-12-22
+        sha256: 6d5f...
+        prompts: researcher/_system@5 researcher/investigate-code@2
+      - flow: brain/research
+        version: 1.1.0
+        withdrawn: true
+        date: 2026-12-24
         sha256: 6d5f...
 
 `reviews: []` when there are none. `flow` is <tier>/<id>: a Full, shared or Local flow id, or a Lite workflow id
@@ -17,13 +24,20 @@ which model, and when; nothing else, no grades, findings, notes or links.
 playbook's own `version` inside a pack for Lite. `sha256` is of the content reviewed: the version file's bytes for
 Full, shared and Local, as in the signed index. For Lite it is of the playbook alone, its object in the pack as JSON
 with sorted keys and no spaces (playbook_sha256): a pack is published whole, and with the pack file's hash every
-playbook in it would need a new review each time one changed. The pack's shared `orc` is not in it. The check
+playbook in it would need a new review each time one changed. The pack's shared `orc` is not in it.
+`prompts` is each prompt the version's steps name, with its role's _system, at the version the review saw, or `none`.
+`reviewer` and `author` are the models that reviewed and wrote the version. That is a record and no proof: the check
+refuses an entry where they are the same, and cannot tell who really did either.
+
+The second kind of entry withdraws a version, pulled for a problem. Of the entries for the same content the last one
+counts: a withdrawal ends a review before it, and only a review after it lets the version run again. The check
 (tools/check.py) holds the file to:
 
-1. The schema, exactly: each entry has those keys and nothing else; the flow and version are here; the date is a real
-   date; one entry per flow, version and sha256. Entries from before `sha256` have none: they stay as history, and
-   count for nothing in rule 2. An entry this change adds has one, and it is that of the content here: a version
-   changed after its review, before it is published, needs a new one.
+1. The schema, exactly: each entry has the keys of one of the two kinds and nothing else; the flow and version are
+   here; the date is a real date; no two reviews, or withdrawals, of the same content in a row. Entries from before
+   `author`, `sha256` and `prompts` lack them: they stay as history, and count for nothing in rule 2. An entry this
+   change adds is whole, its sha256 is that of the content here (a version changed after its review, before it is
+   published, needs a new one), and its prompts are those the version names. A prompt that changed since is a note.
 2. Nothing runs unreviewed: each version that a change makes active has an entry, reviewed true, with the sha256 of
    its content. Active is what deploy's index says (deploy.build_flows), of the flows that are on in enabled.json, so
    it does not matter what the change is: a flag turned on or removed, a new flow or a new version, a pin, a
@@ -38,10 +52,10 @@ playbook in it would need a new review each time one changed. The pack's shared 
    earlier one's (unmarked: without the version numbers and tamma:rollbackOf). The check works out what was live by
    itself (already_live, history): that very content ran, by `active` above, at a commit main has been at. What a file
    says of itself, tamma:rollbackOf too, counts for nothing. A note says "same content as x.y.z".
+   Two limits: content that is withdrawn never comes back this way, in no copy either; and a version with no whole
+   review entry only when it was live immediately before the one that is live now, or was the last one live.
 3. Append-only: the base's entries are the first ones of the change, in order and unchanged. The switch from the
    old Lawh tracker (schema_version 2 with jobs) is the one exception; any other base it can't read fails.
-
-That the reviewer is not the author's model is not checked: no file here says which model wrote a version.
 
 A flow/* branch may not change the file (check.py's beyond_a_publish), so it can publish a version that is off or held,
 and not one that would be active at once: that one goes through another branch, with its entry. Messages name the
@@ -61,20 +75,27 @@ import bump
 import deploy
 import enabled
 import features
+import prompts
 import subflows
 from layout import FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, clean_env, git, semver, sha256, work_tree
 
 FILE = "review/status.yaml"
 SCHEMA = "tamma.flow-reviews.v1"
-KEYS = ("flow", "version", "reviewed", "reviewer", "date")
-HASH = "sha256"  # every entry but those from before it
+HASH = "sha256"
+KEYS = ("flow", "version", "reviewed", "reviewer", "author", "date", HASH, "prompts")
+WITHDRAWAL = ("flow", "version", "withdrawn", "date", HASH)
+OLD = ("flow", "version", "reviewed", "reviewer", "date")  # an entry from before the rest: history only
 TIERS = ("brain", "lite", "shared", "local")
+PROMPT = r"[a-z_]+/[a-z0-9_-]+@[1-9][0-9]*"
 WANT = {
     "flow": "is <tier>/<id>, the tier one of " + ", ".join(TIERS),
     "version": "is major.minor.patch",
     "reviewed": "is true",
     "reviewer": "is a model id: letters, digits and . _ : -, at most 64",
+    "author": "is a model id: letters, digits and . _ : -, at most 64",
+    "withdrawn": "is true",
     "date": "is a real date, YYYY-MM-DD",
+    "prompts": "is <role>/<action>@<version>, one space between two, or none",
     HASH: "is 64 lowercase hex digits",
 }
 VALID = {
@@ -82,6 +103,9 @@ VALID = {
     "version": re.compile(VERSION),
     "reviewed": re.compile(r"true"),
     "reviewer": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"),
+    "author": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"),
+    "withdrawn": re.compile(r"true"),
+    "prompts": re.compile(rf"none|{PROMPT}(?: {PROMPT})*"),
     "date": re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}"),
     HASH: re.compile(r"[0-9a-f]{64}"),
 }
@@ -126,9 +150,11 @@ def parse(data: bytes) -> list[dict[str, str]]:
 
 def entry_problems(i: int, e: dict[str, str]) -> list[str]:
     at = f"{FILE}: entry {i + 1}"
-    if set(e) - {HASH} != set(KEYS):
-        return [f"{at}: has exactly the keys {', '.join((*KEYS, HASH))}"]
-    out = [f"{at}: {k} {WANT[k]}" for k in (*KEYS, HASH) if k in e and not VALID[k].fullmatch(e[k])]
+    if set(e) not in (set(KEYS), set(WITHDRAWAL), set(OLD), {*OLD, HASH}):
+        return [f"{at}: has exactly the keys {', '.join(KEYS)}, or to withdraw a version {', '.join(WITHDRAWAL)}"]
+    out = [f"{at}: {k} {WANT[k]}" for k in WANT if k in e and not VALID[k].fullmatch(e[k])]
+    if not out and "author" in e and e["author"].casefold() == e["reviewer"].casefold():
+        out.append(f"{at}: the reviewer is the author; a version is reviewed by another model than the one that wrote it")
     if not out:
         try:
             datetime.date.fromisoformat(e["date"])
@@ -178,6 +204,32 @@ def ids(tree: Tree, target: str) -> set[str]:
     if target == "lite":
         return {w for w, _ in lite_versions(tree) if isinstance(w, str)}
     return {m[2] for m in map(FLOW_PATH.fullmatch, tree) if m and m[1] in enabled.TARGETS[target]}
+
+
+def prompts_of(tree: Tree, flow: str, version: str, digest: str) -> dict[str, int]:
+    """{<role>/<action>: its version here} of each prompt a flow version's steps name, with its role's _system, which
+    the engines send too."""
+    tier, fid = flow.split("/", 1)
+    try:
+        if tier == "lite":
+            doc = {"workflows": [w for p in tree if (m := FLOW_PATH.fullmatch(p)) and m[1] == "lite" for w in playbooks(tree[p])
+                                 if w.get("workflow_id") == fid and playbook_sha256(w) == digest][:1]}
+        else:
+            doc = json.loads(tree[f"{flow}/{version}.json"])
+        refs = [r for r in prompts.stage_prompts(tier, doc) if r]
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return {}  # check.py says what is wrong with it
+    out = {}
+    for role, action in sorted({r for ref in refs for r in ((ref[0], prompts.SYSTEM), ref)}):
+        try:
+            out[f"{role}/{action}"] = prompts.parse(tree[prompts.prompt_file(role, action)])[0]["version"]
+        except (KeyError, prompts.Invalid):
+            out[f"{role}/{action}"] = 0  # prompts.problems says so
+    return out
+
+
+def prompt_versions(text: str) -> dict[str, int]:
+    return {} if text == "none" else {name: int(v) for name, v in (p.split("@") for p in text.split(" "))}
 
 
 Version = tuple[str, str, str]  # <tier>/<id>, version, sha256 of its content
@@ -322,35 +374,59 @@ def history(root: Path, rev: str) -> Iterator[tuple[str, Tree]]:
         yield commit, {p: blobs[b] for p, b in files.items()}
 
 
-def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterable[tuple[str, Tree]]) -> dict[Version, Live]:
-    """For each wanted version of `head` whose content already ran: which version it ran as, and where. `past` is
-    main's own states, newest first (history). A state from before enabled.json or the pins is left out: every flow would
-    read as on in it. So is one whose index can't be built. What only another Desktop than the pinned one could pick
-    (picks) was not live. A copy's children need no rule of their own: each version it starts runs too, so it is
-    `wanted` itself unless it ran already."""
+def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterable[tuple[str, Tree]],
+                 entries: list[dict[str, str]] = ()) -> dict[Version, Live]:
+    """For each wanted version of `head` whose content already ran and may come back without a review: which version it
+    ran as, and where. `past` is main's own states, newest first (history).
+
+    - Content that is withdrawn (`entries`), under whatever version, may not.
+    - Content with a whole review entry may, whenever it ran.
+    - Any other only from the last two different sets of versions the flow ran: what runs now, or ran last if it is off,
+      and what ran immediately before that.
+
+    A state from before enabled.json or the pins is left out: every flow would read as on in it. So is one whose index
+    can't be built; what ran there is not known, so nothing older counts as immediately before. What only another
+    Desktop than the pinned one could pick (picks) was not live. A copy's children need no rule of their own: each
+    version it starts runs too, so it is `wanted` itself unless it ran already."""
+    done, pulled = reviewed(entries), withdrawn(entries)
     waiting: dict[Version, set[Version]] = {}
+    stands: dict[Version, bool] = {}  # its content has a whole review
+    texts: dict[Version, str] = {}
     for v in wanted:
-        text = contents(head, v[0]).get(v[1:])
-        same = {(v[0], *k) for k, c in contents(base, v[0]).items() if c == text}  # nothing published goes away
-        if text is not None and same:
-            waiting[v] = same
+        here = {(v[0], *k): c for k, c in contents(base, v[0]).items()}  # nothing published goes away
+        now = {(v[0], *k): c for k, c in contents(head, v[0]).items()}
+        text = now.get(v)
+        same = {k for k, c in here.items() if c == text}
+        if text is not None and same and not any(now.get(p) == text for p in pulled):
+            waiting[v], stands[v] = same, bool(same & done)
+            texts.update(here)
     found: dict[Version, Live] = {}
     if not waiting:
         return found
+    sets: dict[str, list[set[str]]] = {}  # flow: the different contents it ran, newest first
+    unknown: set[str] = set()  # targets with a state that can't be read
     for commit, tree in past:
-        if enabled.FILE not in tree or features.REGISTRY not in tree:
-            continue
-        ran: dict[str, set[Version]] = {}
-        for v, same in list(waiting.items()):
+        ran: dict[str, dict[str, set[Version]] | None] = {}
+        for v in list(waiting):
             tier, fid = v[0].split("/", 1)
             target = enabled.target_of((tier,))
             if target not in ran:
                 try:
-                    ran[target] = set().union(*active(tree, target, enabled.read(tree), could=False).values())
+                    known = enabled.FILE in tree and features.REGISTRY in tree
+                    ran[target] = active(tree, target, enabled.read(tree), could=False) if known else None
                 except (*UNBUILDABLE, enabled.Invalid):
-                    ran[target] = set()
-            if hit := same & ran[target]:
+                    ran[target] = None
+                if ran[target] is None:
+                    unknown.add(target)
+            live = (ran[target] or {}).get(fid, set())
+            seen = sets.setdefault(v[0], [])
+            if live and (now := {texts.get(x, "") for x in live}) != (seen[-1] if seen else None):
+                seen.append(now)
+            recent = len(seen) <= 2 and target not in unknown
+            hit = waiting[v] & live
+            if hit and (stands[v] or recent):
                 found[v] = max((h[1] for h in hit), key=semver), commit
+            if v in found or not (stands[v] or recent):
                 del waiting[v]
         if not waiting:
             break
@@ -393,9 +469,18 @@ def adds_own_flag_off(branch: str, base: Tree, head: Tree) -> bool:
         {t: d for t, d in rest.items() if d} == {t: d for t, d in before.items() if d}
 
 
-def reviewed(entries: list[dict[str, str]]) -> set[Version]:
-    """The content each entry says was reviewed. An entry without a sha256 says it of none (tools/flow_pages.py too)."""
-    return {(e.get("flow"), e.get("version"), e[HASH]) for e in entries if e.get("reviewed") == "true" and HASH in e}
+def last_entries(entries: Iterable[dict[str, str]]) -> dict[Version, dict[str, str]]:
+    """The last entry of each content that is a whole review or a withdrawal: the one that counts."""
+    return {(e["flow"], e["version"], e[HASH]): e for e in entries if set(e) in (set(KEYS), set(WITHDRAWAL))}
+
+
+def reviewed(entries: Iterable[dict[str, str]]) -> set[Version]:
+    """The content that a review stands for. An old entry, without every key, says it of none (tools/flow_pages.py too)."""
+    return {v for v, e in last_entries(entries).items() if e.get("reviewed") == "true"}
+
+
+def withdrawn(entries: Iterable[dict[str, str]]) -> set[Version]:
+    return {v for v, e in last_entries(entries).items() if "withdrawn" in e}
 
 
 def before_hashes(entries: list[dict[str, str]]) -> dict[tuple[str, str], str]:
@@ -413,7 +498,7 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
     except Invalid as e:
         return [f"{FILE}: {e}"], []
     out: list[str] = []
-    seen: dict[tuple, int] = {}
+    seen: dict[tuple, tuple[int, set]] = {}  # the last entry of each content, and its keys
     for i, e in enumerate(entries):
         wrong = entry_problems(i, e)
         out += wrong
@@ -422,9 +507,9 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
         if not hashes(head, e["flow"], e["version"]):
             out.append(f"{FILE}: entry {i + 1}: no flow version here has this flow and version")
         key = (e["flow"], e["version"], e.get(HASH))
-        if key in seen and HASH in e:
-            out.append(f"{FILE}: entry {i + 1}: the same flow, version and {HASH} as entry {seen[key] + 1}")
-        seen.setdefault(key, i)
+        if HASH in e and key in seen and seen[key][1] == set(e):
+            out.append(f"{FILE}: entry {i + 1}: the same flow, version and {HASH} as entry {seen[key][0] + 1}")
+        seen[key] = i, set(e)
 
     # Append-only: the base's entries are the head's first ones, in order and unchanged.
     old = None
@@ -444,16 +529,23 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
         if entry_problems(i, e):
             continue
         here = hashes(head, e["flow"], e["version"])
-        if HASH not in e:
-            out.append(f"{FILE}: entry {i + 1}: a new entry has the {HASH} of the content reviewed")
+        lacks = [k for k in KEYS if k not in e]
+        if "withdrawn" not in e and lacks:
+            out.append(f"{FILE}: entry {i + 1}: a new entry also has {', '.join(lacks)}")
         elif here and e[HASH] not in here:
             out.append(f"{FILE}: entry {i + 1}: its {HASH} is not that of this flow version's content here")
+        elif here and "prompts" in e:
+            named, now_at = prompt_versions(e["prompts"]), prompts_of(head, e["flow"], e["version"], e[HASH])
+            if named.keys() != now_at.keys() or any(v > now_at[p] for p, v in named.items()):
+                out.append(f"{FILE}: entry {i + 1}: its prompts are not those this flow version names, at a version there has been")
 
+    entries = [e for i, e in enumerate(entries) if not entry_problems(i, e)]  # what is wrong with the others is said
     done = reviewed(entries)
     try:
         before, now = enabled.read(base), enabled.read(head)
     except enabled.Invalid:
         return out, []  # enabled.problems says what is wrong with it
+    running: set[Version] = set()
     asks: list[tuple[str, Version, bool]] = []  # why, the version, whether it is still held
     for target in enabled.TARGETS:
         try:
@@ -461,6 +553,7 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
         except UNBUILDABLE:
             out.append(f"{FILE}: what this change makes active for {target} can't be told: the index can't be built")
             continue
+        running |= set().union(*runs.values())
         had = ids(base, target)
         for fid in sorted(ids(head, target)):
             if not flag(now, target, fid):
@@ -478,8 +571,15 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
                 asks.append((why, (flow, version, digest), False))
             asks += [(f"{target} {fid} {v[1]} is held back", v, True) for v in last - need - runs.get(fid, set()) - done
                      if v[2] not in hashes(base, *v[:2])]
-    lived = already_live(base, head, [v for _, v, _ in asks], past)
-    notes: list[str] = []
+    lived = already_live(base, head, [v for _, v, _ in asks], past, entries)
+    pulled = withdrawn(entries)
+    notes = [f"{FILE}: {flow} {version} is withdrawn and still runs" for flow, version, digest in sorted(pulled & running)]
+    for (flow, version, digest), e in last_entries(entries).items():
+        if "prompts" in e and (flow, version, digest) in done:
+            now_at = prompts_of(head, flow, version, digest)
+            for name, was in prompt_versions(e["prompts"]).items():
+                if now_at.get(name, was) != was:
+                    notes.append(f"{FILE}: {flow} {version}: prompt {name} was version {was} at the review and is now {now_at[name]}")
     for why, v, held in asks:
         flow, version, digest = v
         if v in lived:
@@ -487,7 +587,8 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
         elif held:
             notes.append(f"{FILE}: {why}; the change that makes it active fails without an entry with its {HASH} {digest}")
         else:
-            out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {flow} {version} with {HASH} {digest}")
+            out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {flow} {version} with {HASH} {digest}"
+                       + (" since it was withdrawn" if v in pulled else ""))
     return out, notes
 
 
@@ -500,9 +601,12 @@ def main(argv: list[str] | None = None) -> int:
     if len(argv) != 2 or not VALID["flow"].fullmatch(argv[0]):
         print("usage: review_status.py <tier>/<id> <version>", file=sys.stderr)
         return 2
-    found = sorted(hashes(work_tree(ROOT), *argv))
+    tree = work_tree(ROOT)
+    found = sorted(hashes(tree, *argv))
     for digest in found:
-        print(digest)
+        saw = " ".join(f"{p}@{v}" for p, v in prompts_of(tree, *argv, digest).items()) or "none"
+        print(f"  - flow: {argv[0]}\n    version: {argv[1]}\n    reviewed: true\n    reviewer: <the model that reviewed it>\n"
+              f"    author: <the model that wrote it>\n    date: {datetime.date.today()}\n    {HASH}: {digest}\n    prompts: {saw}")
     if len(found) != 1:
         print(f"{' '.join(argv)}: " + ("no such flow version here" if not found else
                                        "its content differs between packs: an entry is for one of them"), file=sys.stderr)
