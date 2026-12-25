@@ -752,7 +752,7 @@ class Paths(unittest.TestCase):
         self.assertEqual(svg.count('<path class="head"'), 6)
         self.assertIn("no (max 2) · no after 2, retry → draft", svg)
         self.assertIn("Send back → draft", svg)
-        self.assertIn("failed: asks you, the Orchestrator may", svg)
+        self.assertIn("failed ? asks you the Orchestrator may answer", _shown(svg))
         self.assertNotIn("<store>", svg)
 
     def test_a_jump_inside_an_ask_or_after_a_limit_is_drawn_and_named(self) -> None:
@@ -765,9 +765,8 @@ class Paths(unittest.TestCase):
                   {"stage_id": "report"}]
         svg = FRP.flow_svg(stages, {})
         texts = _shown(svg)
-        # Named in the box, with where each choice goes; a retry of the step itself has no target.
-        self.assertIn("failed: asks you (retry · undo→restore ·", texts)
-        self.assertIn("skip→report)", texts)
+        # A tree in the box: the question, then each choice and where it leads.
+        self.assertIn("failed ? asks you retry ↻ this step again undo ↓ 3. restore skip ↓ 4. report", texts)
         # The jump to a step of the work is an arrow too; the jumps to the report are only named.
         self.assertIn("failed, undo → restore", svg)
         self.assertNotIn("skip → report", svg)
@@ -776,7 +775,7 @@ class Paths(unittest.TestCase):
             {"stage_id": "c"}, {"stage_id": "d"}]
         svg = FRP.flow_svg(limit, {"r": {"max": 2}})
         texts = _shown(svg)
-        self.assertIn("no after 2: asks you (drop→d)", texts)
+        self.assertIn("no after 2 ? asks you drop ↓ 4. d", texts)
         self.assertIn("no after 2, drop → d", svg)
 
     def test_the_diagram_marks_undo_steps_and_steps_no_arrow_enters(self) -> None:
@@ -809,7 +808,7 @@ class Paths(unittest.TestCase):
         ElementTree.fromstring(svg)
         # open jumps over the undo stage; the undo stage ends escalated, with no arrow to the next one.
         self.assertIn("done → report", svg)
-        self.assertIn("done: ends escalated", svg)
+        self.assertIn("done ■ ends escalated", _shown(svg))
         self.assertEqual(svg.count('<path class="head"'), 2)
 
 

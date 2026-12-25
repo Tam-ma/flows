@@ -341,7 +341,7 @@ def decision(name: str) -> dict:
 
 HOW = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines on the right: it jumps ahead. "
        "Dashed lines on the left: it goes back. Each line says which answer takes it. A thick rounded box is an approval. "
-       "Inside a box: where it asks what to do (with the choices, and the step each choice goes to), retries or ends. "
+       "Inside a box is a tree of everything else that step can do: <b>?</b> is a question, with each choice under it; a chip says where an answer leads (\u21bb the same step again, \u2191 back, \u2193 on, \u25a0 the end). "
        "<i>failed</i>: the step failed. <i>blocked</i>: it cannot go on. <i>denied</i>: an action was refused. "
        "<i>revise</i>: the review sends it back. <i>escalated</i>, <i>halted</i>: the shared flow did not finish. "
        "<i>pass</i>: the step is done. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a choice. "
@@ -350,9 +350,7 @@ HOW = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines 
 
 HOW_DRAWN = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines on the right: it jumps ahead. "
              "Dashed lines on the left: it goes back. Each line says what leads there. A thick rounded box is an approval. "
-             "Inside a box: where it asks what to do (with the choices, and the step each choice goes to), where the run "
-             "ends, and what is wrong (<b>Bug</b>). <i>max 2</i>: at most 2 times, then the line in the box that starts "
-             "with the same words. <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. "
+             "Inside a box is a tree of everything else that step can do: <b>?</b> is a question, with each choice under it; a chip says where an answer leads (\u21bb the same step again, \u2191 back, \u2193 on, \u25a0 the end). Red lines of text say what is wrong (<b>Bug</b>). <i>max 2</i>: at most 2 times, then what the tree says after that many. <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. "
              "<i>halted</i>: it was stopped or ran out of time. <i>not_delivered</i>: nothing was committed or applied, for "
              "example because you said no. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a "
              "choice; a line that starts with <b>In the app</b> says what is different in today’s app, and <b>Known problem, being "
