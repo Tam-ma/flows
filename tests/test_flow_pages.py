@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -53,6 +54,88 @@ class FlowPagesTest(unittest.TestCase):
                 self.assertEqual(read(fid).count(flow_pages.WHO_APPROVES), approvals, fid)
                 self.assertIn(".fd svg{width:100%;height:auto}}</style>", read(fid), fid)
                 self.assertNotRegex(read(fid), r"\nsvg path\{", fid)
+
+
+class DrawnPagesTest(unittest.TestCase):
+    """A flow whose order is in engine code has a page too, made from its drawings in review/drawn."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.out.cleanup)
+        flow_pages.main(["--out", cls.out.name])
+        root = Path(flow_pages.ROOT)
+        cls.drawn = {}
+        for f in sorted((root / "review" / "drawn").glob("*/*.json")):
+            cls.drawn.setdefault(f.parent.name, {})[f.stem] = json.loads(f.read_text(encoding="utf-8"))
+        cls.pages = {fid: (Path(cls.out.name) / f"flow-{fid}" / "up" / "index.html").read_text(encoding="utf-8")
+                     for fid in cls.drawn}
+
+    def test_a_page_has_the_same_decision_and_summary_as_the_others(self):
+        for fid in self.drawn:
+            with self.subTest(fid):
+                name = flow_pages.DRAWN_LEAD[fid]["name"]
+                folder = Path(self.out.name) / f"flow-{fid}"
+                self.assertEqual(json.loads((folder / "decisions.json").read_text(encoding="utf-8")), [flow_pages.decision(name)])
+                self.assertEqual(json.loads((folder / "meta.json").read_text(encoding="utf-8")),
+                                 {"title": "Flow: " + name, "summary": flow_pages.DRAWN_LEAD[fid]["lead"]})
+
+    def test_no_flow_has_two_pages(self):
+        self.assertFalse(set(flow_pages.LEAD) & set(flow_pages.DRAWN_LEAD))
+        self.assertEqual(set(self.drawn), set(flow_pages.DRAWN_LEAD))
+
+    def test_every_drawn_version_has_its_diagram_and_says_where_it_comes_from(self):
+        for fid, versions in self.drawn.items():
+            with self.subTest(fid):
+                page = self.pages[fid]
+                self.assertEqual(page.count('class="flow-diagram"'), len(versions))
+                for version, d in versions.items():
+                    said = (f"Drawn from the engine code, {version}, {d['drawn_from']['repo']} "
+                            f"{d['drawn_from']['commit']}; not generated")
+                    self.assertIn(said, page)
+                    self.assertLess(page.index(said), page.index("<svg"), "at the top, before any diagram")
+                    self.assertIn(f'id="version-{version}"', page)
+                    for stage in d["stages"]:
+                        self.assertIn(f'id="step-{version}-{stage["stage_id"]}"', page)
+
+    def test_a_page_says_which_version_is_live(self):
+        for fid, versions in self.drawn.items():
+            with self.subTest(fid):
+                live = [v for v, d in versions.items() if d["live"]]
+                self.assertIn(f"<dt>Live version</dt><dd>{live[0]}" if live else "<dt>Live version</dt><dd>None: the flow’s switch is off", self.pages[fid])
+
+    def test_a_flow_switched_off_since_it_was_drawn_is_not_called_live(self):
+        self.assertEqual(flow_pages.live_line({"1.0.0": {"live": True}}, on=False), "None: the flow’s switch is off.")
+        self.assertEqual(flow_pages.live_line({"1.0.0": {"live": True}}, on=True), "1.0.0")
+        self.assertIn("Not known", flow_pages.live_line({"1.0.0": {"live": False, "switched_off": True}}, on=True))
+
+    def test_only_the_approvals_of_the_person_say_who_answers(self):
+        for fid, versions in self.drawn.items():
+            with self.subTest(fid):
+                gates = sum(s["kind"] == "gate" for d in versions.values() for s in d["stages"])
+                self.assertEqual(self.pages[fid].count(flow_pages.WHO_APPROVES), gates)
+
+    def test_every_bug_is_told_beside_its_step_too(self):
+        for fid, versions in self.drawn.items():
+            text = self.pages[fid]
+            for d in versions.values():
+                for note in (n for s in d["stages"] for n in s.get("notes", ()) if n.startswith("Bug:")):
+                    self.assertIn(f"<li>{flow_pages.E(note)}</li>", text)
+
+    def test_the_orchestrator_is_named_only_with_the_choices_it_may_pick(self):
+        page = self.pages["desktop-debug"]
+        self.assertIn("<b>Blocked</b>: Ask you (the Orchestrator may answer only with retry): <ul>", page)
+        self.assertIn("<b>Same result right after your answer</b>: Ask you: <ul>", page)
+        self.assertNotIn("the Orchestrator may answer [", page)
+
+    def test_a_page_stands_alone_with_unique_ids_and_links_that_work(self):
+        for fid, page in self.pages.items():
+            with self.subTest(fid):
+                ids = re.findall(r'\bid="([^"]+)"', page)
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertLessEqual(set(re.findall(r'href="#([^"]+)"', page)) | set(re.findall(r"url\(#([^)]+)\)", page)), set(ids))
+                self.assertNotRegex(page, r'(src|href)="(?!#)')
+                self.assertNotIn("GWpx", page)
 
 
 if __name__ == "__main__":

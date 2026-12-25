@@ -41,17 +41,28 @@ class DrawnFlows(unittest.TestCase):
     def setUpClass(cls):
         cls.flows = {path: json.loads(path.read_text(encoding="utf-8")) for path in DRAWN}
 
-    def test_there_are_some(self):
-        self.assertTrue(self.flows)
+    def test_every_full_flow_whose_order_is_in_code_is_drawn(self):
+        """The newest version of a flow without a step list in its file."""
+        coded = set()
+        for folder in (ROOT / "brain").iterdir():
+            if folder.is_dir() and folder.name.startswith(("desktop-", "git-commit-push", "repo-hygiene")):
+                newest = max(folder.glob("*.json"), key=lambda f: [int(n) for n in f.stem.split(".")])
+                if "tamma:catalogSpec" not in json.loads(newest.read_text(encoding="utf-8"))["customProperties"]:
+                    coded.add(folder.name)
+        self.assertEqual(coded, {flow["flow"] for flow in self.flows.values()})
 
     def test_names_what_it_draws(self):
-        live = {}
+        live, off = {}, {}
         for path, flow in self.flows.items():
             with self.subTest(f"{path.parent.name}/{path.stem}"):
                 self.assertEqual((path.parent.name, path.stem), (flow["flow"], flow["version"]))
                 self.assertRegex(flow["drawn_from"]["commit"], r"^[0-9a-f]{40}$")
                 live[flow["flow"]] = live.get(flow["flow"], 0) + flow["live"]
-        self.assertEqual({1}, set(live.values()), "one live version of each flow")
+                off.setdefault(flow["flow"], set()).add(flow.get("switched_off", False))
+        for flow, n in live.items():
+            with self.subTest(flow):
+                self.assertEqual({n == 0}, off[flow], "one live version, or the flow was switched off when it was drawn")
+                self.assertLessEqual(n, 1)
 
     def test_renders_with_every_stage(self):
         review = _flow_review()
