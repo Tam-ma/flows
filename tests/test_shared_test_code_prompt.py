@@ -4,9 +4,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SENTENCE = ("Leave an existing test file's shared code as it is: put a new helper, constant or hook inside the new test "
-            "that uses it, or put the new tests and their helper together in a new test file that the project's test "
-            "command runs.")
+SENTENCE = ("Leave the shared code of an existing test file or inline test module as it is: give a new test its own helpers, "
+            "constants and setup inside the test itself, or put the new tests and their helpers together in a new test "
+            "file that the project's test command runs.")
 
 
 class SharedTestCode(unittest.TestCase):
