@@ -522,10 +522,27 @@ entry, whatever made it active:
   releases it fails without the entry;
 - a pin or a feature in `engine-features.json` that lets a held version in. `research` 1.2.0, for example, is on and
   waits for `routes`: the change that marks `routes` as in the pinned Desktop fails without a review of 1.2.0;
-- anything that makes an older version active again, such as a pin that moves back or a flow closed that the newer version starts.
+- anything else that makes a version active, such as closing a flow that the newer version starts.
 
-For shared and Local flows, the version the pinned Desktop picks counts as well as the index's `active`. So does the
-exact version of a flow that an active version's `sub_flow` stage pins. What already ran, unchanged, asks for nothing.
+Which versions run is wider than the index's `active`:
+
+- every version some Desktop from the floor up would pick counts. A shared or Local version therefore needs its entry
+  when it is published, also when its `min_desktop` is a release still to come. For Full, an older Desktop that lacks a
+  feature is given an older version, and that one counts too;
+- so does each version that one of these starts: the exact pin of a `sub_flow` stage, and for a flow only named in
+  `requires.flows` the newest version in range, in the caller's pool.
+
+What already ran, unchanged, asks for nothing.
+
+**An urgent way back needs no entry.** Content that was already live passes: the same version active again (a flag, a
+pin or a feature pointed back), or a new version whose content is an earlier one's, without `version`,
+`tamma:flowVersion` and `tamma:rollbackOf`. Each version of another flow that it starts must have run already too, or be
+reviewed. The check then prints `same content as x.y.z`, with the commit. One changed step is other content,
+and needs a review. The check finds out itself what was live: it goes through the commits `main` has been at (first
+parents, so never a state inside a merged branch), builds each one's index as above, and looks for that content among the
+versions that ran there of the flows that were on. `tamma:rollbackOf` proves nothing here. States from before `enabled.json`
+and the pins, or whose index can't be built by today's rules, don't count. It reads what `main` said, not whether that
+commit's deploy succeeded.
 
 **A change after the review.** A version can change until it is published. An entry is only for the content it was
 written for, so after a change the check fails until a review of the new content is recorded (change the entry the pull
@@ -533,10 +550,17 @@ request itself adds: only those on `main` are fixed).
 
 **`flow/*` branches** can't change the file. So one can publish a version of a flow that is off, or a version that is
 still held, but not a version that would be active at once: that version goes through another branch, with its entry in
-the same pull request. There is no exception for the flow editor.
+the same pull request. There is no exception for the flow editor. A copy of a version that was live needs no entry, so
+a `flow/*` branch can publish one.
 
-**What it does not check:** that the reviewer is another model than the author (nothing here records who wrote a
-version), and the prompts a version names, which can change after its review.
+**What it does not check:**
+
+- that the reviewer is another model than the author: nothing here records who wrote a version;
+- the prompts a version names, and a Lite pack's `orc`, which can change after its review;
+- a flow that a shared, Local or Lite flow starts while that flow is off: it isn't counted as running;
+- an older version that a product falls back to because it can't load the newer one, or because a Full cell or Lite
+  gateway runs an older engine than the pin. No lowest engine is recorded for those, so covering it would ask a review
+  of every superseded version each time a flow is switched on.
 
 ### Switching on: the keys a flow makes Desktop run
 

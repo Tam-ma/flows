@@ -27,11 +27,17 @@ playbook in it would need a new review each time one changed. The pack's shared 
 2. Nothing runs unreviewed: each version that a change makes active has an entry, reviewed true, with the sha256 of
    its content. Active is what deploy's index says (deploy.build_flows), of the flows that are on in enabled.json, so
    it does not matter what the change is: a flag turned on or removed, a new flow or a new version, a pin, a
-   feature or an off flow that held a version back. The pinned Desktop's choice among shared and local versions counts
-   (it can be newer than `active`), and so does the exact version an active one's sub_flow stage pins. An opened or new
+   feature or an off flow that held a version back. Every version some Desktop from the floor up would pick counts
+   (picks), so a shared or local version counts once it is published, and so does each version an active one starts
+   (active). Not counted: a version a product falls back to because it can't load a newer one. An opened or new
    flow whose versions are all held needs its newest one reviewed. What was active on the base with the same
    content asks for nothing. A new version of an open flow that is still held is a note: the change that releases it
    fails without its entry.
+   One thing passes without an entry, so that an urgent way back never waits for a review: content that was already
+   live. It is the same version again (a flag, pin or feature pointed back), or a new version whose content is an
+   earlier one's (unmarked: without the version numbers and tamma:rollbackOf). The check works out what was live by
+   itself (already_live, history): that very content ran, by `active` above, at a commit main has been at. What a file
+   says of itself, tamma:rollbackOf too, counts for nothing. A note says "same content as x.y.z".
 3. Append-only: the base's entries are the first ones of the change, in order and unchanged. The switch from the
    old Lawh tracker (schema_version 2 with jobs) is the one exception; any other base it can't read fails.
 
@@ -46,13 +52,17 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import subprocess
 import sys
+from collections.abc import Iterable, Iterator
+from pathlib import Path
 
+import bump
 import deploy
 import enabled
 import features
 import subflows
-from layout import FLOW_PATH, ID, ROOT, VERSION, Tree, semver, sha256, work_tree
+from layout import FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, clean_env, git, semver, sha256, work_tree
 
 FILE = "review/status.yaml"
 SCHEMA = "tamma.flow-reviews.v1"
@@ -173,8 +183,39 @@ def ids(tree: Tree, target: str) -> set[str]:
 Version = tuple[str, str, str]  # <tier>/<id>, version, sha256 of its content
 
 
-def active(tree: Tree, target: str, flags: dict) -> dict[str, set[Version]]:
-    """{flow or Lite workflow id: the versions of it that run} for each one that is on, by the index deploy would build.
+def picks(target: str, entry: dict, reg: dict, could: bool) -> set[str]:
+    """The versions of an index entry that a run starts on: `active`, and what the pinned Desktop picks by min_desktop.
+    With `could`, also what any other Desktop from the floor up would pick (deploy.choose):
+
+    - Desktop's own flows: at every release where the choice can change, a later one than the pin too, as publishing a
+      version is all it needs to run there. Which engine such a release has is not known, so each one that is and one
+      that has everything are tried.
+    - Brain: an older Desktop lacks features, so it is given an older version. The cells and Lite's gateway are one
+      deployment each, at the pin, so no older engine is tried for them."""
+    found, pin = {entry["active"]}, reg["targets"].get("desktop")
+    if not pin or target == "lite":
+        return found
+    own = target == "desktop"
+    engines = [pin["engine"]] if own else [reg["targets"].get("brain", {}).get("engine", "0")]
+    releases = {pin["release"]}
+    if could:
+        low = semver(pin["floor"])
+        releases |= {pin["floor"], *(r for f in reg["features"].values() if (r := features.since(f, target)))}
+        if own:
+            releases |= {v["min_desktop"] for v in entry["versions"].values() if "min_desktop" in v}
+            engines += [pin["floor_engine"], "999999999"]
+        releases = {r for r in releases if semver(r) >= low and (own or semver(r) <= semver(pin["release"]))}
+    for r in releases:
+        for engine in engines:
+            found.add(deploy.choose(entry, {"engine": engine}, has=features.supported(reg, target, r), desktop=r if own else None))
+    return found - {None}
+
+
+def active(tree: Tree, target: str, flags: dict, could: bool = True) -> dict[str, set[Version]]:
+    """{flow or Lite workflow id: the versions of it that run} for each one that is on, by the index deploy would build:
+    its picks, and what each of those starts. A `sub_flow` stage starts its exact pin, which need not be the child's
+    active version; a flow only in requires.flows starts at the newest version up to `active`, in range, of the
+    caller's pool (as deploy.switched_off has it). A child that is off is left out: nothing starts it.
     Raises what deploy.build_flows does for a tree it can't build."""
     flows = deploy.build_flows(tree, enabled.TARGETS[target], target)[0]
     out: dict[str, set[Version]] = {}
@@ -186,13 +227,11 @@ def active(tree: Tree, target: str, flags: dict) -> dict[str, set[Version]]:
                     out.setdefault(fid, set()).add((f"lite/{fid}", version, playbook_sha256(w)))
         return out
 
-    todo = [(fid, e["active"]) for fid, e in flows.items()]
     reg = features.registry(tree)
-    pin = reg["targets"].get("desktop") if target == "desktop" else None
-    if pin:  # `active` is for the floor; the pinned Desktop picks by min_desktop
-        has = features.supported(reg, target)
-        picks = {fid: deploy.choose(e, {"engine": pin["engine"]}, has=has, desktop=pin["release"]) for fid, e in flows.items()}
-        todo += [(fid, v) for fid, v in picks.items() if v]
+    todo = [(fid, v) for fid, e in flows.items() for v in picks(target, e, reg, could)]
+
+    def doc_of(fid: str, version: str) -> dict:
+        return json.loads(tree[f"{flows[fid]['source']}/{fid}/{version}.json"])
     done = set()
     while todo:
         fid, version = todo.pop()
@@ -201,9 +240,19 @@ def active(tree: Tree, target: str, flags: dict) -> dict[str, set[Version]]:
         done.add((fid, version))
         source, v = flows[fid]["source"], flows[fid]["versions"][version]
         out.setdefault(fid, set()).add((f"{source}/{fid}", version, v["sha256"]))
-        if v.get("calls"):  # a sub_flow stage runs its exact pin, which need not be the child's active version
-            exact = subflows.run_pinned(source, json.loads(tree[f"{source}/{fid}/{version}.json"]))
-            todo += [(child, at) for child, at in v["calls"].items() if child in exact]
+        doc, pins = doc_of(fid, version), v.get("calls", {})
+        exact = subflows.run_pinned(source, doc)
+        todo += [(child, at) for child, at in pins.items() if child in exact]
+        for c in subflows.calls(source, doc):
+            rng = subflows.range_of(source, c)
+            if c.workflow_id in exact or c.workflow_id not in flows or not rng or not flag(flags, target, c.workflow_id):
+                continue
+            child = flows[c.workflow_id]
+            up_to = [(at, subflows.pools_of(child["source"], doc_of(c.workflow_id, at))) for at in child["versions"]
+                     if semver(at) <= semver(child["active"])]
+            for pool in subflows.pools_of(source, doc):
+                if at := rng.best([at for at, pools in up_to if pool in pools]):
+                    todo.append((c.workflow_id, at))
     return out
 
 
@@ -218,6 +267,94 @@ def newest(tree: Tree, target: str, fid: str) -> set[Version]:
             if w.get("workflow_id") == fid and isinstance(w.get("version"), str):
                 return {(f"lite/{fid}", w["version"], playbook_sha256(w))}
     return set()
+
+
+UNBUILDABLE = (deploy.Failed, ValueError, KeyError, AttributeError, TypeError)
+Live = tuple[str, str]  # the version that was live, the commit of main where it was
+
+
+def unmarked(doc: dict) -> str:
+    """A version's content without what every version has of its own: `version`, tamma:flowVersion and tamma:rollbackOf.
+    bump.content also drops $schema; here it stays."""
+    return json.dumps(doc.get("$schema")) + bump.content(doc)
+
+
+def contents(tree: Tree, flow: str) -> dict[tuple[str, str], str]:
+    """{(version, sha256): its unmarked content} of every version here of a flow."""
+    tier, fid = flow.split("/", 1)
+    out = {}
+    for path, m in ((p, FLOW_PATH.fullmatch(p)) for p in tree):
+        if not m or m[1] != tier or tier != "lite" and m[2] != fid:
+            continue
+        try:
+            if tier != "lite":
+                out[m[3], sha256(tree[path])] = unmarked(bump._load(tree[path]))
+                continue
+            for w in playbooks(tree[path]):
+                if w.get("workflow_id") == fid and isinstance(w.get("version"), str):
+                    out[w["version"], playbook_sha256(w)] = unmarked(w)
+        except (ValueError, AttributeError, TypeError):
+            continue  # check.py says what is wrong with it
+    return out
+
+
+def history(root: Path, rev: str) -> Iterator[tuple[str, Tree]]:
+    """(commit, its files that decide what is active), newest first, for each commit `rev`'s branch has been at that
+    changed one of them. First parents only: the states inside a merged branch were never main's."""
+    paths = [*SOURCES, enabled.FILE, features.REGISTRY, features.NEEDS, subflows.LOCK]
+    blobs: dict[str, bytes] = {}
+    for commit in git(root, "log", "--first-parent", "--format=%H", rev, "--", *paths).decode().split():
+        files = {}
+        for line in git(root, "ls-tree", "-rz", commit, "--", *paths).decode("utf-8").split("\0"):
+            meta, _, path = line.partition("\t")
+            if path:
+                files[path] = meta.split()[2]
+        want = sorted(set(files.values()) - blobs.keys())
+        if want:
+            raw = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="\n".join(want).encode() + b"\n",
+                                 env=clean_env(), capture_output=True, check=True).stdout
+            at = 0
+            for blob in want:
+                end = raw.index(b"\n", at)
+                size = int(raw[at:end].split()[2])
+                blobs[blob] = raw[end + 1:end + 1 + size]
+                at = end + size + 2
+        yield commit, {p: blobs[b] for p, b in files.items()}
+
+
+def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterable[tuple[str, Tree]]) -> dict[Version, Live]:
+    """For each wanted version of `head` whose content already ran: which version it ran as, and where. `past` is
+    main's own states, newest first (history). A state from before enabled.json or the pins is left out: every flow would
+    read as on in it. So is one whose index can't be built. What only another Desktop than the pinned one could pick
+    (picks) was not live. A copy's children need no rule of their own: each version it starts runs too, so it is
+    `wanted` itself unless it ran already."""
+    waiting: dict[Version, set[Version]] = {}
+    for v in wanted:
+        text = contents(head, v[0]).get(v[1:])
+        same = {(v[0], *k) for k, c in contents(base, v[0]).items() if c == text}  # nothing published goes away
+        if text is not None and same:
+            waiting[v] = same
+    found: dict[Version, Live] = {}
+    if not waiting:
+        return found
+    for commit, tree in past:
+        if enabled.FILE not in tree or features.REGISTRY not in tree:
+            continue
+        ran: dict[str, set[Version]] = {}
+        for v, same in list(waiting.items()):
+            tier, fid = v[0].split("/", 1)
+            target = enabled.target_of((tier,))
+            if target not in ran:
+                try:
+                    ran[target] = set().union(*active(tree, target, enabled.read(tree), could=False).values())
+                except (*UNBUILDABLE, enabled.Invalid):
+                    ran[target] = set()
+            if hit := same & ran[target]:
+                found[v] = max((h[1] for h in hit), key=semver), commit
+                del waiting[v]
+        if not waiting:
+            break
+    return found
 
 
 def is_legacy(data: bytes) -> bool:
@@ -261,8 +398,14 @@ def reviewed(entries: list[dict[str, str]]) -> set[Version]:
     return {(e.get("flow"), e.get("version"), e[HASH]) for e in entries if e.get("reviewed") == "true" and HASH in e}
 
 
-def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
-    """(what fails the check, notes for the owner)."""
+def before_hashes(entries: list[dict[str, str]]) -> dict[tuple[str, str], str]:
+    """{(flow, version): the date} of each review from before entries had a sha256."""
+    return {(e.get("flow"), e.get("version")): e.get("date") for e in entries if e.get("reviewed") == "true" and HASH not in e}
+
+
+def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tuple[list[str], list[str]]:
+    """(what fails the check, notes for the owner). `past`: main's states until now (history); without it, no version
+    counts as one that was already live."""
     if FILE not in head:
         return [f"{FILE}: is missing"], []
     try:
@@ -311,11 +454,11 @@ def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
         before, now = enabled.read(base), enabled.read(head)
     except enabled.Invalid:
         return out, []  # enabled.problems says what is wrong with it
-    notes: list[str] = []
+    asks: list[tuple[str, Version, bool]] = []  # why, the version, whether it is still held
     for target in enabled.TARGETS:
         try:
             ran, runs = active(base, target, before), active(head, target, now)
-        except (deploy.Failed, ValueError, KeyError, AttributeError, TypeError):
+        except UNBUILDABLE:
             out.append(f"{FILE}: what this change makes active for {target} can't be told: the index can't be built")
             continue
         had = ids(base, target)
@@ -332,20 +475,24 @@ def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
                     why = f"{enabled.FILE} opens {target} {fid}"
                 else:
                     why = f"{target} {fid} is new and on"
-                out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {flow} {version} with {HASH} {digest}")
-            for flow, version, digest in last - need - runs.get(fid, set()) - done:
-                if digest not in hashes(base, flow, version):
-                    notes.append(f"{FILE}: {target} {fid} {version} is held back; the change that makes it active fails "
-                                 f"without an entry with its {HASH} {digest}")
+                asks.append((why, (flow, version, digest), False))
+            asks += [(f"{target} {fid} {v[1]} is held back", v, True) for v in last - need - runs.get(fid, set()) - done
+                     if v[2] not in hashes(base, *v[:2])]
+    lived = already_live(base, head, [v for _, v, _ in asks], past)
+    notes: list[str] = []
+    for why, v, held in asks:
+        flow, version, digest = v
+        if v in lived:
+            notes.append(f"{FILE}: {why}: same content as {lived[v][0]}, which was live on main at {lived[v][1][:12]}, so it needs no entry")
+        elif held:
+            notes.append(f"{FILE}: {why}; the change that makes it active fails without an entry with its {HASH} {digest}")
+        else:
+            out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {flow} {version} with {HASH} {digest}")
     return out, notes
 
 
-def problems(base: Tree, head: Tree) -> list[str]:
-    return review(base, head)[0]
-
-
-def notes(base: Tree, head: Tree) -> list[str]:
-    return review(base, head)[1]
+def problems(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> list[str]:
+    return review(base, head, past)[0]
 
 
 def main(argv: list[str] | None = None) -> int:

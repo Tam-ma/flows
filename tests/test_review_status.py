@@ -3,7 +3,9 @@ import contextlib
 import hashlib
 import io
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -250,19 +252,68 @@ class Opening(unittest.TestCase):
         self.assertEqual(rs.problems(base, {**head, FILE: status(entry(flow="shared/project.x", version="1.1.0", of=flow("1.1.0")))}), [])
         self.assertEqual(rs.problems(base, {**head, "enabled.json": b'{"desktop": {"project.x": false}}'}), [])
 
-    def test_a_desktop_that_picks_by_min_desktop_is_counted(self):
-        """The index's active is for the floor; the pinned release starts a newer version, and that one runs."""
-        flow = lambda v, **more: json.dumps({"id": "project.x", "version": v, **more}).encode()
-        reg = lambda release: json.dumps({**json.loads(registry("1")), "targets": {
-            **json.loads(registry("1"))["targets"],
-            "desktop": {"engine": "2", "release": release, "floor": "1.0.0", "floor_engine": "1"}}}).encode()
-        needs = json.dumps({"shared/project.x@1.1.0": {"features": [], "min_desktop": "1.1.0"}}).encode()
-        base = {**TREE, "shared/project.x/1.0.0.json": flow("1.0.0"), "shared/project.x/1.1.0.json": flow("1.1.0"),
-                "engine-needs.json": needs, "engine-features.json": reg("1.0.0"), FILE: status()}
-        head = {**base, "engine-features.json": reg("1.1.0")}
-        self.assertEqual(rs.problems(base, base), [])
-        self.assertEqual(rs.problems(base, head), [
-            missing("desktop project.x now runs 1.1.0", "shared/project.x", "1.1.0", sha(flow("1.1.0")))])
+    @staticmethod
+    def desktop(release="1.0.0", versions=(), floor="1.0.0", needs=None, **more) -> dict:
+        reg = json.loads(registry("1"))
+        reg["targets"]["desktop"] = {"engine": "2", "release": release, "floor": floor, "floor_engine": "1"}
+        return {**TREE, "engine-features.json": json.dumps(reg).encode(), FILE: status(),
+                "engine-needs.json": json.dumps({f"shared/project.x@{v}": {"features": [], "min_desktop": m} for v, m in (needs or {}).items()}).encode(),
+                **{f"shared/project.x/{v}.json": json.dumps({"id": "project.x", "version": v}).encode() for v in versions}}
+
+    def asked(self, base, head):
+        """The versions the check asks a review of."""
+        found = rs.problems(base, head)
+        self.assertTrue(all("there is no entry with reviewed true for" in p for p in found), found)
+        return [tuple(p.split("reviewed true for ")[1].split(" with")[0].split()) for p in found]
+
+    def test_a_version_for_a_later_desktop_runs_there_once_published(self):
+        base = self.desktop(versions=["1.0.0"])
+        head = self.desktop(versions=["1.0.0", "1.1.0"], needs={"1.1.0": "1.1.0"})
+        self.assertEqual(self.asked(base, head), [("shared/project.x", "1.1.0")])
+        self.assertEqual(rs.review(head, self.desktop("1.1.0", ["1.0.0", "1.1.0"], needs={"1.1.0": "1.1.0"})), ([], []))
+
+    def test_each_version_some_desktop_from_the_floor_up_picks(self):
+        base = self.desktop(versions=["1.0.0"])
+        needs = {"1.1.0": "1.1.0", "1.2.0": "1.2.0", "1.3.0": "1.2.0"}
+        head = self.desktop("1.2.0", ["1.0.0", "1.1.0", "1.2.0", "1.3.0"], needs=needs)
+        # 1.2.0 is never picked: every Desktop that could take it takes 1.3.0.
+        self.assertEqual(self.asked(base, head), [("shared/project.x", "1.1.0"), ("shared/project.x", "1.3.0")])
+
+    def test_what_only_a_later_desktop_picks_was_not_live(self):
+        base = {**self.desktop(versions=["1.0.0", "1.1.0"], needs={"1.1.0": "9.0.0"}), "enabled.json": b"{}"}
+        body = lambda v: json.dumps({"id": "project.x", "version": v, "title": "New"}).encode()
+        base["shared/project.x/1.1.0.json"] = body("1.1.0")
+        head = {**base, "shared/project.x/1.2.0.json": body("1.2.0")}
+        self.assertEqual(len(rs.problems(base, head, [("a" * 40, base)])), 1)
+
+    def test_an_older_desktop_is_given_an_older_brain_version(self):
+        """1.1.0 needs a feature the floor's Desktop lacks, so a run there starts on 1.0.0."""
+        reg = json.loads(registry("1"))
+        reg["targets"]["desktop"]["release"] = "1.1.0"
+        reg["features"]["routes"] = {"what": "x", "desktop": "1.1.0", "detect": {"brain": [], "desktop": []}}
+        newer = brain(customProperties={"tamma:flowVersion": "1.1.0", "tamma:needsEngine": ["routes"]})
+        base = {**TREE, "brain/research/1.1.0.json": newer, "engine-features.json": json.dumps(reg).encode(),
+                "enabled.json": flags(research=False), FILE: status()}
+        self.assertEqual(self.asked(base, {**base, "enabled.json": flags(research=True)}),
+                         [("brain/research", "1.0.0"), ("brain/research", "1.1.0")])
+
+    def test_a_flow_started_by_a_range_runs_the_newest_in_range_and_pool(self):
+        def facts(v, *pools):
+            return brain(id="facts", v=v, customProperties={"tamma:flowVersion": v, "tamma:pools": list(pools)})
+        caller = brain(v="1.2.0", requires={"engine": ">=1", "flows": {"facts": "^1.0.0"}},
+                       customProperties={"tamma:flowVersion": "1.2.0", "tamma:pools": ["saas"]})
+        base = {**TREE, FILE: status(), "brain/facts/1.0.0.json": facts("1.0.0", "saas"), "brain/facts/1.1.0.json": facts("1.1.0", "saas"),
+                "brain/facts/1.2.0.json": facts("1.2.0", "desktop"), "brain/facts/2.0.0.json": facts("2.0.0", "saas")}
+        head = {**base, "brain/research/1.2.0.json": caller,
+                "subflows/lock.json": json.dumps({"schema": "tamma.subflow-lock.v1",
+                                                  "calls": {"brain/research/1.2.0.json": {"facts": "1.0.0"}}}).encode()}
+        self.assertEqual(self.asked(base, head), [("brain/facts", "1.1.0"), ("brain/research", "1.2.0")])
+
+    def test_the_committed_range_pick(self):
+        """desktop-issue-cycle 1.0.0 starts desktop-coding ^1.0.0."""
+        tree = cr.work_tree(ROOT)
+        ran = rs.active(tree, "brain", rs.enabled.read(tree))
+        self.assertIn(("brain/desktop-coding", "1.0.0", sha(tree["brain/desktop-coding/1.0.0.json"])), ran["desktop-coding"])
 
     def test_a_new_pack_needs_reviews_only_of_what_changed_in_it(self):
         base = {**TREE, FILE: status()}
@@ -316,6 +367,144 @@ class Opening(unittest.TestCase):
         base = {**TREE, "enabled.json": flags(research=True), FILE: status()}
         self.assertEqual(rs.problems(base, base), [])
         self.assertEqual(rs.problems(base, {**base, "enabled.json": flags(research=False)}), [])
+
+
+class AlreadyLive(unittest.TestCase):
+    """Going back to content that was already live never waits for a review. What was live is main's own history."""
+    PINS = {"engine-features.json": registry("1"), "enabled.json": flags(research=True)}
+
+    def setUp(self):
+        self.old, self.bad = brain(v="1.0.0", steps=["a", "b"]), brain(v="1.1.0", steps=["a", "c"])
+        self.first = {"brain/research/1.0.0.json": self.old, **self.PINS, FILE: status()}
+        self.base = {**self.first, "brain/research/1.1.0.json": self.bad}
+        self.past = [("b" * 40, self.base), ("a" * 40, self.first)]
+
+    def back(self, **more) -> bytes:
+        steps = more.pop("steps", ["a", "b"])
+        return brain(v="1.1.1", version=3, steps=steps,
+                     customProperties={"tamma:flowVersion": "1.1.1", "tamma:rollbackOf": "1.0.0"}, **more)
+
+    def test_a_copy_of_a_version_that_was_live(self):
+        head = {**self.base, "brain/research/1.1.1.json": self.back()}
+        self.assertEqual(rs.review(self.base, head, self.past), ([], [
+            f"{FILE}: brain research now runs 1.1.1: same content as 1.0.0, which was live on main at aaaaaaaaaaaa, so it needs no entry"]))
+        self.assertEqual(len(rs.problems(self.base, head)), 1)  # with no history nothing was live
+
+    def test_a_copy_that_differs_by_one_step_is_refused(self):
+        changed = self.back(steps=["a", "b2"])
+        self.assertEqual(rs.problems(self.base, {**self.base, "brain/research/1.1.1.json": changed}, self.past),
+                         [missing("brain research now runs 1.1.1", "brain/research", "1.1.1", sha(changed))])
+
+    def test_a_rollback_of_a_version_that_never_ran_is_refused(self):
+        held = brain(v="1.0.0", steps=["a", "b"], requires={"engine": ">=2"})
+        copy = self.back(requires={"engine": ">=2"})
+        off = {**self.PINS, "enabled.json": flags(research=False)}
+        no_pins = {k: v for k, v in self.first.items() if k not in self.PINS}
+        for name, past, head in (
+                ("held", {**self.first, "brain/research/1.0.0.json": held}, copy), ("off", {**self.first, **off}, self.back()),
+                ("before the switches", no_pins, self.back()), ("unbuildable", {**self.first, "engine-features.json": b"{}"}, self.back())):
+            base = {**self.base, "brain/research/1.0.0.json": past["brain/research/1.0.0.json"], "engine-features.json": registry("2")}
+            found = rs.problems(base, {**base, "brain/research/1.1.1.json": head}, [("b" * 40, base), ("a" * 40, past)])
+            self.assertEqual(found, [missing("brain research now runs 1.1.1", "brain/research", "1.1.1", sha(head))], name)
+
+    def test_only_the_version_markers_are_left_out(self):
+        for more in ({"$schema": "other"}, {"requires": {"engine": ">=0"}}, {"name": "Other"}):
+            head = {**self.base, "brain/research/1.1.1.json": self.back(**more)}
+            self.assertEqual(len(rs.problems(self.base, head, self.past)), 1, more)
+
+    def test_a_copy_that_starts_another_child_version_needs_that_ones_review(self):
+        """The copy passes; the child version it pins never ran, so that one is asked for by itself."""
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "sub_flow": {"workflow_id": "facts", "version": "^1.0.0"}}]}
+        caller = lambda v, **more: brain(v=v, customProperties={"tamma:flowVersion": v, "tamma:catalogSpec": spec, **more})
+        lock = lambda **pins: json.dumps({"schema": "tamma.subflow-lock.v1", "calls": {
+            f"brain/research/{v.replace('_', '.')[1:]}.json": {"facts": at} for v, at in pins.items()}}).encode()
+        first = {**self.PINS, FILE: status(), "brain/research/1.0.0.json": caller("1.0.0"), "brain/facts/1.0.0.json": brain(id="facts", v="1.0.0"),
+                 "subflows/lock.json": lock(v1_0_0="1.0.0")}
+        base = {**first, "brain/research/1.1.0.json": self.bad}
+        past = [("b" * 40, base), ("a" * 40, first)]
+        copy = {**base, "brain/research/1.1.1.json": caller("1.1.1", **{"tamma:rollbackOf": "1.0.0"}), "subflows/lock.json": lock(v1_0_0="1.0.0", v1_1_1="1.0.0")}
+        self.assertEqual(rs.problems(base, copy, past), [])
+        child = brain(id="facts", v="1.0.1", name="New")
+        other = {**copy, "brain/facts/1.0.1.json": child, "subflows/lock.json": lock(v1_0_0="1.0.0", v1_1_1="1.0.1")}
+        self.assertEqual(rs.problems(base, other, past), [missing("brain facts now runs 1.0.1", "brain/facts", "1.0.1", sha(child))])
+
+    def test_another_flows_content_does_not_count(self):
+        base = {**self.base, "enabled.json": flags(research=True, other=False)}
+        other = self.back().replace(b'"research"', b'"other"')
+        head = {**base, "enabled.json": flags(research=True), "brain/other/1.0.0.json": other}
+        self.assertEqual(len(rs.problems(base, head, self.past)), 1)
+
+    def test_a_flag_or_a_pin_pointed_back(self):
+        newer = brain(requires={"engine": ">=2"})
+        now = {**self.first, "brain/research/1.1.0.json": newer, "engine-features.json": registry("2")}
+        past = [("b" * 40, now), ("a" * 40, self.first)]
+        found, notes = rs.review(now, {**now, "engine-features.json": registry("1")}, past)
+        self.assertEqual((found, len(notes)), ([], 1))
+        self.assertIn("now runs 1.0.0: same content as 1.0.0, which was live on main at aaaaaaaaaaaa", notes[0])
+        off = {**self.first, "enabled.json": flags(research=False)}
+        self.assertEqual(rs.problems(off, self.first, [("c" * 40, off), ("a" * 40, self.first)]), [])
+        self.assertEqual(len(rs.problems(off, self.first, [("c" * 40, off)])), 1)
+
+    def test_a_lite_playbook_that_was_live(self):
+        bad = {**TREE, "lite/reference/1.1.0.json": pack("1.1.0", (("lite-coding", "1.3.0"),)), **self.PINS, FILE: status()}
+        past = [("b" * 40, bad), ("a" * 40, {**TREE, **self.PINS})]
+        for version in ("1.2.0", "1.3.1"):  # the old playbook as it was, or under a new number
+            head = {**bad, "lite/reference/1.1.1.json": pack("1.1.1", (("lite-coding", version),))}
+            self.assertEqual(rs.problems(bad, head, past), [], version)
+            self.assertEqual(len(rs.problems(bad, head)), 1)
+
+    def test_the_history_is_mains_own_states_and_not_a_merged_branchs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                                "-c", "core.autocrlf=false", *args], check=True, capture_output=True, env=rs.clean_env())
+
+            def commit(files):
+                for p, b in files.items():
+                    (root / p).parent.mkdir(parents=True, exist_ok=True)
+                    (root / p).write_bytes(b)
+                git("add", "-A")
+                git("commit", "-qm", "x")
+            off = flags(research=False)
+            git("init", "-q", "-b", "main")
+            commit({**self.first, "enabled.json": off})
+            git("checkout", "-qb", "side")
+            commit({"enabled.json": flags(research=True)})  # on for one commit of the branch only
+            commit({"enabled.json": off, "brain/research/1.1.0.json": self.bad})
+            git("checkout", "-q", "main")
+            git("merge", "-q", "--no-ff", "--no-edit", "side")
+            commit({"README.md": b"no state of its own"})
+            past = list(rs.history(root, "main"))
+            self.assertEqual([sorted(p for p in t if p.startswith("brain/")) for _, t in past],
+                             [["brain/research/1.0.0.json", "brain/research/1.1.0.json"], ["brain/research/1.0.0.json"]])
+            self.assertEqual(past[0][1]["brain/research/1.1.0.json"], self.bad)
+            base = {**self.base, "enabled.json": off}
+            head = {**base, "enabled.json": flags(research=True), "brain/research/1.1.1.json": self.back()}
+            self.assertEqual(len(rs.problems(base, head, rs.history(root, "main"))), 1)
+            commit({"enabled.json": flags(research=True)})
+            git("rm", "-q", "enabled.json")
+            commit({"enabled.json": off})
+            wanted = [("brain/research", "1.1.0", sha(self.bad))]
+            self.assertEqual(list(rs.already_live(self.base, self.base, wanted, rs.history(root, "main"))), wanted)
+
+    def test_the_way_back_of_desktop_requirements(self):
+        """1.1.1, a copy of 1.0.0, replaces a 1.1.0 that turned out wrong: it goes live with no entry."""
+        tree = cr.work_tree(ROOT)
+        first = json.loads(tree["brain/desktop-requirements/1.0.0.json"])
+
+        def version(v, n, **more):
+            return json.dumps({**first, "version": n, **more, "customProperties": {
+                **first["customProperties"], "tamma:flowVersion": v, "tamma:rollbackOf": "1.0.0"}}).encode()
+        base = {p: b for p, b in tree.items() if not p.startswith("brain/desktop-requirements/") or p.endswith("/1.0.0.json")}
+        base["brain/desktop-requirements/1.1.0.json"] = version("1.1.0", 2, name="Other")
+        head = {**base, "brain/desktop-requirements/1.1.1.json": version("1.1.1", 3)}
+        found, notes = rs.review(base, head, rs.history(ROOT, "HEAD"))
+        self.assertEqual(found, [])
+        self.assertTrue(any("desktop-requirements now runs 1.1.1: same content as 1.0.0, which was live" in n for n in notes), notes)
+        wrong = {**base, "brain/desktop-requirements/1.1.1.json": version("1.1.1", 3, name="Another")}
+        self.assertEqual(len(rs.problems(base, wrong, rs.history(ROOT, "HEAD"))), 1)
 
 
 class AppendOnly(unittest.TestCase):
@@ -386,11 +575,12 @@ class InTheCheck(unittest.TestCase):
         self.assertEqual(cr.beyond_a_publish("flow/lite-other-1.0.0", base,
                                              {**lite(**{"lite-fix": False}), "lite/other/1.0.0.json": pack()}, {}), [self.RULE])
 
-    def run_check(self, base, head, *args):
+    def run_check(self, base, head, *args, past=()):
         err = io.StringIO()
         with unittest.mock.patch.object(cr, "commit_tree", return_value=base), \
              unittest.mock.patch.object(cr, "work_tree", return_value=head), \
              unittest.mock.patch.object(cr, "problems", return_value=[]), \
+             unittest.mock.patch.object(cr.review_status, "history", return_value=past), \
              unittest.mock.patch.object(cr, "changed_modes", return_value={}), \
              unittest.mock.patch.object(cr, "step_output_problems", return_value=([], [])), \
              contextlib.redirect_stderr(err):
@@ -404,6 +594,10 @@ class InTheCheck(unittest.TestCase):
         self.assertIn(f"FAIL  {FILE}: enabled.json opens brain research", err)
         code, err = self.run_check(base, {**base, "enabled.json": flags(research=True), FILE: status(entry())})
         self.assertEqual(code, 0, err)
+        was = {**base, "enabled.json": flags(research=True), "engine-features.json": registry("1")}
+        code, err = self.run_check(base, {**base, "enabled.json": flags(research=True)}, past=[("a" * 40, was)])
+        self.assertEqual(code, 0, err)
+        self.assertIn("same content as 1.1.0, which was live on main at aaaaaaaaaaaa", err)
         later = brain(v="1.2.0", requires={"engine": ">=2"})
         pinned = {**TREE, "engine-features.json": registry("1"), FILE: status()}
         code, err = self.run_check(pinned, {**pinned, "brain/research/1.2.0.json": later})
