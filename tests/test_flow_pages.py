@@ -32,9 +32,25 @@ class FlowPagesTest(unittest.TestCase):
 
     def test_a_named_version_is_the_one_shown(self):
         with tempfile.TemporaryDirectory() as out:
-            flow_pages.main(["--out", out, "--version", "plan=1.1.0"])
+            flow_pages.main(["--out", out, "--version", "plan=1.0.0"])
             page = (Path(out) / "flow-plan" / "up" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("<dt>Version</dt><dd>1.1.0</dd>", page)
+            self.assertIn("<dt>Version</dt><dd>1.0.0</dd>", page)
+            made = json.loads((Path(out) / "flow-plan" / "decisions.json").read_text(encoding="utf-8"))
+            self.assertEqual(made[0]["question"], f"Is the {flow_pages.LEAD['plan']['name']} flow right?")
+
+    def test_a_page_says_only_what_its_flow_file_says(self):
+        with tempfile.TemporaryDirectory() as out:
+            flow_pages.main(["--out", out])
+            read = lambda f: (Path(out) / f"flow-{f}" / "up" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("No second-model review is recorded for this version.", read("plan"))
+            # Both choices of this ask are the person's.
+            self.assertIn("failed: asks you (retry \u00b7 abort)", read("api-migration"))
+            self.assertIn("The run ends: declined.", read("cloud-architecture"))
+            self.assertIn("If it fails</b>: Stop and hand the run to the person.", read("verify-citations"))
+            for fid in flow_pages.LEAD:
+                self.assertNotIn("autonomy level", read(fid), fid)
+                self.assertIn(".fd svg{width:100%;height:auto}}</style>", read(fid), fid)
+                self.assertNotRegex(read(fid), r"\nsvg path\{", fid)
 
 
 if __name__ == "__main__":

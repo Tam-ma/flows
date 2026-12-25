@@ -752,7 +752,7 @@ class Paths(unittest.TestCase):
         self.assertEqual(svg.count('marker-end="url(#arrow)"'), 6)
         self.assertIn("no (max 2) · no after 2, retry → draft", svg)
         self.assertIn("Send back → draft", svg)
-        self.assertIn("failed: asks the Orchestrator (abort)", svg)
+        self.assertIn("failed: asks you, the Orchestrator may", svg)
         self.assertNotIn("<store>", svg)
 
     def test_a_jump_inside_an_ask_or_after_a_limit_is_drawn_and_named(self) -> None:

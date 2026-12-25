@@ -13,20 +13,37 @@ import json
 import re
 from pathlib import Path
 
+import review_status
+import routes
 from flow_review import flow_svg
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAD = json.loads((ROOT / "review" / "flow-pages.json").read_text(encoding="utf-8"))
 FL = {}
+ALL = {}
+REVIEWED = set()
 ENABLED = {}
 
 
+def newest(fid: str) -> str:
+    return max((ROOT / "brain" / fid).glob("*.json"), key=lambda f: [int(x) for x in f.stem.split(".")]).stem
+
+
+def flow(fid: str, version: str) -> dict:
+    return json.loads((ROOT / "brain" / fid / f"{version}.json").read_text(encoding="utf-8"))
+
+
 def load(versions: dict[str, str]) -> None:
+    ENABLED.clear(); FL.clear(); ALL.clear(); REVIEWED.clear()
     ENABLED.update(json.loads((ROOT / "enabled.json").read_text(encoding="utf-8"))["brain"])
+    for f in (ROOT / "brain").iterdir():
+        if f.is_dir():
+            ALL[f.name] = flow(f.name, newest(f.name))
     for fid in LEAD:
-        folder = ROOT / "brain" / fid
-        newest = max(folder.glob("*.json"), key=lambda f: [int(x) for x in f.stem.split(".")]).stem
-        FL[fid] = json.loads((folder / f"{versions.get(fid, newest)}.json").read_text(encoding="utf-8"))
+        FL[fid] = flow(fid, versions.get(fid) or newest(fid))
+    for e in review_status.parse((ROOT / "review" / "status.yaml").read_bytes()):
+        if str(e.get("reviewed")).lower() == "true":
+            REVIEWED.add((e["flow"], str(e["version"])))
 
 
 FEAT={'subflow-call':'use another flow as a step','routes':'follow different paths depending on a step’s result','step-report':'pass a step’s result name back to the flow','orchestrator-asks':'send a flow’s questions to the Orchestrator','calls-and-fill':'put earlier results into a question','hash-lock':'tie an approval to the exact text approved','open-wait':'wait for an answer with no deadline'}
@@ -73,24 +90,30 @@ def sents(t): return [s for s in re.split(r"(?<=[.])\s+(?=[A-Z'‘`])",t) if s]
 def build(fid,d):
     p=d['customProperties'];s=p['tamma:catalogSpec'];S=s['stages'];ix={x['stage_id']:i for i,x in enumerate(S)}; IX.clear(); IX.update(ix)
     loops=s.get('loops') or {}
-    ln=lambda k:f'<a href="#step-{k}">step {ix[k]+1}, {E(S[ix[k]]["title"])}</a>'
-    def tgt(v,cur):
+    ln=lambda k:f'<a href="#step-{E(k)}">step {ix[k]+1}, {E(S[ix[k]]["title"])}</a>'
+    outcomes=s.get('outcomes') or {}
+    may=orchestrator_may(s)
+    def tgt(v,cur,picks=()):
         if v=='next': return 'Go on to the next step.' if cur+1<len(S) else 'The run ends.'
         if v=='retry': return 'Do this step again.'
-        if v=='escalate': return 'Stop and hand the run to the person.'
-        if 'end' in v: return 'The run ends: done.' if v['end']=='done' else 'Stop and hand the run to the person.'
+        if v in ('escalate','halt'): return 'Stop and hand the run to the person.'
+        if v=='complete': return 'The run ends: done.'
+        if v=='ask': return 'Ask you what to do.'
+        if 'end' in v:
+            if outcomes.get(v['end'])=='escalate': return 'Stop and hand the run to the person.'
+            return f'The run ends: {E(hum(v["end"]))}.'
         if 'goto' in v:
             t='Go to ' if ix[v['goto']]>cur else 'Go back to ' if ix[v['goto']]<cur else 'Do again: '
             t+=ln(v['goto']); m=loops.get(v.get('loop') or '',{}).get('max')
             if m: t+=f', at most {m} times'
             t+='.'
-            if 'else' in v: t+=' After that: '+tgt(v['else'],cur)
+            if 'else' in v: t+=' After that: '+tgt(v['else'],cur,picks)
             return t
         if 'ask' in v:
             a=v['ask'];c=a.get('choices')
-            who='the Orchestrator' if a.get('answers')=='orchestrator' else 'the person'
-            t=f'Ask {who}'
-            if c: t+=', who picks: <ul>'+''.join(f'<li><b>{E(cap(hum(k)))}</b>: {tgt(x,cur)}</li>' for k,x in c.items())+'</ul>'
+            t='Ask you'
+            if picks: t+=' (the Orchestrator may answer with '+', '.join(E(hum(k)) for k in picks)+')'
+            if c: t+=', to pick: <ul>'+''.join(f'<li><b>{E(cap(hum(k)))}</b>: {tgt(x,cur)}</li>' for k,x in c.items())+'</ul>'
             else: t+=' what to do.'
             return t
         return E(json.dumps(v))
@@ -111,19 +134,21 @@ def build(fid,d):
     KL={'shared':'Shared flow','gate':'Approval','review':'Review','work':'Work'}
     rows=''
     for i,x in enumerate(S):
-        k=kind(x); sub='Runs the flow '+FL[x['sub_flow']['workflow_id']]['name'] if k=='shared' else ROLE.get(x['role'],x['role'])
-        rows+=f'<li class="{k}"><a href="#step-{x["stage_id"]}"><span class="n">{i+1}</span><span class="t"><b>{E(x["title"])}</b><small>{KL[k]} · {E(sub)}</small></span></a></li>'
+        k=kind(x); sub='Runs the flow '+name_of(x['sub_flow']['workflow_id']) if k=='shared' else ROLE.get(x['role'],x['role'])
+        rows+=f'<li class="{k}"><a href="#step-{E(x["stage_id"])}"><span class="n">{i+1}</span><span class="t"><b>{E(x["title"])}</b><small>{KL[k]} · {E(sub)}</small></span></a></li>'
     maph=f'<div class="map"><ol>{rows}</ol>'+(f'<svg width="{GW}" height="{RH*len(S)}" viewBox="0 0 {GW} {RH*len(S)}" aria-hidden="true">{svg}</svg>' if arcs else '')+'</div>'
     leg='<p class="legend"><span class="k work">Work</span><span class="k shared">Shared flow</span><span class="k review">Review</span><span class="k gate">Approval</span>'+('<span class="ar back">goes back</span>' if any(a[2]=='back' for a in arcs) else '')+('<span class="ar skip">skips ahead</span>' if any(a[2]=='skip' for a in arcs) else '')+'</p>'
     sec=''
     for i,x in enumerate(S):
-        k=kind(x);h=f'<section class="step {k}"><h3 id="step-{x["stage_id"]}"><span class="n">{i+1}</span>{E(x["title"])}</h3><p class="who"><span class="k {k}">{KL[k]}</span> {E(ROLE.get(x["role"],x["role"]))}</p>'
+        k=kind(x);h=f'<section class="step {k}"><h3 id="step-{E(x["stage_id"])}"><span class="n">{i+1}</span>{E(x["title"])}</h3><p class="who"><span class="k {k}">{KL[k]}</span> {E(ROLE.get(x["role"],x["role"]))}</p>'
         b=x.get('brief') or ''
         if isinstance(b,dict): b=b.get('fill','')
         P=split(b) if b else {}
         if k=='shared':
             sf=x['sub_flow'];w=sf['workflow_id']
-            h+=f'<p>Runs the shared flow <b>{E(FL[w]["name"])}</b> ({E(sf["version"])}). It has its own page: <code>flow-{w}</code>.</p>'
+            h+=f'<p>Runs the shared flow <b>{E(name_of(w))}</b> ({E(sf["version"])}).'
+            if w in FL: h+=f' It has its own page, <code>flow-{E(w)}</code>'+('' if shown(w)==sf['version'] else f', which shows version {E(shown(w))}')+'.'
+            h+='</p>'
             if sf.get('inputs'): h+='<h4>What it is told</h4><dl>'+''.join(f'<dt>{E(cap(hum(a)))}</dt><dd>{md(v)}</dd>' for a,v in sf['inputs'].items())+'</dl>'
         if P.get('do'):
             q=sents(P['do']); h+='<h4>What it does</h4><p>'+md(' '.join(q[:3]))+'</p>'
@@ -135,8 +160,7 @@ def build(fid,d):
             h+='<h4>What it asks</h4><blockquote>'+md(q)+'</blockquote>'
             if x.get('choices'): h+='<p>Answers: '+', '.join(f'<b>{E(v)}</b>' for v in x['choices'].values())+'.</p>'
             if x.get('timeout')=='none': h+='<p>There is no deadline. The run waits for the answer.</p>'
-            if x['kind']=='gate': h+='<p>Your autonomy level decides who answers: the Orchestrator, or you.</p>'
-            else: h+='<p>The step changes nothing until this is approved. Your autonomy level decides who answers: the Orchestrator, or you.</p>'
+            if x['kind']!='gate': h+='<p>The step changes nothing until this is approved.</p>'
         if x.get('binds') or (x.get('hash') or {}).get('match'): h+='<p>'+('The approval counts only for the exact version shown.' if x.get('binds') else 'It starts only if the approved version has not changed since.')+'</p>'
         rs=(x.get('sub_flow') or {}).get('reads_stages') or x.get('reads_stages')
         if rs:
@@ -147,36 +171,32 @@ def build(fid,d):
             h+='<h4>What it reads</h4><ul>'+''.join(f'<li>{cap(ln(r))}'+(': '+', '.join(hum(z) for z in det[r]) if det.get(r) else '')+'</li>' for r in rs)+'</ul>'
         if P.get('data'):
             h+='<h4>What it hands over</h4><dl>'+''.join(f'<dt>{E(cap(hum(a)))}</dt><dd>{md(cap(re.sub(r"; always present$","",c)))}</dd>' for a,t,c in P['data'] if a!='open_questions')+'</dl><details class="ty"><summary>Exact names and formats</summary><ul>'+''.join(f'<li><code>{E(a)}</code> {E(t)}</li>' for a,t,c in P['data'])+'</ul></details>'
-        elif P.get('rawdata'): h+='<h4>What it hands over</h4><p>'+md(P['rawdata'])+'</p>'; print('RAW',fid,x['stage_id'])
+        elif P.get('rawdata'): h+='<h4>What it hands over</h4><p>'+md(P['rawdata'])+'</p>'
         if P.get('files') and not P['files'].lower().startswith('none'): h+='<h4>Files it makes</h4><p>'+md(cap(P['files']))+'</p>'
-        if x.get('allowed_tools'): h+='<h4>What it may use</h4><p class="tags">'+''.join(f'<span>{TOOL[t]}</span>' for t in x['allowed_tools'])+'</p>'
+        if x.get('allowed_tools'): h+='<h4>What it may use</h4><p class="tags">'+''.join(f'<span>{E(TOOL.get(t,t))}</span>' for t in x['allowed_tools'])+'</p>'
         ch=[c for c in x.get('acceptance_checks',[]) if not c.startswith(STD)]
         if ch: h+='<h4>It is done when</h4><ul>'+''.join(f'<li>{md(c)}</li>' for c in ch)+'</ul>'
         rt=x.get('routes') or {}; L=[]
-        R={'approve':'If approved','decline':'If declined','pass':'When done' ,'revise':'If changes are needed','completed':None}
+        R={'approve':'If approved','decline':'If declined','pass':'When done','completed':'When done','revise':'If changes are needed','failed':'If it fails','blocked':'If it is blocked','denied':'If an action is refused','escalated':'If the shared flow cannot finish','halted':'If the shared flow was stopped'}
         for a,v in rt.items():
-            if a in('failed','blocked','completed') or (a=='denied' and 'keep_tests' not in json.dumps(v)): continue
-            if a in('escalated','halted'):
-                if a=='halted': continue
-                L.append(f'<li><b>If the shared flow cannot finish</b>: {tgt(v,i)}</li>'); continue
-            nm=('If an action is refused' if a=='denied' else R.get(a) or f'If the result is “{hum(a)}”')
-            L.append(f'<li><b>{E(nm)}</b>: {tgt(v,i)}</li>')
-        if x.get('on_revise_stage'): L.append(f'<li><b>If changes are needed</b>: Go back to {ln(x["on_revise_stage"])}, at most {s.get("max_revise_rounds")} times.</li>')
+            L.append(f'<li><b>{E(R.get(a) or f"If the result is “{hum(a)}”")}</b>: {tgt(v,i,may[x["stage_id"]].get(a,()))}</li>')
+        if x.get('on_revise_stage'): L.append(f'<li><b>If changes are needed</b>: Go back to {ln(x["on_revise_stage"])}'+(f', at most {s["max_revise_rounds"]} times' if s.get('max_revise_rounds') else '')+'.</li>')
         if L: h+='<h4>What happens next</h4><ul>'+''.join(L)+'</ul>'
         extra=[]
         if x.get('max_retries'): extra.append(f'If it fails, it is tried again up to {x["max_retries"]} times.')
         elif 'max_retries' in x and x['kind']!='gate': extra.append('If it fails, it is not repeated on its own.')
         if extra or P.get('tail'): h+='<h4>If it cannot finish</h4><p>'+' '.join(extra+([md(P['tail'])] if P.get('tail') else []))+'</p>'
         sec+=h+'</section>'
-    full=any(x.get('routes') for x in S); sub=p.get('tamma:subflow')
-    need=[FEAT[n] for n in p['tamma:needsEngine'] if n in FEAT]
-    if ENABLED.get(fid): on='Yes, in Full.'
-    elif sub: on='Not yet. It is switched on together with the first flows that use it.'
-    else: on='Not yet. The Desktop app must first be able to: '+'; '.join(need)+'.'
-    uses=list((d['requires'].get('flows') or {})); usedby=[i for i,z in FL.items() if fid in (z['requires'].get('flows') or {})]
-    facts=[('Version',d.get('version') if isinstance(d.get('version'),str) else p['tamma:flowVersion']),('Steps',len(S)),('Status','Finished and reviewed by a second model.'),('Switched on',on)]
-    if uses: facts.append(('Shared flows it uses',', '.join(FL[u]['name'] for u in uses)))
-    if usedby: facts.append(('Used by',', '.join(FL[u]['name'] for u in usedby)))
+    sub=p.get('tamma:subflow')
+    version=p['tamma:flowVersion']
+    on='The flow’s switch is on. An app that cannot run this version gets an older one.' if ENABLED.get(fid,True) else 'Not yet: the flow’s switch is off.'
+    need=[FEAT.get(n,n) for n in p.get('tamma:needsEngine') or []]
+    if need: on+=' This version needs an app that can: '+'; '.join(need)+'.'
+    uses=list((d['requires'].get('flows') or {})); usedby=[i for i,z in sorted(ALL.items()) if fid in (z['requires'].get('flows') or {})]
+    status='Reviewed by a second model.' if (f'brain/{fid}',version) in REVIEWED else 'No second-model review is recorded for this version.'
+    facts=[('Version',E(version)),('Steps',len(S)),('Status',status),('Switched on',on)]
+    if uses: facts.append(('Shared flows it uses',', '.join(E(name_of(u)) for u in uses)))
+    if usedby: facts.append(('Used by',', '.join(E(name_of(u)) for u in usedby)))
     ap=[x for x in S if x.get('human_approval_question')]
     facts.append(('Approvals',', '.join(f'<a href="#step-{x["stage_id"]}">{E(x["title"])}</a>' for x in ap) or 'None'))
     wr=[x for x in S if 'write' in x.get('allowed_tools',[])]
@@ -187,19 +207,33 @@ def build(fid,d):
     if m: ds=ds[m.end():]
     io=''
     if sub: io='<h2 id="inputs">What a flow gives it and gets back</h2><dl>'+''.join(f'<dt>{E(cap(hum(z["name"])))}{"" if z["required"] else " (optional)"}</dt><dd>{md(z["meaning"])}</dd>' for z in sub['inputs'])+'<dt>Gives back</dt><dd>'+md(sub['outputs'][0]['meaning'])+'</dd></dl>'
-    rules='<p>Every step passes on its open questions and what it could not find out, so nothing is dropped before the report.</p>'
-    rules+= '<p>When a step fails, is blocked or an action is refused, the Orchestrator is asked what to do. There is no deadline for the answer.</p>' if full else '<p>When a step still fails after its repeats, the run stops and is handed to the person.</p>'
-    body=f'''<header><p class="eye">{"Shared flow, used as a step by others" if sub else "Flow"}</p><h1 id="top">{E(d["name"])}</h1><p class="lead">{E(LEAD[fid])}</p></header>
+    rules='<p>Every step passes on its open questions and what it could not find out, so nothing is dropped before the report. Each step below says what happens when it fails, is blocked or an action is refused, and who is asked.</p>'
+    body=f'''<header><p class="eye">{"Shared flow, used as a step by others" if sub else "Flow"}</p><h1 id="top">{E(LEAD[fid]["name"])}</h1><p class="lead">{E(LEAD[fid]["lead"])}</p></header>
 <dl class="facts">{fh}</dl>
 <details class="more"><summary>The full description stored with the flow</summary><p>{md(ds)}</p></details>
 <h2 id="map">The steps in order</h2>{diagram(s)}<details><summary>The steps as a list (tap one to read it)</summary>{leg}{maph}</details>
 <h2 id="rules">Rules for every step</h2>{rules}{io}
 <h2 id="steps">Each step in detail</h2>{sec}'''
     out=OUT/f'flow-{fid}'; (out/'up').mkdir(parents=True,exist_ok=True)
-    pg=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(d["name"])}</title><style>{CSS.replace("GW",str(GW))}</style></head><body><main>{body}</main><script>{JS}</script></body></html>'
+    pg=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(LEAD[fid]["name"])}</title><style>{CSS.replace("GW",str(GW))}</style></head><body><main>{body}</main><script>{JS}</script></body></html>'
     (out/'up'/'index.html').write_text(pg,encoding='utf-8')
-    (out/'decisions.json').write_text(json.dumps([decision(d['name'])]),encoding='utf-8')
-    (out/'meta.json').write_text(json.dumps({'title':'Flow: '+d['name'],'summary':LEAD[fid]}),encoding='utf-8')
+    (out/'decisions.json').write_text(json.dumps([decision(LEAD[fid]['name'])]),encoding='utf-8')
+    (out/'meta.json').write_text(json.dumps({'title':'Flow: '+LEAD[fid]['name'],'summary':LEAD[fid]['lead']}),encoding='utf-8')
+def shown(fid: str) -> str:
+    return FL[fid]["customProperties"]["tamma:flowVersion"]
+
+
+def name_of(fid: str) -> str:
+    return LEAD[fid]["name"] if fid in LEAD else ALL[fid]["name"] if fid in ALL else fid
+
+
+def orchestrator_may(spec: dict) -> dict:
+    """{stage: {route: the choices of its ask that the Orchestrator may pick}}, by Brain's own rule."""
+    return {x["stage_id"]: {key: [c for c, yes in routes.orchestrator_options(spec, x["stage_id"], key).items() if yes]
+                            for key in (x.get("routes") or {})}
+            for x in spec["stages"]}
+
+
 def decision(name: str) -> dict:
     return {"key": "flow-review", "question": f"Is the {name} flow right?",
             "context": "Look at the order of the steps, what each one does, and where it asks for approval. "
@@ -212,19 +246,22 @@ def decision(name: str) -> dict:
 HOW = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines on the right: it jumps ahead. "
        "Dashed lines on the left: it goes back. Each line says which answer takes it. A thick rounded box is an approval. "
        "Inside a box: where it asks what to do (with the choices, and the step each choice goes to), retries or ends. "
-       "<i>failed</i>: the step failed. <i>denied</i>: an action was refused. <i>revise</i>: the review sends it back. "
-       "<b>asks you</b> or <b>asks the Orchestrator</b> says who is asked. "
+       "<i>failed</i>: the step failed. <i>blocked</i>: it cannot go on. <i>denied</i>: an action was refused. "
+       "<i>revise</i>: the review sends it back. <i>escalated</i>, <i>halted</i>: the shared flow did not finish. "
+       "<i>pass</i>: the step is done. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a choice. "
        "On a phone, swipe the diagram sideways to see the other lines, or tap it to see it whole.</p>")
 
 
 def diagram(spec: dict) -> str:
     """Wide screens show the whole drawing; a phone starts at the boxes, at full size."""
-    stages = [{**x, "max_revise_rounds": spec.get("max_revise_rounds")} for x in spec["stages"]]
+    may = orchestrator_may(spec)
+    stages = [{**x, "max_revise_rounds": spec.get("max_revise_rounds"), "orchestrator_may": may[x["stage_id"]]}
+              for x in spec["stages"]]
     svg = flow_svg(stages, spec.get("loops") or {})
     width = re.search(r'width="(\d+)"', svg)[1]
     boxes = re.search(r'<rect x="(\d+)"', svg)[1]
     fit = ("<style>.fd{overflow-x:auto;margin:12px 0}@media(min-width:700px){.fd{position:relative;left:50%;"
-           f"transform:translateX(-50%);width:min({width}px,calc(100vw - 32px))}}}}.fd svg{{width:100%;height:auto}}}}</style>")
+           f"transform:translateX(-50%);width:min({width}px,calc(100vw - 32px))}}.fd svg{{width:100%;height:auto}}}}</style>")
     scroll = ("<script>(function(){var d=document.currentScript.previousElementSibling;"
               f"d.scrollLeft={boxes}-8}})()</script>")
     return f'{HOW}{fit}<div class="fd">{svg}</div>{scroll}'
@@ -243,8 +280,8 @@ dl{margin:4px 0}dt{font-weight:600;margin-top:10px}dd{margin:0}.facts dt{margin:
 .map{display:grid;grid-template-columns:minmax(0,1fr) GWpx;max-width:640px}.map ol{list-style:none;margin:0;padding:0}.map li{height:64px;margin:0;position:relative}.map li:not(:last-child):after{content:"";position:absolute;left:25px;top:50px;height:20px;width:2px;background:var(--line)}
 .map a{display:flex;gap:12px;align-items:center;height:56px;padding:0 12px;border-radius:9px;text-decoration:none;color:var(--fg);border:1px solid var(--line);background:var(--card)}.map a:hover{border-color:var(--link)}.map .t{min-width:0;line-height:1.25}.map b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.map small{display:block;font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .n{flex:none;width:28px;height:28px;border-radius:50%;display:inline-grid;place-items:center;font-size:.85rem;font-weight:600;color:var(--bg);background:var(--c,var(--work))}.work{--c:var(--work)}.shared{--c:var(--shared)}.review{--c:var(--review)}.gate{--c:var(--gate)}
-svg{overflow:visible}svg path{fill:none;stroke-width:1.8}svg .back{stroke:var(--gate)}svg .skip{stroke:var(--shared);stroke-dasharray:4 3}svg .head{stroke:none!important}svg .back.head{fill:var(--gate)}svg .skip.head{fill:var(--shared)}
-.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.88rem;margin-bottom:12px}.legend .k:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:7px}.ar{color:var(--mu)}.ar:before{content:"";display:inline-block;width:18px;border-top:2px solid var(--gate);margin-right:7px;vertical-align:4px}.ar.skip:before{border-top:2px dashed var(--shared)}
+.map svg{overflow:visible}.map svg path{fill:none;stroke-width:1.8}.map svg .back{stroke:var(--gate);stroke-dasharray:4 3}.map svg .skip{stroke:var(--shared)}.map svg .head{stroke:none!important;stroke-dasharray:none}.map svg .back.head{fill:var(--gate)}.map svg .skip.head{fill:var(--shared)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.88rem;margin-bottom:12px}.legend .k:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:7px}.ar{color:var(--mu)}.ar:before{content:"";display:inline-block;width:18px;border-top:2px dashed var(--gate);margin-right:7px;vertical-align:4px}.ar.skip:before{border-top:2px solid var(--shared)}
 .step{padding:26px 0;border-top:1px solid var(--line)}.who{font-size:.92rem}.who .k{color:var(--c);font-weight:600;margin-right:6px}
 .tags{display:flex;flex-wrap:wrap;gap:6px}.tags span{border:1px solid var(--line);border-radius:6px;padding:2px 9px;font-size:.88rem}
 summary{cursor:pointer;color:var(--link);font-size:.92rem;padding:3px 0}.ty summary{color:var(--mu);font-size:.82rem}
