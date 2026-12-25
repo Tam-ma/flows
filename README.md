@@ -762,7 +762,12 @@ same run. A cell applies a flow's rules by the engine that version itself declar
 - A version that declares no engine counts as the lowest. One whose engine cannot be read fails, or is a note when it is
   published.
 
-**Pins.** Products run exact versions; Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
+**What a cell runs.** The lock does not always pick the version a Brain cell runs. A cell uses the pin only for a flow
+that a `sub_flow` stage starts. For any other flow in `requires.flows`, such as a `flow:<id>` in `refusalRoutes`, it
+takes the newest published version in the range that its pool and engine can run, whatever the lock says: `^1.0.0`
+runs 1.0.1 once that is published. So a new version of such a flow reaches its published callers without a change to them.
+
+**Pins.** Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
 for every version that calls a flow, the exact version of each: the newest that fits when the caller is published.
 `python3 tools/subflows.py lock` writes it; commit it with the new version. An entry pins exactly the flows the
 version calls, no more. Once the caller is on `main` its entry never changes, not even by an added pin, though
@@ -837,6 +842,10 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 `tools/flow_pages.py --out <folder>` builds the owner's review page of each flow listed in
 `review/flow-pages.json`: a diagram of every step and path, and each step in words. It publishes nothing; publish
 each `flow-<id>/up` folder with the Lawh client and its `decisions.json`. The decision's wording must not change.
+
+A Full flow whose order is in engine code has no step list to build from. It is drawn by hand from that code in
+`review/drawn/<flow>/<version>.json`, and gets a page too, with every drawn version on it. Its name and first sentence
+are in `review/drawn-pages.json`. The page names the engine commit; draw the flow again when the engine changes it.
 
 `tools/flow_review.py` builds the owner's review of the flow catalog: one section and one decision per job,
 with each job's Local, Lite and Full definitions side by side. Each stage shows where it goes: every answer, choice and loop (not for flows that are in engine code). It reads the catalog, the action matrix and the
