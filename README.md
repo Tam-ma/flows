@@ -617,6 +617,8 @@ These rules hold for every Brain version (`tools/client_rules.py`), because of w
 - **A refusal's name.** On any gate, a choice that routes `next` is not named `reject`, `no`, `cancel`, `abort`, `stop`,
   `edit`, `change`, `deny`, `ask-later` or `ask_later`, in any letter case. Desktop up to 0.1.73 ignores `approves` and
   takes such an answer for a refusal, which needs no verified plan. Give such a choice another id.
+  On purpose, a `goto` is not covered: `brain/scope-change` 1.1.0's `reject` goes forward to the step that posts the
+  rejection. It is a real refusal, a person can always say no, and that step re-checks the hash before it posts.
 - **What a step's `output` declares.** Desktop refuses a step before it runs when its fields break these:
   - Each field of `output.local` has `max_chars` (1 to 10,000), `max_items` (1 to 100) or both. Do not use `sections` or
     `documents`: no client supports them.
