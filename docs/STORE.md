@@ -99,7 +99,9 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
   from the file. A Lite pack has none; the check refuses it.
 - `calls`, only on a version that starts other flows: `{"<id>": "<exact version>"}`, the version of each it
   runs, pinned when it was published ([`subflows/lock.json`](../subflows/lock.json)). The file itself may name
-  a range; run the version `calls` gives. A published version's `calls` never change. In the `lite` store these
+  a range; run the version `calls` gives. The exception is a Brain cell: it uses `calls` only for a flow that a
+  `sub_flow` stage starts, and takes the newest published version in range for any other (README, "What a cell
+  runs"). A published version's `calls` never change. In the `lite` store these
   are the children inside the pack.
 - In the `lite` store a flow is a whole pack, and its version the pack's.
 - Unknown fields are allowed and ignored. Any change that would break a reader gets a new `schema`; a
@@ -207,7 +209,8 @@ never makes the whole index unusable. Bytes that don't match the index are a bad
 to skip: retry, and don't start that run meanwhile. If none is left,
 the flow is unavailable. `choose` in [`tools/deploy.py`](../tools/deploy.py) is the reference.
 
-**Sub-flows**: a run that a flow starts runs on exactly the version the caller's `calls` names, never another.
+**Sub-flows**: a run that a flow starts runs on exactly the version the caller's `calls` names, never another. A Brain
+cell does so only for a flow that a `sub_flow` stage starts; see `calls` above.
 If the product cannot run that one (its `requires`, its `features`, or it cannot load it), it refuses the
 sub-flow run; it does not fall back to an older version. `sub_flow_version` in `tools/deploy.py` is the reference.
 Every active version's pinned sub-flows are active and runnable wherever that version is. A reader that finds otherwise refuses the start.

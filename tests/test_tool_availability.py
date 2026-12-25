@@ -37,6 +37,7 @@ def not_bound(spec):
 
 class ToolAvailability(Contract, unittest.TestCase):
     FLOW, LEFT = "tool-availability", "not_available"
+    LEAVE = {"goto": "report_not_available"}  # a step that hands on no install; find_way may have named one
     ENGINE = ">=23"  # the cell knows install_requested from engine 23; before that it reads it as no result
     OUTCOMES = {"available", "alternative", "not_available", "proceed_without", "install_requested", "stopped_by_person"}
     CODES = ["needed_for", "missing_code", "from_run_id"]
@@ -65,7 +66,7 @@ class ToolAvailability(Contract, unittest.TestCase):
         self.assertEqual((find["routes"]["install_known"], order[order.index("find_way") + 1]), ("next", "ask_person"))
         self.assertEqual(find["routes"]["install_unknown"], {"goto": "ask_without_install"})
         self.assertNotIn("install", self.stages["ask_without_install"]["choices"])
-        self.assertIn("both are filled when way is install_known, and both are empty in every other case", find["brief"])
+        self.assertIn("all three are always present, filled when way is install_known, and empty in every other case", find["brief"])
 
     def test_what_the_person_approves_is_what_is_installed(self):
         self.assertEqual(not_bound(self.spec), [])
@@ -78,24 +79,74 @@ class ToolAvailability(Contract, unittest.TestCase):
                         "find_way: also hands on install"):
             self.assertIn(problem, found)
 
-    def test_the_question_shows_the_install_fields_whatever_else_the_step_wrote(self):
-        wrote = {"install_tool": "exampletool", "install_how": "pkg add exampletool", "person_question": ["Run something else."]}
+    def test_the_question_shows_the_install_fields_as_what_the_step_found(self):
+        wrote = {"install_tool": "exampletool", "install_how": "pkg add exampletool", "install_from": "SETUP.md:12"}
         text = FILLED.sub(lambda m: wrote[m[1]], self.stages["ask_person"]["human_approval_question"]["fill"])
-        self.assertIn("\nTool: exampletool\nCommand: pkg add exampletool\n", text)
-        self.assertNotIn(wrote["person_question"][0], text)
+        self.assertIn("\nTool: exampletool\nCommand: pkg add exampletool\nFrom: SETUP.md:12\n", text)
+        self.assertIn("the step found", text)
+        self.assertNotIn("project's own setup installs", text)  # only the step says so
 
-    def test_the_details_beside_the_question_name_no_other_install(self):
-        """The person's own words come back only from a gate with questions_from, so the details stay."""
+    def test_the_checks_the_person_reads_are_the_ones_handed_on(self):
+        """The list beside the question is skip_checks itself. The person's own words come back only from a gate with
+        questions_from, so both gates have it."""
+        local = self.stages["find_way"]["output"]["local"]
+        self.assertEqual(set(local["skip_checks"]), {"max_items", "max_chars"})
+        self.assertLess(local["skip_checks"]["max_items"] * (local["skip_checks"]["max_chars"] + 3), 4000)  # what Desktop shows
         for gate in self.GATES:
-            self.assertEqual(self.stages[gate]["questions_from"], {"stage": "find_way", "field": "person_question"})
-        self.assertIn("person_question has one entry unless way is alternative, and holds no command or other way to install",
-                      self.stages["find_way"]["acceptance_checks"])
-        self.assertNotIn("install_", json.dumps(self.stages["ask_without_install"]["human_approval_question"]))
+            self.assertEqual(self.stages[gate]["questions_from"], {"stage": "find_way", "field": "skip_checks"})
+        self.assertNotIn("person_question", json.dumps(self.spec))
+        self.assertNotIn("install_how", json.dumps(self.stages["ask_without_install"]))
+
+    def test_the_cell_keeps_the_hash_of_what_the_person_answered(self):
+        self.assertEqual(self.spec["hashes"], ["question"])
+        self.assertEqual(self.stages["find_way"]["hash"], {"lock": "question"})
+        self.assertEqual({s: x["binds"] for s, x in self.stages.items() if "binds" in x}, dict.fromkeys(self.GATES, "question"))
+        self.assertIn("hash-lock", self.doc["customProperties"]["tamma:needsEngine"])
+        stubs = cases(self.FLOW)["the person looks again, the command is another one and they let Tamma install it ends as install_requested"]
+        locks = [r["receipt"]["hashes"]["question"] for r in stubs["find_way"]]
+        trail, kept, answered = Trail(), None, {}
+        follow(self.spec, stubs, trail)
+        for stage, key, *_ in trail:  # as tamma's WithLock and WithBoundAnswer: a new lock drops the answers to another one
+            if stage == "find_way":
+                kept = locks.pop(0)
+                answered = {g: a for g, a in answered.items() if a[0] == kept}
+            elif stage in self.GATES:
+                answered[stage] = (kept, key)
+        self.assertEqual(answered, {"ask_person": ("b" * 64, "install")})
+
+    def test_an_install_the_step_does_not_vouch_for_in_every_point_is_not_offered(self):
+        output = self.stages["find_way"]["output"]
+        points = {n for n, f in output["report"].items() if f == {"bool": True}}
+        self.assertEqual(points, {"install_base_known", "install_files_unchanged", "install_only_installs", "install_one_command", "install_plain_text"})
+        for point in points:
+            self.assertIn(f"`{point}`", self.stages["find_way"]["brief"])
+            for way, end in (("install_known", "ask_without_install"), ("alternative", None)):
+                stubs = {"check_tool": {"receipt": {"report": {"tool_state": "missing"}}},
+                         "find_way": {"receipt": {"report": {"way": way, point: False}}}, "ask_without_install": {"choice": "stop"}}
+                got = follow(self.spec, stubs)
+                self.assertEqual(got[2][-1] if end else got[0], end or "alternative", point)
+
+    def test_the_install_text_is_one_plain_command(self):
+        brief = self.stages["find_way"]["brief"]
+        for rule in ("&&", "||", ";", "|", "redirect", "substitution", "zero-width", "control character", "changes the direction of the text", "neither is empty"):
+            self.assertIn(rule, brief)
+
+    def test_no_install_is_handed_on_when_the_tool_is_not_available(self):
+        """Each way to not_available ends on a step that leaves the install empty, also after an earlier find_way."""
+        for name, stubs in cases(self.FLOW).items():
+            end, _, path = follow(self.spec, stubs)
+            if end == "not_available":
+                self.assertIn(path[-1], ("check_tool", "report_not_available"), name)
+        for sid in ("check_tool", "report_not_available"):
+            self.assertIn("`install_tool` (string) and `install_how` (string): always empty here, also when an earlier step filled them", self.stages[sid]["brief"])
+        self.assertNotIn("install_", self.stages["report_not_available"]["brief"].split("Reply data:")[0])
+        self.assertIn("only when the run ended as install_requested", self.doc["customProperties"]["tamma:subflow"]["outputs"][0]["meaning"])
 
     def test_the_install_comes_from_files_the_branch_did_not_change_and_only_installs(self):
         find = self.stages["find_way"]
         self.assertIn("git_read", find["allowed_tools"])
-        for rule in ("take it only from files this branch has not changed", "When the base cannot be told, no file counts", "A file of this branch never says which base it is",
+        for rule in ("take it only from files this branch has not changed", "git symbolic-ref refs/remotes/origin/HEAD", "this flow is not given it",
+                     "When there is no such branch, or no such commit, no file counts", "A file of this branch never says which base it is",
                      "The same holds for every file the command uses", "the command only installs", "one that cannot be read in full"):
             self.assertIn(rule, find["brief"])
 
@@ -109,7 +160,7 @@ class ToolAvailability(Contract, unittest.TestCase):
             question = self.stages[gate]["human_approval_question"]
             question = question["fill"] if isinstance(question, dict) else question
             self.assertNotIn("do not run", question, gate)
-            self.assertIn("That switches no check off: when its step cannot pass without them, you are asked again.", question, gate)
+            self.assertIn("None is switched off: when its step cannot pass without them, you are asked again.", question, gate)
 
     def test_looking_again_has_a_case_for_every_way_the_next_steps_can_go(self):
         """Both gates, and what the two steps after "look again" can come to."""
@@ -169,7 +220,7 @@ class ToolAvailability(Contract, unittest.TestCase):
         """Every way on from there is a choice of the person, and no step can run after it to say so."""
         self.assertIn("tamma when way is alternative; person in every other case", self.stages["find_way"]["brief"])
         for gate in self.GATES:
-            self.assertEqual({w for _, s, _, w in ends(self.spec) if s == gate}, {"gate", "ask"})
+            self.assertEqual({w for _, s, _, w in ends(self.spec) if s == gate}, {"gate"})
 
     def test_a_usable_tool_is_known_as_an_agents_word_or_after_a_persons_answer(self):
         """The engine asks the person, not this flow, when a tool is missing again that only an agent said can be used.

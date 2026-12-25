@@ -17,15 +17,32 @@ from layout import semver  # noqa: E402
 NOT_SHOWN = "missing_stage_output"  # what the client reports, not an answer: it could not show the question
 
 
+def newest(flow):
+    """The version a cell starts for a refusal."""
+    return max((p.stem for p in (ROOT / "brain" / flow).glob("*.json")), key=semver)
+
+
 def load(flow, version=None):
-    """A version of the flow; without one its newest, which a cell starts for a refusal."""
-    version = version or max((p.stem for p in (ROOT / "brain" / flow).glob("*.json")), key=semver)
+    version = version or newest(flow)
     doc = json.loads((ROOT / "brain" / flow / f"{version}.json").read_text("utf-8"))
     return doc, doc["customProperties"]["tamma:catalogSpec"]
 
 
 def cases(flow):
-    return json.loads((ROOT / "expected/brain" / flow / "cases.json").read_text("utf-8"))
+    """The newest version's own cases, else the flow's."""
+    folder = ROOT / "expected/brain" / flow
+    own = folder / "cases" / f"{newest(flow)}.json"
+    return json.loads((own if own.exists() else folder / "cases.json").read_text("utf-8"))
+
+
+def ruled(output, report):
+    """The result after `output.rules`, as tamma's JudgeOutput takes it: the first rule that holds. A bool the stub leaves
+    out is true, as in the runner's normal reply. Only the two kinds of rule these flows use."""
+    for rule in output.get("rules", []):
+        (op, (field, value)), = rule["if"].items()
+        if report.get(field, True) is value if op == "is" else report.get(field) in value:
+            return rule["result"]
+    return report.get(output["result_from"])
 
 
 def follow(spec, stubs, taken_routes=None):
@@ -88,7 +105,7 @@ def follow(spec, stubs, taken_routes=None):
         elif status != "succeeded":
             key = status
         else:
-            key = receipt.get("report", {}).get(s["output"]["result_from"], s["result"][0])
+            key = ruled(s["output"], receipt.get("report", {})) or s["result"][0]
         # The cell tries again by itself first, but gives a stage those tries only once: after a choice it gets one.
         if key == "failed" and tries.get(at, 0) < s["max_retries"]:
             tries[at] = tries.get(at, 0) + 1
@@ -159,6 +176,7 @@ def asks(node):
 
 class Contract:
     """The rules both flows keep. A test case of a flow gives FLOW, OUTCOMES, CODES (what the cell sends) and ENGINE."""
+    LEAVE = None  # where "leave" goes when the question could not be shown, if not straight to the end LEFT
 
     def setUp(self):
         self.doc, self.spec = load(self.FLOW)
@@ -214,7 +232,7 @@ class Contract:
             if s["kind"] == "gate":
                 choices = s["routes"]["failed"]["ask"]["choices"]
                 self.assertEqual(set(choices), {"again", "leave"}, s["stage_id"])
-                self.assertEqual(choices["leave"], {"end": self.LEFT}, s["stage_id"])
+                self.assertEqual(choices["leave"], self.LEAVE or {"end": self.LEFT}, s["stage_id"])
 
     def test_it_is_held_for_the_desktop_that_can_run_it_and_is_off(self):
         self.assertEqual(self.doc["requires"], {"engine": self.ENGINE})
