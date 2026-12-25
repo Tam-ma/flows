@@ -176,7 +176,6 @@ def asks(node):
 
 class Contract:
     """The rules both flows keep. A test case of a flow gives FLOW, OUTCOMES, CODES (what the cell sends) and ENGINE."""
-    LEAVE = None  # where "leave" goes when the question could not be shown, if not straight to the end LEFT
 
     def setUp(self):
         self.doc, self.spec = load(self.FLOW)
@@ -232,7 +231,7 @@ class Contract:
             if s["kind"] == "gate":
                 choices = s["routes"]["failed"]["ask"]["choices"]
                 self.assertEqual(set(choices), {"again", "leave"}, s["stage_id"])
-                self.assertEqual(choices["leave"], self.LEAVE or {"end": self.LEFT}, s["stage_id"])
+                self.assertEqual(choices["leave"], {"end": self.LEFT}, s["stage_id"])
 
     def test_it_is_held_for_the_desktop_that_can_run_it_and_is_off(self):
         self.assertEqual(self.doc["requires"], {"engine": self.ENGINE})

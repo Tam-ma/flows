@@ -37,7 +37,6 @@ def not_bound(spec):
 
 class ToolAvailability(Contract, unittest.TestCase):
     FLOW, LEFT = "tool-availability", "not_available"
-    LEAVE = {"goto": "report_not_available"}  # a step that hands on no install; find_way may have named one
     ENGINE = ">=23"  # the cell knows install_requested from engine 23; before that it reads it as no result
     OUTCOMES = {"available", "alternative", "not_available", "proceed_without", "install_requested", "stopped_by_person"}
     CODES = ["needed_for", "missing_code", "from_run_id"]
@@ -131,16 +130,40 @@ class ToolAvailability(Contract, unittest.TestCase):
         for rule in ("&&", "||", ";", "|", "redirect", "substitution", "zero-width", "control character", "changes the direction of the text", "neither is empty"):
             self.assertIn(rule, brief)
 
+    def test_a_question_that_could_not_be_shown_does_not_go_on(self):
+        """tamma's rule for a gate with a filled question or questions_from (GoesOn in CatalogFlowPolicy.Fill.cs): no way
+        from routes.failed leads to a later stage. The product check runs it too, but only in CI."""
+        order = [s["stage_id"] for s in self.spec["stages"]]
+
+        def on(gate, route):
+            if route == "next":
+                return True
+            if not isinstance(route, dict):
+                return False
+            later = "goto" in route and order.index(route["goto"]) > order.index(gate)
+            return later or on(gate, route.get("else")) or any(on(gate, c) for c in route.get("ask", {}).get("choices", {}).values())
+
+        for gate in self.GATES:
+            self.assertFalse(on(gate, self.stages[gate]["routes"]["failed"]), gate)
+
     def test_no_install_is_handed_on_when_the_tool_is_not_available(self):
-        """Each way to not_available ends on a step that leaves the install empty, also after an earlier find_way."""
+        """Each way to not_available ends on a step that leaves the install empty, also after an earlier find_way. The one
+        way that does not is a question that could not be shown: no step may run after it, so the contract says how to
+        tell it, and that nobody was asked."""
         for name, stubs in cases(self.FLOW).items():
-            end, _, path = follow(self.spec, stubs)
+            end, by, path = follow(self.spec, stubs)
             if end == "not_available":
-                self.assertIn(path[-1], ("check_tool", "report_not_available"), name)
+                if path[-1] in self.GATES:
+                    self.assertEqual(by, "ask", name)
+                    self.assertIn("cannot be shown", name)
+                else:
+                    self.assertIn(path[-1], ("check_tool", "report_not_available"), name)
         for sid in ("check_tool", "report_not_available"):
             self.assertIn("`install_tool` (string) and `install_how` (string): always empty here, also when an earlier step filled them", self.stages[sid]["brief"])
         self.assertNotIn("install_", self.stages["report_not_available"]["brief"].split("Reply data:")[0])
-        self.assertIn("only when the run ended as install_requested", self.doc["customProperties"]["tamma:subflow"]["outputs"][0]["meaning"])
+        meaning = self.doc["customProperties"]["tamma:subflow"]["outputs"][0]["meaning"]
+        self.assertIn("only when the run ended as install_requested", meaning)
+        self.assertIn("when it ends so right after find_way, the question could not be shown: the person was not asked, and nothing may be installed", meaning)
 
     def test_the_install_comes_from_files_the_branch_did_not_change_and_only_installs(self):
         find = self.stages["find_way"]
@@ -220,7 +243,7 @@ class ToolAvailability(Contract, unittest.TestCase):
         """Every way on from there is a choice of the person, and no step can run after it to say so."""
         self.assertIn("tamma when way is alternative; person in every other case", self.stages["find_way"]["brief"])
         for gate in self.GATES:
-            self.assertEqual({w for _, s, _, w in ends(self.spec) if s == gate}, {"gate"})
+            self.assertEqual({w for _, s, _, w in ends(self.spec) if s == gate}, {"gate", "ask"})
 
     def test_a_usable_tool_is_known_as_an_agents_word_or_after_a_persons_answer(self):
         """The engine asks the person, not this flow, when a tool is missing again that only an agent said can be used.
