@@ -2150,6 +2150,23 @@ def _lanes(spans: list[tuple[int, int]]) -> list[int]:
     return lane
 
 
+# The look of a box, by the kind of step: its colour and a 24x24 stroke icon. The colours are the page's
+# variables where it has them, so light and dark both work.
+_CARDS = {
+    "work": ("var(--work,#64748b)", "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"),
+    "shared": ("var(--shared,#2563eb)", "M13 10V3L4 14h7v7l9-11h-7z"),
+    "review": ("var(--review,#7c3aed)", "M15 12a3 3 0 11-6 0 3 3 0 016 0zM2.5 12C4 7.9 7.7 5 12 5s8 2.9 9.5 7c-1.5 4.1-5.2 7-9.5 7s-8-2.9-9.5-7z"),
+    "gate": ("var(--gate,#b45309)", "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"),
+}
+_ONWARD, _AHEAD, _BACK, _RED = "var(--onward,#0891b2)", "var(--ahead,#059669)", "var(--back,#d97706)", "var(--bad,#dc2626)"
+
+
+def _card_kind(stage: dict) -> str:
+    if stage.get("sub_flow"):
+        return "shared"
+    return {"gate": "gate", "review_vote": "review", "wait": "review"}.get(stage.get("kind"), "work")
+
+
 def flow_svg(stages: list[dict], loops: dict) -> str:
     """Every stage of a flow, top to bottom: onward down the middle, a jump ahead on the right, a way back on
     the left (`_diagram_stage` says which paths are arrows). Colours come from the page (currentColor)."""
@@ -2189,7 +2206,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
             ports.setdefault((k[1], side), []).append(("in", k))
     heights = []
     for i in range(len(stages) + 1):
-        body = 36 + _LINE_H * len(notes[i]) if i < len(stages) else 28
+        body = 46 + _LINE_H * len(notes[i]) if i < len(stages) else 28
         heights.append(max(body, _LINE_H * max(len(ports.get((i, s), [])) for s in ("left", "right")) + 14))
     tops, y = [], 8
     for h in heights:
@@ -2208,51 +2225,90 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         for n, (end, k) in enumerate(here):
             at[(end, k)] = tops[i] + 14 + _LINE_H * n
 
-    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 120) -> str:
+    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 120,
+             colour: str = "") -> str:
         shown = value if len(value) <= limit else value[: limit - 1] + "\u2026"
-        return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}" fill="currentColor"{cls}>'
+        paint = f' style="fill:{colour}"' if colour else ' fill="currentColor"'
+        return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}"{paint}{cls}>'
                 f"<title>{esc(value)}</title>{esc(shown)}</text>")
 
-    def line(d: str, dashed: bool = False) -> str:
-        dash = ' stroke-dasharray="4 3"' if dashed else ""
-        return f'<path d="{d}" fill="none" stroke="currentColor" stroke-opacity="0.55"{dash} marker-end="url(#arrow)"/>'
+    def line(points: list[tuple[float, float]], colour: str, dashed: bool = False) -> str:
+        """Straight runs with rounded corners, and the arrowhead at the last point."""
+        d = f"M{points[0][0]} {points[0][1]}"
+        for before, corner, after in zip(points, points[1:], points[2:]):
+            def near(other: tuple[float, float]) -> str:
+                dx, dy = other[0] - corner[0], other[1] - corner[1]
+                far = abs(dx) + abs(dy)
+                part = min(8, far / 2) / far if far else 0
+                return f"{round(corner[0] + dx * part, 1)} {round(corner[1] + dy * part, 1)}"
+            d += f" L{near(before)} Q{corner[0]} {corner[1]} {near(after)}"
+        (px, py), (ex, ey) = points[-2], points[-1]
+        d += f" L{ex} {ey}"
+        if px == ex:
+            head = f"M{ex - 5} {ey - 8} L{ex} {ey} L{ex + 5} {ey - 8} Z"
+        else:
+            back = -8 if ex > px else 8
+            head = f"M{ex + back} {ey - 5} L{ex} {ey} L{ex + back} {ey + 5} Z"
+        dash = ' stroke-dasharray="5 4"' if dashed else ""
+        return (f'<path d="{d}" style="fill:none;stroke:{colour}" stroke-width="2"{dash}/>'
+                f'<path class="head" d="{head}" style="fill:{colour}"/>')
 
-    out = []
+    def pill(tx: float, ty: float, value: str, colour: str, anchor: str = "start") -> str:
+        """A line's label, on a tinted pill."""
+        wide = round(_CHAR_W * len(value) + 10)
+        left = tx - 5 if anchor == "start" else tx - wide + 5
+        return (f'<rect class="pill" x="{left}" y="{ty - 11}" width="{wide}" height="15" rx="7.5" '
+                f'style="fill:var(--card,#fff);stroke:{colour}" stroke-opacity="0.55"/>' + text(tx, ty, value, anchor))
+
+    out, over = [], []
     for i, st in enumerate(stages):
         top, h = tops[i], heights[i]
-        gate = st.get("kind") == "gate"
-        border = ' stroke-width="2.5"' if gate else ' stroke-opacity="0.6"'
+        kind = _card_kind(st)
+        colour, icon = _CARDS[kind]
+        gate = kind == "gate"
+        border = ' stroke-width="2.5"' if gate else ' stroke-width="1.4"'
         if st.get("only_on_fail"):
             border += ' stroke-dasharray="6 4"'
-        out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
-                   f'stroke="currentColor"{border}/>')
-        out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
+        rx = 18 if gate else 10
+        out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{rx}" '
+                   f'style="fill:var(--card,#fff);stroke:{colour}"{border}/>')
+        out.append(f'<rect class="tint" x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{rx}" '
+                   f'style="fill:{colour}" fill-opacity="0.09"/>')
+        out.append(f'<circle cx="{x + 20}" cy="{top + 19}" r="11" style="fill:{colour}" fill-opacity="0.18"/>'
+                   f'<path transform="translate({x + 12.5} {top + 11.5}) scale(0.625)" d="{icon}" stroke-width="2" '
+                   f'stroke-linecap="round" stroke-linejoin="round" style="fill:none;stroke:{colour}"/>')
+        out.append(text(x + 38, top + 16, f"{i + 1}. {st['stage_id']}",
+                        cls=' font-weight="700" font-size="12.5" font-family="system-ui, sans-serif"'))
         who = (str(st.get("role") or "") if not gate else "approval: you (known problem, see below)"
                if st.get("orchestrator_can_today") else "approval: always you, today")
-        out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
+        out.append(text(x + 38, top + 30, who, cls=' opacity="0.7"'))
+        warned = False
         for n, note in enumerate(notes[i]):
-            out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))
+            warned = note.startswith(("Bug:", "Known problem")) or (warned and note.startswith("  "))
+            out.append(text(x + 12, top + 38 + _LINE_H * (n + 1), note, colour=_RED if warned else ""))
         mid = x + _BOX_W / 2
         if down[i]:
-            out.append(line(f"M{mid} {top + h} V{tops[i + 1]}"))
-            out.append(text(mid + 6, top + h + _GAP / 2 + 4, " \u00b7 ".join(down[i])))
+            over.append(line([(mid, top + h), (mid, tops[i + 1])], _ONWARD))
+            over.append(pill(mid + 10, top + h + _GAP / 2 + 4, " \u00b7 ".join(down[i]), _ONWARD))
     end = len(stages)
     if down[-1] or any(k[1] == end for k in jumps):  # only a flow that some path leaves this way
         out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
-                   'fill="none" stroke="currentColor"/>')
-        out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle"))
-    for keys, lanes, sign, edge, anchor, side_w in ((right, right_lane, 1, x + _BOX_W, "start", right_w),
-                                                    (left, left_lane, -1, x, "end", left_w)):
+                   f'style="fill:{_RED};stroke:{_RED}" fill-opacity="0.12" stroke-width="1.6"/>')
+        out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle", cls=' font-weight="700"'))
+    for keys, lanes, sign, edge, anchor, side_w, colour in (
+            (right, right_lane, 1, x + _BOX_W, "start", right_w, _AHEAD),
+            (left, left_lane, -1, x, "end", left_w, _BACK)):
         for k, lane in zip(keys, lanes):
             lx = edge + sign * (side_w + _LANE_W * lane)
             y1, y2 = at[("out", k)], at[("in", k)]
             into = edge - sign * (_BOX_W / 2 - 50) if k[1] == end else edge
-            out.append(line(f"M{edge} {y1} H{lx} V{y2} H{into}", dashed=sign < 0))
-            out.append(text(edge + sign * 6, y1 - 3, said[k], anchor))
+            out.append(line([(edge, y1), (lx, y1), (lx, y2), (into, y2)], colour, dashed=sign < 0))
+            over.append(pill(edge + sign * 10, y1 - 4, said[k], colour, anchor))
+    if not (down[-1] or any(k[1] == end for k in jumps)):
+        y = tops[end] - _GAP + 8  # no end box: leave no room for it
     return (f'<svg class="flow-diagram" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" '
             'aria-label="The steps of this flow and where each one goes" font-family="ui-monospace, monospace" font-size="11">'
-            '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
-            '<path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>' + "".join(out) + "</svg>")
+            + "".join(out + over) + "</svg>")
 
 
 def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:

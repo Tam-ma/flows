@@ -749,7 +749,7 @@ class Paths(unittest.TestCase):
         for n, sid in enumerate(("draft", "check", "accept", "&lt;store&gt;"), 1):
             self.assertIn(f">{n}. {sid}</text>", svg)
         # Down the middle: draft, check, accept and the last to the end. Back: check and the gate to draft.
-        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 6)
+        self.assertEqual(svg.count('<path class="head"'), 6)
         self.assertIn("no (max 2) · no after 2, retry → draft", svg)
         self.assertIn("Send back → draft", svg)
         self.assertIn("failed: asks you, the Orchestrator may", svg)
@@ -810,7 +810,7 @@ class Paths(unittest.TestCase):
         # open jumps over the undo stage; the undo stage ends escalated, with no arrow to the next one.
         self.assertIn("done → report", svg)
         self.assertIn("done: ends escalated", svg)
-        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 2)
+        self.assertEqual(svg.count('<path class="head"'), 2)
 
 
 class WithDesktop(unittest.TestCase):

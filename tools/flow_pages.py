@@ -367,6 +367,11 @@ def diagram(spec: dict) -> str:
     return HOW + framed(flow_svg(stages, spec.get("loops") or {}))
 
 
+KEY = "".join(f'<span style="--c:var(--{v})">{t}</span>' for v, t in (
+    ("work", "Work"), ("shared", "Shared flow"), ("review", "Review or question"), ("gate", "Approval"),
+    ("onward", "Goes on"), ("ahead", "Jumps ahead"), ("back", "Goes back"), ("bad", "End, or a known problem")))
+
+
 def framed(svg: str, name: str = "fd") -> str:
     """A diagram in its own scroll box. `name` is the box's class; its last word must differ on one page."""
     own = "." + name.split()[-1]
@@ -376,13 +381,13 @@ def framed(svg: str, name: str = "fd") -> str:
            f"transform:translateX(-50%);width:min({width}px,calc(100vw - 32px))}}{own} svg{{width:100%;height:auto}}}}</style>")
     scroll = ("<script>(function(){var d=document.currentScript.previousElementSibling;"
               f"d.scrollLeft={boxes}-8}})()</script>")
-    return f'{fit}<div class="{name}">{svg}</div>{scroll}'
+    return f'<div class="key">{KEY}</div>{fit}<div class="{name}">{svg}</div>{scroll}'
 
 
 CSS='''
-:root{color-scheme:light;--bg:#fbfbf9;--fg:#1d2124;--mu:#596168;--line:#dcdfdd;--card:#fff;--link:#0b5f8a;--work:#66707a;--shared:#0b6fa4;--review:#7a4bb3;--gate:#a45b00;--code:#eef0ee}
-:root[data-lawh-mode=dark]{color-scheme:dark;--bg:#141719;--fg:#e6e8e8;--mu:#a2abb1;--line:#30363a;--card:#1b1f22;--link:#76c1ea;--work:#98a3ac;--shared:#5db4e4;--review:#bd97ec;--gate:#eba652;--code:#262b2f}
-@media(prefers-color-scheme:dark){:root:not([data-lawh-mode]){color-scheme:dark;--bg:#141719;--fg:#e6e8e8;--mu:#a2abb1;--line:#30363a;--card:#1b1f22;--link:#76c1ea;--work:#98a3ac;--shared:#5db4e4;--review:#bd97ec;--gate:#eba652;--code:#262b2f}}
+:root{color-scheme:light;--bg:#fbfbf9;--fg:#1d2124;--mu:#596168;--line:#dcdfdd;--card:#fff;--link:#0b5f8a;--work:#66707a;--shared:#0b6fa4;--review:#7a4bb3;--gate:#a45b00;--code:#eef0ee;--onward:#0e7490;--ahead:#047857;--back:#b45309;--bad:#c62828}
+:root[data-lawh-mode=dark]{color-scheme:dark;--bg:#141719;--fg:#e6e8e8;--mu:#a2abb1;--line:#30363a;--card:#1b1f22;--link:#76c1ea;--work:#98a3ac;--shared:#5db4e4;--review:#bd97ec;--gate:#eba652;--code:#262b2f;--onward:#4cc9e8;--ahead:#46c99a;--back:#eba652;--bad:#f17878}
+@media(prefers-color-scheme:dark){:root:not([data-lawh-mode]){color-scheme:dark;--bg:#141719;--fg:#e6e8e8;--mu:#a2abb1;--line:#30363a;--card:#1b1f22;--link:#76c1ea;--work:#98a3ac;--shared:#5db4e4;--review:#bd97ec;--gate:#eba652;--code:#262b2f;--onward:#4cc9e8;--ahead:#46c99a;--back:#eba652;--bad:#f17878}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:820px;margin:0 auto;padding:36px 20px 80px}
 a{color:var(--link)}h1{font-size:2rem;line-height:1.15;margin:0 0 12px}h2{font-size:1.35rem;margin:44px 0 12px}h3{font-size:1.12rem;margin:0;display:flex;gap:10px;align-items:center;line-height:1.3}h4{font-size:.88rem;margin:18px 0 4px;color:var(--mu)}
 h1,h2,h3{scroll-margin-top:16px;text-wrap:balance}p{margin:6px 0}ul{margin:4px 0;padding-left:20px}li{margin:3px 0}.eye,.who,small{color:var(--mu)}.eye{margin:0 0 6px;font-size:.92rem}.lead{font-size:1.06rem}
@@ -396,6 +401,8 @@ dl{margin:4px 0}dt{font-weight:600;margin-top:10px}dd{margin:0}.facts dt{margin:
 .legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.88rem;margin-bottom:12px}.legend .k:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:7px}.ar{color:var(--mu)}.ar:before{content:"";display:inline-block;width:18px;border-top:2px dashed var(--gate);margin-right:7px;vertical-align:4px}.ar.skip:before{border-top:2px solid var(--shared)}
 .step{padding:26px 0;border-top:1px solid var(--line)}.who{font-size:.92rem}.who .k{color:var(--c);font-weight:600;margin-right:6px}
 .tags{display:flex;flex-wrap:wrap;gap:6px}.tags span{border:1px solid var(--line);border-radius:6px;padding:2px 9px;font-size:.88rem}
+.key{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;font-size:.82rem}.key span{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px 11px}.key span:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
+.fd{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
 summary{cursor:pointer;color:var(--link);font-size:.92rem;padding:3px 0}.ty summary{color:var(--mu);font-size:.82rem}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 @media(max-width:560px){.facts div{grid-template-columns:1fr;gap:0}main{padding:24px 16px 60px}h1{font-size:1.65rem}.map b{white-space:normal;font-size:.93rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2}.map small{font-size:.77rem}}
