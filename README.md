@@ -822,7 +822,12 @@ same run. A cell applies a flow's rules by the engine that version itself declar
 - A version that declares no engine counts as the lowest. One whose engine cannot be read fails, or is a note when it is
   published.
 
-**Pins.** Products run exact versions; Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
+**What a cell runs.** The lock does not always pick the version a Brain cell runs. A cell uses the pin only for a flow
+that a `sub_flow` stage starts. For any other flow in `requires.flows`, such as a `flow:<id>` in `refusalRoutes`, it
+takes the newest published version in the range that its pool and engine can run, whatever the lock says: `^1.0.0`
+runs 1.0.1 once that is published. So a new version of such a flow reaches its published callers without a change to them.
+
+**Pins.** Desktop resolves no range. [`subflows/lock.json`](subflows/lock.json) holds,
 for every version that calls a flow, the exact version of each: the newest that fits when the caller is published.
 `python3 tools/subflows.py lock` writes it; commit it with the new version. An entry pins exactly the flows the
 version calls, no more. Once the caller is on `main` its entry never changes, not even by an added pin, though

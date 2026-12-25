@@ -51,6 +51,10 @@ class DrawnFlows(unittest.TestCase):
                     coded.add(folder.name)
         self.assertEqual(coded, {flow["flow"] for flow in self.flows.values()})
 
+    def test_all_are_drawn_from_one_commit(self):
+        """They run the same engine: a drawing left at an older one shows what no longer runs."""
+        self.assertEqual(1, len({flow["drawn_from"]["commit"] for flow in self.flows.values()}))
+
     def test_names_what_it_draws(self):
         live, off = {}, {}
         for path, flow in self.flows.items():
