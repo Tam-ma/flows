@@ -838,6 +838,10 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 `review/flow-pages.json`: a diagram of every step and path, and each step in words. It publishes nothing; publish
 each `flow-<id>/up` folder with the Lawh client and its `decisions.json`. The decision's wording must not change.
 
+A Full flow whose order is in engine code has no step list to build from. It is drawn by hand from that code in
+`review/drawn/<flow>/<version>.json`, and gets a page too, with every drawn version on it. Its name and first sentence
+are in `review/drawn-pages.json`. The page names the engine commit; draw the flow again when the engine changes it.
+
 `tools/flow_review.py` builds the owner's review of the flow catalog: one section and one decision per job,
 with each job's Local, Lite and Full definitions side by side. Each stage shows where it goes: every answer, choice and loop (not for flows that are in engine code). It reads the catalog, the action matrix and the
 17 Local definitions from a clone of Tam-ma/tamma-desktop, and the Brain, Lite and `expected/brain/` files from

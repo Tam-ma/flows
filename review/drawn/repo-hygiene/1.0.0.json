@@ -1,0 +1,212 @@
+{
+  "flow": "repo-hygiene",
+  "version": "1.0.0",
+  "live": false,
+  "switched_off": true,
+  "drawn_from": {
+    "repo": "Tam-ma/tamma",
+    "commit": "cc645aa04196f7bb8e343ff1253e04238c34acfd",
+    "path": "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell"
+  },
+  "notes": [
+    "No version is live: the flow is switched off in enabled.json. This is the only version.",
+    "Cancel: the seat that owns a run can cancel it at any step or question; the run and its child runs end halted (BrainCellBridgeService.cs:1520, BrainCellBridgeService.cs:1695). Drawn on every stage as 'cancelled'.",
+    "Resume: a run whose app went away gets the same step again, with nothing counted (BrainCellBridgeService.cs:1117). A step the app reports as expired ends the run failed (RepoGitPolicy.cs:189). A run nobody comes back to at a step is closed the same way; one that waits for a person is not (BrainCellBridgeService.cs:1863, BrainCellBridgeService.cs:1877). The route form has no word for 'the same step again, not counted'."
+  ],
+  "loops": {},
+  "stages": [
+    {
+      "stage_id": "hygiene-check",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "clean",
+        "found"
+      ],
+      "routes": {
+        "clean": {
+          "end": "completed",
+          "source": "RepoGitPolicy.cs:257",
+          "reason": "clean"
+        },
+        "files to clean up": {
+          "goto": "propose",
+          "source": "RepoGitPolicy.cs:258",
+          "cases": [
+            {
+              "when": "generated or local files",
+              "source": "RepoGitPolicy.cs:258"
+            },
+            {
+              "when": "a secret is staged",
+              "source": "RepoGitPolicy.cs:259"
+            },
+            {
+              "when": "a secret is already in the repository",
+              "source": "RepoGitPolicy.cs:260"
+            }
+          ]
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:268",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "No step of this flow is tried again, and no failure is a question (RepoGitPolicy.cs:296).",
+        "Bug: not sure that it is one. 'clean' ends the run, also when the same step counts a secret. git-commit-push goes by the count.",
+        "Source of the bug above: RepoGitPolicy.cs:257, RepoGitPolicy.cs:240.",
+        "An app on protocol 1 cannot start this flow (BrainCellBridgeService.cs:640)."
+      ]
+    },
+    {
+      "stage_id": "propose",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "proposed",
+        "nothing"
+      ],
+      "routes": {
+        "changes proposed": {
+          "goto": "approve",
+          "source": "RepoGitPolicy.cs:261"
+        },
+        "nothing to propose": {
+          "end": "not_delivered",
+          "source": "RepoGitPolicy.cs:263",
+          "reason": "needs-you"
+        },
+        "nothing to propose, a secret is in the repository": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:263",
+          "reason": "secret-tracked-rotate"
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:268",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Bug: 'nothing to propose' is recorded as declined, though nobody was asked.",
+        "Source of the bug above: RepoGitPolicy.cs:262, RepoGitPolicy.cs:339."
+      ]
+    },
+    {
+      "stage_id": "approve",
+      "kind": "gate",
+      "role": "you",
+      "choices": {
+        "approve": "apply",
+        "decline": "do not apply"
+      },
+      "engine_wait": "action_approval",
+      "routes": {
+        "approve": {
+          "goto": "apply",
+          "source": "RepoGitPolicy.cs:264"
+        },
+        "decline": {
+          "end": "not_delivered",
+          "source": "RepoGitPolicy.cs:263",
+          "reason": "needs-you"
+        },
+        "not answered in 60 minutes": {
+          "end": "not_delivered",
+          "source": "RepoGitPolicy.cs:146, RepoGitPolicy.cs:263",
+          "reason": "needs-you"
+        },
+        "no, or no answer, and a secret is in the repository": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:263",
+          "reason": "secret-tracked-rotate"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Only the person answers, in an app that marks who may answer (AutomaticAnswers.cs:60); the engine takes any answer from another app. No answer in 60 minutes counts as no (timeoutSeconds 3600 in the file, RepoGitPolicy.cs:146).",
+        "Today's app never answers for the person here: it refuses every automatic answer, except 'decline' on an approval with a deadline (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-brain-client/src/driver.rs:1187, 1354), and nothing in it sends that by itself. Only a person who runs 'tamma ai run respond --answered-by auto' can (crates/tamma-cli/src/ops.rs:1887)."
+      ]
+    },
+    {
+      "stage_id": "apply",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "applied",
+        "changed",
+        "skipped"
+      ],
+      "routes": {
+        "applied": {
+          "end": "completed",
+          "source": "RepoGitPolicy.cs:267",
+          "reason": "fixed"
+        },
+        "applied, a secret is in the repository": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:267",
+          "reason": "secret-tracked-rotate"
+        },
+        "the files changed since the proposal": {
+          "goto": "propose",
+          "source": "RepoGitPolicy.cs:265"
+        },
+        "skipped": {
+          "end": "not_delivered",
+          "source": "RepoGitPolicy.cs:263",
+          "reason": "needs-you"
+        },
+        "skipped, a secret is in the repository": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:263",
+          "reason": "secret-tracked-rotate"
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:268",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Going back to propose has no limit, but each round needs your approval again.",
+        "secret-tracked-rotate: the secret stays in the history, so it must be replaced; this flow does not do that (RepoGitPolicy.cs:266)."
+      ]
+    }
+  ]
+}

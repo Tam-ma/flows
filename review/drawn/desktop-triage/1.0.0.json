@@ -1,0 +1,1718 @@
+{
+  "flow": "desktop-triage",
+  "version": "1.0.0",
+  "live": true,
+  "drawn_from": {
+    "repo": "Tam-ma/tamma",
+    "commit": "cc645aa04196f7bb8e343ff1253e04238c34acfd",
+    "path": "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell"
+  },
+  "notes": [
+    "'restarts' on a path names the counts that start again there. It is the form's 'reset', under another name because the diagram writes a 'reset' out in full in every box.",
+    "Cancel: the seat that owns a run can cancel it at any step or question; the run and its child runs end halted (BrainCellBridgeService.cs:1520, BrainCellBridgeService.cs:1695). Drawn on every stage as 'cancelled'.",
+    "Resume: a run whose app went away gets the same step again, with nothing counted (BrainCellBridgeService.cs:1117). A step the app reports as expired goes to triage.unmark first, and then ends the run halted (DesktopTriagePolicy.cs:447, DesktopTriagePolicy.cs:574). A run nobody comes back to at a step is closed the same way; one that waits for a person is not (BrainCellBridgeService.cs:1863, BrainCellBridgeService.cs:1877). The route form has no word for 'the same step again, not counted'."
+  ],
+  "loops": {
+    "retry_triage.mark": {
+      "max": 2
+    },
+    "retry_triage.context": {
+      "max": 2
+    },
+    "retry_ambiguity.score": {
+      "max": 2
+    },
+    "retry_ambiguity.ask": {
+      "max": 2
+    },
+    "retry_ambiguity.fold": {
+      "max": 2
+    },
+    "retry_decision.ac": {
+      "max": 2
+    },
+    "retry_decision.draft": {
+      "max": 2
+    },
+    "retry_decision.review.developer": {
+      "max": 2
+    },
+    "retry_decision.review.tester": {
+      "max": 2
+    },
+    "retry_decision.review.security": {
+      "max": 2
+    },
+    "retry_decision.review.devops": {
+      "max": 2
+    },
+    "retry_split.decompose": {
+      "max": 2
+    },
+    "retry_split.review.product_owner": {
+      "max": 2
+    },
+    "retry_split.review.tester": {
+      "max": 2
+    },
+    "retry_split.review.pentester": {
+      "max": 2
+    },
+    "retry_split.review.devops": {
+      "max": 2
+    },
+    "retry_split.decide": {
+      "max": 2
+    },
+    "retry_split.create": {
+      "max": 2
+    },
+    "retry_labels.write": {
+      "max": 2
+    },
+    "retry_triage.unmark": {
+      "max": 2
+    },
+    "decision_rounds": {
+      "max": 2
+    },
+    "split_rounds": {
+      "max": 2
+    }
+  },
+  "stages": [
+    {
+      "stage_id": "triage.mark",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "marked": {
+          "goto": "triage.context",
+          "source": "DesktopTriagePolicy.cs:472"
+        },
+        "failed": {
+          "goto": "triage.mark",
+          "loop": "retry_triage.mark",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "triage.mark",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Before the first step: an issue that already has Tamma's labels, is being triaged, or waits for a person or an error is not triaged. The run completes at once with already_triaged (DesktopTriagePolicy.cs:209).",
+        "The app of today speaks protocol 2: its code names no higher one (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-brain-client/src/protocol.rs:22). Paths for protocol 3 are named so. An app on protocol 1 is not drawn: it is not asked, a failing step ends with the error label, and after 30 steps too (DesktopTriagePolicy.cs:451, DesktopTriagePolicy.cs:479, DesktopTriagePolicy.cs:719).",
+        "blocked is not a question of its own here: it counts as a failed try (DesktopTriagePolicy.cs:460).",
+        "The tries of a step start again each time the run comes to it, and all of them when you answer 'retry' (DesktopTriagePolicy.cs:681, DesktopTriagePolicy.cs:596).",
+        "Only the person answers, in an app that marks who may answer (AutomaticAnswers.cs:60); the engine takes any answer from another app.",
+        "Today's app never answers for the person here: it refuses every automatic answer, except 'decline' on an approval with a deadline (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-brain-client/src/driver.rs:1187, 1354), and nothing in it sends that by itself. Only a person who runs 'tamma ai run respond --answered-by auto' can (crates/tamma-cli/src/ops.rs:1887).",
+        "cancelled: the label tamma:triaging stays on the issue. The app of today removes a marker it set itself (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-workflows/src/triage_markers.rs:1)."
+      ]
+    },
+    {
+      "stage_id": "triage.context",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "context gathered": {
+          "goto": "ambiguity.score",
+          "source": "DesktopTriagePolicy.cs:473"
+        },
+        "failed": {
+          "goto": "triage.context",
+          "loop": "retry_triage.context",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "triage.context",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "ambiguity.score",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "clear",
+        "ambiguous"
+      ],
+      "routes": {
+        "clear": {
+          "goto": "decision.ac",
+          "source": "DesktopTriagePolicy.cs:477"
+        },
+        "unclear": {
+          "goto": "ambiguity.ask",
+          "source": "DesktopTriagePolicy.cs:479"
+        },
+        "failed, or no score": {
+          "goto": "ambiguity.score",
+          "loop": "retry_ambiguity.score",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "ambiguity.score",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no score",
+              "source": "DesktopTriagePolicy.cs:476"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "ambiguity.ask",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "questions written": {
+          "goto": "questions",
+          "source": "DesktopTriagePolicy.cs:482"
+        },
+        "failed": {
+          "goto": "ambiguity.ask",
+          "loop": "retry_ambiguity.ask",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "ambiguity.ask",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "questions",
+      "kind": "wait",
+      "role": "you",
+      "result": [
+        "answered"
+      ],
+      "engine_wait": "clarifying_questions",
+      "routes": {
+        "answer": {
+          "goto": "ambiguity.fold",
+          "source": "DesktopTriagePolicy.cs:603"
+        },
+        "skip": {
+          "goto": "decision.ac",
+          "source": "DesktopTriagePolicy.cs:606"
+        },
+        "needs-human": {
+          "goto": "labels.write",
+          "source": "DesktopTriagePolicy.cs:604"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Not a step of the engine: the question it asks at ambiguity.ask. It has no time limit (DesktopTriagePolicy.cs:772) and is asked once in a run.",
+        "The answers stay on the computer (BrainCellBridgeService.cs:1189). After 'skip' the comment on the issue says that the questions were not answered (DesktopTriagePolicy.cs:855)."
+      ]
+    },
+    {
+      "stage_id": "ambiguity.fold",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "answers added": {
+          "goto": "decision.ac",
+          "source": "DesktopTriagePolicy.cs:484"
+        },
+        "failed": {
+          "goto": "ambiguity.fold",
+          "loop": "retry_ambiguity.fold",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "ambiguity.fold",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "decision.ac",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "acceptance criteria exist": {
+          "goto": "decision.draft",
+          "source": "DesktopTriagePolicy.cs:485"
+        },
+        "failed": {
+          "goto": "decision.ac",
+          "loop": "retry_decision.ac",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "decision.ac",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "decision.draft",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "decision drafted": {
+          "goto": "decision.review.developer",
+          "source": "DesktopTriagePolicy.cs:492"
+        },
+        "failed, or a label is missing": {
+          "goto": "decision.draft",
+          "loop": "retry_decision.draft",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "decision.draft",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no kind, priority or automation",
+              "source": "DesktopTriagePolicy.cs:491"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "The decision: the kind of work, its priority, whether Tamma may do it alone, whether to split it, and whether the cause of a bug is unknown."
+      ]
+    },
+    {
+      "stage_id": "decision.review.developer",
+      "kind": "step",
+      "role": "reviewer",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "voted": {
+          "goto": "decision.review.tester",
+          "source": "DesktopTriagePolicy.cs:510"
+        },
+        "failed, or no vote": {
+          "goto": "decision.review.developer",
+          "loop": "retry_decision.review.developer",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "decision.review.developer",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:506"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "decision.review.tester",
+      "kind": "step",
+      "role": "reviewer",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "voted": {
+          "goto": "decision.review.security",
+          "source": "DesktopTriagePolicy.cs:510"
+        },
+        "failed, or no vote": {
+          "goto": "decision.review.tester",
+          "loop": "retry_decision.review.tester",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "decision.review.tester",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:506"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "decision.review.security",
+      "kind": "step",
+      "role": "reviewer",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "voted": {
+          "goto": "decision.review.devops",
+          "source": "DesktopTriagePolicy.cs:510"
+        },
+        "failed, or no vote": {
+          "goto": "decision.review.security",
+          "loop": "retry_decision.review.security",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "decision.review.security",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:506"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "On protocol 3 this seat is called decision.review.pentester (DesktopTriagePolicy.cs:255)."
+      ]
+    },
+    {
+      "stage_id": "decision.review.devops",
+      "kind": "step",
+      "role": "reviewer",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "3 or 4 approve, to split": {
+          "goto": "split.decompose",
+          "source": "DesktopTriagePolicy.cs:515"
+        },
+        "3 or 4 approve, one issue": {
+          "goto": "labels.write",
+          "source": "DesktopTriagePolicy.cs:516",
+          "cases": [
+            {
+              "when": "not to split",
+              "source": "DesktopTriagePolicy.cs:514"
+            },
+            {
+              "when": "to split, but only a person may work on it",
+              "source": "DesktopTriagePolicy.cs:514"
+            }
+          ]
+        },
+        "2 or fewer approve": {
+          "goto": "decision.draft",
+          "loop": "decision_rounds",
+          "else": {
+            "goto": "labels.write",
+            "source": "DesktopTriagePolicy.cs:519"
+          },
+          "source": "DesktopTriagePolicy.cs:520"
+        },
+        "failed, or no vote": {
+          "goto": "decision.review.devops",
+          "loop": "retry_decision.review.devops",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "decision.review.devops",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:506"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "After 3 refused drafts the issue gets the label tamma:needs-human (DesktopTriagePolicy.cs:518, DesktopTriagePolicy.cs:654)."
+      ]
+    },
+    {
+      "stage_id": "split.decompose",
+      "kind": "step",
+      "role": "planner",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "2 to 8 parts": {
+          "goto": "split.create",
+          "source": "DesktopTriagePolicy.cs:530"
+        },
+        "2 to 8 parts, an app on protocol 3": {
+          "goto": "split.review.product_owner",
+          "source": "DesktopTriagePolicy.cs:537"
+        },
+        "fewer or more parts": {
+          "goto": "labels.write",
+          "source": "DesktopTriagePolicy.cs:526"
+        },
+        "failed": {
+          "goto": "split.decompose",
+          "loop": "retry_split.decompose",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.decompose",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "In the app: today's app skips the review of the parts, so the parts are made at once. The five steps after this one need a newer app.",
+        "Why: that review is for protocol 3 only (DesktopTriagePolicy.cs:529).",
+        "'fewer or more parts' keeps it as one issue."
+      ]
+    },
+    {
+      "stage_id": "split.review.product_owner",
+      "kind": "step",
+      "role": "product_owner",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "voted": {
+          "goto": "split.review.tester",
+          "source": "DesktopTriagePolicy.cs:546"
+        },
+        "failed, or no vote": {
+          "goto": "split.review.product_owner",
+          "loop": "retry_split.review.product_owner",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.review.product_owner",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:542"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "split.review.tester",
+      "kind": "step",
+      "role": "tester",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "voted": {
+          "goto": "split.review.pentester",
+          "source": "DesktopTriagePolicy.cs:546"
+        },
+        "failed, or no vote": {
+          "goto": "split.review.tester",
+          "loop": "retry_split.review.tester",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.review.tester",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:542"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "split.review.pentester",
+      "kind": "step",
+      "role": "pentester",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "voted": {
+          "goto": "split.review.devops",
+          "source": "DesktopTriagePolicy.cs:546"
+        },
+        "failed, or no vote": {
+          "goto": "split.review.pentester",
+          "loop": "retry_split.review.pentester",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.review.pentester",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:542"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "split.review.devops",
+      "kind": "step",
+      "role": "devops",
+      "result": [
+        "voted"
+      ],
+      "routes": {
+        "3 or 4 approve": {
+          "goto": "split.create",
+          "source": "DesktopTriagePolicy.cs:548"
+        },
+        "2 or fewer approve": {
+          "goto": "split.decompose",
+          "loop": "split_rounds",
+          "else": {
+            "goto": "split.decide",
+            "source": "DesktopTriagePolicy.cs:550"
+          },
+          "source": "DesktopTriagePolicy.cs:551"
+        },
+        "failed, or no vote": {
+          "goto": "split.review.devops",
+          "loop": "retry_split.review.devops",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.review.devops",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:542"
+            },
+            {
+              "when": "on protocol 3: another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "split.decide",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "split",
+        "keep"
+      ],
+      "routes": {
+        "split it": {
+          "goto": "split.create",
+          "source": "DesktopTriagePolicy.cs:559"
+        },
+        "keep one issue": {
+          "goto": "labels.write",
+          "source": "DesktopTriagePolicy.cs:560"
+        },
+        "failed, or no vote": {
+          "goto": "split.decide",
+          "loop": "retry_split.decide",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.decide",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            },
+            {
+              "when": "no vote",
+              "source": "DesktopTriagePolicy.cs:557"
+            },
+            {
+              "when": "another role voted",
+              "source": "DesktopTriagePolicy.cs:465"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      }
+    },
+    {
+      "stage_id": "split.create",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "every part created": {
+          "goto": "labels.write",
+          "source": "DesktopTriagePolicy.cs:565"
+        },
+        "another number of parts created": {
+          "goto": "labels.write",
+          "source": "DesktopTriagePolicy.cs:566"
+        },
+        "failed": {
+          "goto": "split.create",
+          "loop": "retry_split.create",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "split.create",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "labels.write",
+                  "source": "DesktopTriagePolicy.cs:601"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Bug: not sure that it is one. When another number of parts was created than planned, the issue gets only the error label, though its parts exist. You are not asked.",
+        "Source of the bug above: DesktopTriagePolicy.cs:566, DesktopTriagePolicy.cs:653."
+      ]
+    },
+    {
+      "stage_id": "labels.write",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "labels written": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:569"
+        },
+        "failed": {
+          "goto": "labels.write",
+          "loop": "retry_labels.write",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "labels.write",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "goto": "triage.unmark",
+                  "source": "DesktopTriagePolicy.cs:600"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "goto": "triage.unmark",
+          "source": "DesktopTriagePolicy.cs:447"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "notes": [
+        "Note: the label tells how the triage ended. tamma:error: you stopped a failing step, or another number of parts was created than planned. tamma:needs-human: 3 drafts were refused, or you chose needs-human. In all other cases: the labels of the decision, or none when a step ran out of time.",
+        "Source of the labels: DesktopTriagePolicy.cs:653, DesktopTriagePolicy.cs:654; a step that is not finished in time goes past this step, so it leaves no label (DesktopTriagePolicy.cs:447)."
+      ]
+    },
+    {
+      "stage_id": "triage.unmark",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "done"
+      ],
+      "routes": {
+        "marker removed": "complete",
+        "marker removed, after a step ran out of time": {
+          "end": "halted",
+          "source": "DesktopTriagePolicy.cs:574",
+          "reason": "wait_expired"
+        },
+        "marker removed, but the labels were not written": {
+          "end": "escalated",
+          "source": "DesktopTriagePolicy.cs:575",
+          "reason": "labels_not_written"
+        },
+        "failed": {
+          "goto": "triage.unmark",
+          "loop": "retry_triage.unmark",
+          "else": {
+            "ask": {
+              "reason": "step_failed",
+              "choices": {
+                "retry": {
+                  "goto": "triage.unmark",
+                  "restarts": [
+                    "retry_triage.mark",
+                    "retry_triage.context",
+                    "retry_ambiguity.score",
+                    "retry_ambiguity.ask",
+                    "retry_ambiguity.fold",
+                    "retry_decision.ac",
+                    "retry_decision.draft",
+                    "retry_decision.review.developer",
+                    "retry_decision.review.tester",
+                    "retry_decision.review.security",
+                    "retry_decision.review.devops",
+                    "retry_split.decompose",
+                    "retry_split.review.product_owner",
+                    "retry_split.review.tester",
+                    "retry_split.review.pentester",
+                    "retry_split.review.devops",
+                    "retry_split.decide",
+                    "retry_split.create",
+                    "retry_labels.write",
+                    "retry_triage.unmark"
+                  ],
+                  "source": "DesktopTriagePolicy.cs:596"
+                },
+                "abort": {
+                  "end": "escalated",
+                  "source": "DesktopTriagePolicy.cs:599",
+                  "reason": "marker_not_removed"
+                }
+              }
+            },
+            "source": "DesktopTriagePolicy.cs:717"
+          },
+          "source": "DesktopTriagePolicy.cs:715",
+          "cases": [
+            {
+              "when": "failed, blocked, denied, needs approval or needs a revision",
+              "source": "DesktopTriagePolicy.cs:461"
+            }
+          ]
+        },
+        "not finished in time": {
+          "end": "escalated",
+          "source": "DesktopTriagePolicy.cs:446",
+          "reason": "marker_not_removed"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1520"
+        }
+      },
+      "sources": {
+        "marker removed": "DesktopTriagePolicy.cs:576"
+      },
+      "notes": [
+        "Bug: not sure that it is one. A triage that failed, or that was handed to a person, also ends 'complete', and the app is not told why. Only the label on the issue says it.",
+        "Source of the bug above: DesktopTriagePolicy.cs:576, DesktopTriagePolicy.cs:614.",
+        "For a bug whose cause is unknown the end names desktop-debug as the next flow. Triage starts nothing itself (DesktopTriagePolicy.cs:619)."
+      ]
+    }
+  ]
+}
