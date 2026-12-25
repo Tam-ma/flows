@@ -46,7 +46,7 @@ def load(versions: dict[str, str]) -> None:
             REVIEWED.add((e["flow"], str(e["version"])))
 
 
-FEAT={'subflow-call':'use another flow as a step','routes':'follow different paths depending on a step’s result','step-report':'pass a step’s result name back to the flow','orchestrator-asks':'send a flow’s questions to the Orchestrator','calls-and-fill':'put earlier results into a question','hash-lock':'tie an approval to the exact text approved','open-wait':'wait for an answer with no deadline'}
+FEAT={'step-outputs':'give a step the results of earlier steps','subflow-call':'use another flow as a step','routes':'follow different paths depending on a step’s result','step-report':'pass a step’s result name back to the flow','orchestrator-asks':'send a flow’s questions to the Orchestrator','calls-and-fill':'put earlier results into a question','hash-lock':'tie an approval to the exact text approved','open-wait':'wait for an answer with no deadline'}
 TOOL={'read':'Read files','grep':'Search text','glob':'Find files','git_read':'Git history (read only)','forge_read':'Code host (read only)','tracker_read':'Issue tracker (read only)','web_fetch':'Open web pages','web_search':'Search the web','test_run':'Run commands and tests','write':'Change files'}
 ROLE={'researcher':'Researcher','tech_writer':'Technical writer','tester':'Tester','product_owner':'Product owner','reviewer':'Reviewer','architect':'Architect','orchestrator':'Orchestrator','developer':'Developer','devops':'DevOps engineer','pentester':'Security tester','sre':'Reliability engineer'}
 STD=('The reply has status, summary','Every open question of the steps it reads')
