@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import http.client
 import inspect
 import json
 import os
@@ -93,10 +94,11 @@ def fetch(repository: str, commit: str, path: str) -> str:
         try:
             with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (a fixed https host)
                 return r.read().decode("utf-8")
-        except urllib.error.URLError as e:  # HTTPError is one of these
+        except (OSError, http.client.HTTPException) as e:  # URLError and HTTPError are OSErrors
             code = getattr(e, "code", None)
             if wait_seconds is None or (code is not None and code != 429 and code < 500):
                 raise
+            print(f"fetching {path} failed ({e}), trying again in {wait_seconds}s", file=sys.stderr)
             time.sleep(wait_seconds)
 
 

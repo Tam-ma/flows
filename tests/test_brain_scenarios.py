@@ -756,8 +756,15 @@ class Fetch(unittest.TestCase):
         self.assertEqual((got, opened.call_count), ("ok", 3))
 
     def test_it_gives_up_after_four_tries(self):
-        with self.assertRaises(b.urllib.error.HTTPError):
-            self.fetched(*[self.error(503)] * 5)
+        opened = unittest.mock.MagicMock(side_effect=[self.error(503) for _ in range(5)])
+        with unittest.mock.patch.object(b.urllib.request, "urlopen", opened), unittest.mock.patch("time.sleep"):
+            with self.assertRaises(b.urllib.error.HTTPError):
+                b.fetch("o/r", "c", "p")
+        self.assertEqual(opened.call_count, 4)
+
+    def test_a_connection_dropped_while_reading_is_asked_again(self):
+        opened, got = self.fetched(b.http.client.RemoteDisconnected("x"), TimeoutError(), self.body("ok"))
+        self.assertEqual((got, opened.call_count), ("ok", 3))
 
     def test_a_missing_file_fails_at_once(self):
         with self.assertRaises(b.urllib.error.HTTPError):
