@@ -880,6 +880,7 @@ def build_lite_entry(
             "proof_kind": "acceptance_checks" if st.get("acceptance_checks") else "receipt",
             "brief": (st.get("template") or "").strip().splitlines()[0][:240] if st.get("template") else st.get("title", ""),
         }
+        st_obj.update({k: st[k] for k in _PATH_KEYS if k in st})
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
 
@@ -902,6 +903,7 @@ def build_lite_entry(
         "pools": ["desktop"],
         "limits": wf.get("limits") or {},
         "gates": wf.get("gates") or {},
+        "has_paths": True,
         "human_gates": human_gates,
         "declared_ai_roles": sorted(declared_ai_roles),
         "stages": stages_out,
@@ -1230,6 +1232,9 @@ def build_full_entry_from_catalog_spec(
             "proof_kind": st.get("proof_kind") or "document",
             "brief": st.get("brief") or st.get("title") or "",
         }
+        st_obj.update({k: st[k] for k in _PATH_KEYS if k in st})
+        if "on_revise_stage" in st:
+            st_obj["max_revise_rounds"] = spec.get("max_revise_rounds")
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
 
@@ -1254,6 +1259,8 @@ def build_full_entry_from_catalog_spec(
         "trace_file": trace_file,
         "pools": pools,
         "limits": limits,
+        "loops": spec.get("loops") or {},
+        "has_paths": True,
         "gates": {},
         "human_gates": human_gates,
         "declared_ai_roles": sorted(declared_ai_roles),
@@ -1922,6 +1929,327 @@ def _level_badge_class(level: int) -> str:
     return "lvl-low"
 
 
+_PATH_WORDS = {"complete": "the run completes", "escalate": "escalates", "halt": "halts", "retry": "retries",
+               "ask": "asks the person"}
+# A Lite run that escalates waits for the person; a Full run ends.
+_LITE_WORDS = {**_PATH_WORDS, "escalate": "pauses for the person"}
+_LITE_KEYS = (("on_pass", "pass"), ("on_fail", "fail"), ("on_revise", "revise"), ("on_denied", "denied"),
+              ("on_depth_limit", "depth limit"), ("on_exhausted", "retries used up"))
+_PATH_KEYS = ("routes", "choices", "result", "only_on_fail", "finally", "on_revise_stage",
+              "max_retries", *(k for k, _ in _LITE_KEYS))
+
+
+def next_stage(stages: list[dict], i: int) -> tuple[str | None, str | None]:
+    """(the stage that follows stage i when it goes on, what the run does when none follows and it is not just done).
+
+    As tamma's NextNormal, NextFinally and NextInUndo: undo (`only_on_fail`) stages are no part of the way on,
+    and one that is done goes to the undo stage that directly follows, or the run ends escalated.
+    """
+    later = [s for s in stages[i + 1:]]
+    if stages[i].get("only_on_fail"):
+        after = next((s for s in later if not s.get("finally")), None)
+        return (after["stage_id"], None) if after and after.get("only_on_fail") else (None, "ends escalated")
+    after = (next((s for s in later if not s.get("only_on_fail") and not s.get("finally")), None)
+             or next((s for s in later if s.get("finally")), None))
+    return (after["stage_id"] if after else None), None
+
+
+def _path(route: Any, next_id: str | None, loops: dict, end: str | None = None, words: dict = _PATH_WORDS) -> str:
+    """One route of a flow file in words. A route this does not know is shown as written."""
+    if route == "next":
+        return f"next ({next_id})" if next_id else end or "the run completes"
+    if isinstance(route, str):
+        return words.get(route, route)
+    if not isinstance(route, dict):
+        return json.dumps(route)
+    if "goto" in route:
+        reset = route.get("reset")
+        note = f" (starts the count of {', '.join(map(str, reset))} again)" if isinstance(reset, list) and reset else ""
+        loop = route.get("loop")
+        if not loop:
+            return str(route["goto"]) + note
+        most = (loops.get(loop) or {}).get("max")
+        if not most:
+            return f"back to {route['goto']} ({loop}){note}"
+        then = (_path(route["else"], next_id, loops, end, words) if "else" in route
+                else "the step's failed path, or escalates")
+        return f"back to {route['goto']}, at most {most} times ({loop}){note}; then {then}"
+    if "end" in route:
+        return f"ends {route['end']}"
+    ask = route.get("ask")
+    if isinstance(ask, dict):
+        who = "asks, the Orchestrator may answer" if ask.get("answers") == "orchestrator" else "asks the person"
+        choices = " \u00b7 ".join(f"{k}: {_path(v, next_id, loops, end, words)}" for k, v in (ask.get("choices") or {}).items())
+        return f"{who} [{choices or 'retry \u00b7 abort'}]"
+    return json.dumps(route)
+
+
+def _ways(stage: dict) -> list[tuple[str, Any]]:
+    """(answer, route) of a stage, the ways on it takes without a word in the file too."""
+    if any(k in stage for k, _ in _LITE_KEYS):
+        # The engine leaves a retry only for a goto, or (protocol 2) a delivery whose refusal goes somewhere:
+        # otherwise the stage retries until it passes, whatever max_retries and on_exhausted say.
+        leaves = isinstance(stage.get("on_exhausted"), dict) or (
+            stage.get("kind") == "deliver" and stage.get("on_exhausted") == "escalate"
+            and stage.get("on_denied", "escalate") != "escalate")
+        return [(label, stage[k]) for k, label in _LITE_KEYS if k in stage and (k != "on_exhausted" or leaves)]
+    routes = stage.get("routes") or {}
+    if stage.get("kind") == "gate":
+        labels = stage.get("choices") or {}
+        if labels:
+            ways = [(labels[c], routes.get(c, "next")) for c in labels]
+        else:
+            labels = {"approve": "approve"}
+            ways = [("approve", routes.get("approve", "next")), ("decline", routes.get("denied", {"end": "declined"}))]
+            labels["denied"] = "decline"
+        return ways + [(k, v) for k, v in routes.items() if k not in labels]
+    ways = [] if stage.get("result") or "pass" in routes or "completed" in routes else [("done", "next")]
+    ways += list(routes.items())
+    if stage.get("on_revise_stage") and "revise" not in routes:
+        ways.append(("revise", {"goto": stage["on_revise_stage"], "rounds": stage.get("max_revise_rounds")}))
+    return ways
+
+
+def stage_paths(stage: dict, next_id: str | None, loops: dict, end: str | None = None) -> list[str]:
+    """Where a stage goes, one line for each answer, choice or end of it."""
+    lite = any(k in stage for k, _ in _LITE_KEYS)
+    words = _LITE_WORDS if lite else _PATH_WORDS
+    out = []
+    for label, route in _ways(stage):
+        if stage.get("only_on_fail") and route != "next":
+            out.append(f"{label}: ends escalated")
+            continue
+        if isinstance(route, dict) and "rounds" in route:
+            most = route["rounds"]
+            out.append(f"{label}: back to {route['goto']}" + (f", at most {most} times; then the step fails" if most else ""))
+            continue
+        line = f"{label}: {_path(route, next_id, loops, end, words)}"
+        if lite and label == "fail" and route == "retry":
+            leaves = any(w == "retries used up" for w, _ in _ways(stage))
+            line = f"fail: retries (at most {stage.get('max_retries')} times)" if leaves else "fail: retries until it passes"
+        out.append(line)
+    return out
+
+
+_BOX_W, _LANE_W, _LINE_H, _GAP = 300, 14, 15, 28
+
+
+_CHAR_W, _NOTE_CHARS, _LABEL_CHARS = 6.7, 43, 62
+
+
+def _nested(route: Any, via: str, loops: dict) -> list[tuple[str, str]]:
+    """(how one gets there, target) for each jump inside an ask's choices or after a loop's limit."""
+    out = []
+    if isinstance(route, dict) and isinstance(route.get("ask"), dict):
+        for choice, then in (route["ask"].get("choices") or {}).items():
+            if isinstance(then, dict) and "goto" in then:
+                out.append((f"{via}, {choice}", str(then["goto"])))
+                out += _nested(then.get("else"), f"{via}, {choice} at its limit", loops) if "else" in then else []
+            else:
+                out += _nested(then, f"{via}, {choice}", loops)
+    elif isinstance(route, dict) and "goto" in route:
+        out.append((via, str(route["goto"])))
+        out += _nested(route.get("else"), via, loops) if "else" in route else []
+    return out
+
+
+def _asked(route: dict, stage_id: str, next_id: str | None, may: list | None = None) -> str:
+    """An ask in a box: each choice, and where it goes when that is another step."""
+    shown = []
+    for choice, then in (route["ask"].get("choices") or {}).items():
+        target = str(then["goto"]) if isinstance(then, dict) and "goto" in then else next_id if then == "next" else None
+        shown.append(f"{choice}\u2192{target}" if target and target != stage_id else str(choice))
+    # `may`: the choices Brain lets the Orchestrator pick, when the caller worked them out (routes.py).
+    if may is None and route["ask"].get("answers") == "orchestrator":
+        who = "you, the Orchestrator may answer"
+    else:
+        who = "you" + (f", the Orchestrator may pick {', '.join(may)}" if may else "")
+    return f"asks {who} ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
+
+
+def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
+    """(arrows as (label, target stage id), lines for inside the box). "" is the end of the flow.
+
+    The paths are those of `stage_paths` (`_ways`). Every jump to another step is named in the box or on an
+    arrow. Jumps inside an ask or after a limit are arrows too, but not those to a report step: most
+    steps offer one, and drawn they would hide the flow.
+    """
+    arrows, notes = [], []
+    sid = stage.get("stage_id")
+    may = stage.get("orchestrator_may") or {}
+    words = _LITE_WORDS if any(k in stage for k, _ in _LITE_KEYS) else _PATH_WORDS
+    if stage.get("only_on_fail"):
+        notes.append("undo step: only after a failure")
+
+    def extra(route: Any, via: str) -> None:
+        for how, target in _nested(route, via, loops):
+            if target != sid and not target.startswith("report"):
+                arrows.append((how, target))
+
+    for label, route in _ways(stage):
+        label = str(label)
+        if stage.get("only_on_fail") and route != "next":
+            notes.append(f"{label}: ends escalated")
+        elif route == "next" and (next_id or not end):
+            arrows.append((label, next_id or ""))
+        elif route == "complete":
+            arrows.append((label, ""))
+        elif isinstance(route, dict) and "goto" in route:
+            most = route.get("rounds") or (loops.get(route.get("loop")) or {}).get("max")
+            arrows.append((label + (f" (max {most})" if most else ""), str(route["goto"])))
+            then = route.get("else")
+            if then is not None:
+                after = f"{label} after {most}" if most else f"{label} at its limit"
+                said = (_asked(then, sid, next_id, may.get(label)) if isinstance(then, dict) and isinstance(then.get("ask"), dict)
+                        else _path(then, next_id, loops, end, words))
+                notes.append(f"{after}: {said}")
+                extra(then, after)
+        elif isinstance(route, dict) and isinstance(route.get("ask"), dict):
+            notes.append(f"{label}: {_asked(route, sid, next_id, may.get(label))}")
+            extra(route, label)
+        else:
+            notes.append(f"{label}: {_path(route, next_id, loops, end, words)}")
+    # Only a drawn flow (review/drawn) has notes. Its other notes are for who checks the drawing against the engine.
+    notes += [str(n) for n in stage.get("notes") or () if str(n).startswith(("Bug:", "In the app:"))]
+    return arrows, notes
+
+
+def _wrapped(line: str) -> list[str]:
+    """A line of a box, broken at spaces to fit it."""
+    out = [""]
+    for word in line.split(" "):
+        if out[-1] and len(out[-1]) + 1 + len(word) > _NOTE_CHARS:
+            out.append("  " + word)
+        else:
+            out[-1] = f"{out[-1]} {word}" if out[-1] else word
+    return out
+
+
+def _jump_label(answers: list[str], target: str) -> str:
+    """The answers that take a jump, and its target, which is never cut off."""
+    said, tail = " \u00b7 ".join(answers), f" \u2192 {target}"
+    room = max(_LABEL_CHARS - len(tail), 12)
+    return (said if len(said) <= room else said[: room - 1] + "\u2026") + tail
+
+
+def _lanes(spans: list[tuple[int, int]]) -> list[int]:
+    """A lane for each span of rows, so that no two in one lane overlap. Short spans lie nearest."""
+    lane = [0] * len(spans)
+    used: list[list[tuple[int, int]]] = []
+    for k in sorted(range(len(spans)), key=lambda k: (spans[k][1] - spans[k][0], spans[k])):
+        low, high = spans[k]
+        n = next((n for n, held in enumerate(used) if all(high < a or low > b for a, b in held)), len(used))
+        if n == len(used):
+            used.append([])
+        used[n].append((low, high))
+        lane[k] = n
+    return lane
+
+
+def flow_svg(stages: list[dict], loops: dict) -> str:
+    """Every stage of a flow, top to bottom: onward down the middle, a jump ahead on the right, a way back on
+    the left (`_diagram_stage` says which paths are arrows). Colours come from the page (currentColor)."""
+    if not stages:
+        return ""
+    ids = [s["stage_id"] for s in stages]
+    row = {sid: i for i, sid in enumerate(ids)}
+    row[""] = len(ids)
+    notes, down, jumps = [], [], {}
+    for i, st in enumerate(stages):
+        next_id, end = next_stage(stages, i)
+        arrows, inside = _diagram_stage(st, next_id, loops, end)
+        notes.append(inside)
+        down.append([])
+        arrows = list(dict.fromkeys(arrows))
+        for label, target in arrows:
+            if target not in row:
+                inside.append(f"{label}: {target}")
+            elif row[target] == i + 1:
+                down[i].append(label)
+            else:
+                jumps.setdefault((i, row[target]), []).append(label)
+    entered = {k[1] for k in jumps} | {i + 1 for i, d in enumerate(down) if d}
+    for i in range(1, len(stages)):
+        if i not in entered and not stages[i].get("only_on_fail"):
+            notes[i].insert(0, "reached from the asks that name it")
+    notes = [[part for line_ in inside for part in _wrapped(line_)] for inside in notes]
+    said = {k: _jump_label(list(dict.fromkeys(v)), ids[k[1]] if k[1] < len(ids) else "end") for k, v in jumps.items()}
+    right = [k for k in jumps if k[1] > k[0]]
+    left = [k for k in jumps if k[1] <= k[0]]
+    right_lane = _lanes([k for k in right])
+    left_lane = _lanes([(b, a) for a, b in left])
+    ports: dict[tuple[int, str], list] = {}
+    for side, keys in (("right", right), ("left", left)):
+        for k in keys:
+            ports.setdefault((k[0], side), []).append(("out", k))
+            ports.setdefault((k[1], side), []).append(("in", k))
+    heights = []
+    for i in range(len(stages) + 1):
+        body = 36 + _LINE_H * len(notes[i]) if i < len(stages) else 28
+        heights.append(max(body, _LINE_H * max(len(ports.get((i, s), [])) for s in ("left", "right")) + 14))
+    tops, y = [], 8
+    for h in heights:
+        tops.append(y)
+        y += h + _GAP
+    # Each side is as wide as its longest label, so no lane runs through one. A label beside the middle
+    # arrow starts at the middle of the box.
+    left_w = max([_CHAR_W * len(said[k]) + 14 for k in left], default=0)
+    right_w = max([0.0] + [_CHAR_W * len(said[k]) + 14 for k in right]
+                  + [_CHAR_W * len(" \u00b7 ".join(d)) + 16 - _BOX_W / 2 for d in down if d])
+    left_w, right_w = round(left_w), round(right_w)
+    x = 12 + _LANE_W * (max(left_lane, default=-1) + 1) + left_w
+    width = x + _BOX_W + right_w + _LANE_W * (max(right_lane, default=-1) + 1) + 12
+    at = {}
+    for (i, side), here in ports.items():
+        for n, (end, k) in enumerate(here):
+            at[(end, k)] = tops[i] + 14 + _LINE_H * n
+
+    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 120) -> str:
+        shown = value if len(value) <= limit else value[: limit - 1] + "\u2026"
+        return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}" fill="currentColor"{cls}>'
+                f"<title>{esc(value)}</title>{esc(shown)}</text>")
+
+    def line(d: str, dashed: bool = False) -> str:
+        dash = ' stroke-dasharray="4 3"' if dashed else ""
+        return f'<path d="{d}" fill="none" stroke="currentColor" stroke-opacity="0.55"{dash} marker-end="url(#arrow)"/>'
+
+    out = []
+    for i, st in enumerate(stages):
+        top, h = tops[i], heights[i]
+        gate = st.get("kind") == "gate"
+        border = ' stroke-width="2.5"' if gate else ' stroke-opacity="0.6"'
+        if st.get("only_on_fail"):
+            border += ' stroke-dasharray="6 4"'
+        out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
+                   f'stroke="currentColor"{border}/>')
+        out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
+        who = "approval: always you, today" if gate else str(st.get("role") or "")
+        out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
+        for n, note in enumerate(notes[i]):
+            out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))
+        mid = x + _BOX_W / 2
+        if down[i]:
+            out.append(line(f"M{mid} {top + h} V{tops[i + 1]}"))
+            out.append(text(mid + 6, top + h + _GAP / 2 + 4, " \u00b7 ".join(down[i])))
+    end = len(stages)
+    if down[-1] or any(k[1] == end for k in jumps):  # only a flow that some path leaves this way
+        out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
+                   'fill="none" stroke="currentColor"/>')
+        out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle"))
+    for keys, lanes, sign, edge, anchor, side_w in ((right, right_lane, 1, x + _BOX_W, "start", right_w),
+                                                    (left, left_lane, -1, x, "end", left_w)):
+        for k, lane in zip(keys, lanes):
+            lx = edge + sign * (side_w + _LANE_W * lane)
+            y1, y2 = at[("out", k)], at[("in", k)]
+            into = edge - sign * (_BOX_W / 2 - 50) if k[1] == end else edge
+            out.append(line(f"M{edge} {y1} H{lx} V{y2} H{into}", dashed=sign < 0))
+            out.append(text(edge + sign * 6, y1 - 3, said[k], anchor))
+    return (f'<svg class="flow-diagram" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" '
+            'aria-label="The steps of this flow and where each one goes" font-family="ui-monospace, monospace" font-size="11">'
+            '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
+            '<path d="M0 0 L8 4 L0 8 Z" fill="currentColor"/></marker></defs>' + "".join(out) + "</svg>")
+
+
 def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
     tier = entry["tier"]
     def_id = entry["definition_id"]
@@ -1942,7 +2270,15 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
     sorted_actions = sorted(tier_actions.values(), key=lambda x: (-x["level"], x["key"]))
 
     stage_rows = []
-    for st in entry["stages"]:
+    loops = entry.get("loops") or {}
+    # A recording of a flow in engine code has the stages it visited, not the flow's routes.
+    has_paths = bool(entry.get("has_paths"))
+    for i, st in enumerate(entry["stages"]):
+        next_id, end = next_stage(entry["stages"], i)
+        paths_html = (
+            "<br>".join(esc(line) for line in stage_paths(st, next_id, loops, end))
+            if has_paths else '<span class="muted small">set in engine code</span>'
+        )
         role_html = f'<span class="pill role">{esc(st["role"])}</span>'
         if st.get("skill"):
             role_html += f' <span class="pill skill">+{esc(st["skill"])}</span>'
@@ -1960,6 +2296,7 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
             f"<td><code>{esc(st['stage_id'])}</code></td>"
             f'<td>{role_html}<div class="muted small">{esc(turn_tag)} · {esc(st.get("proof_kind") or "receipt")}</div></td>'
             f"<td>{esc(st.get('brief') or st.get('title') or '')}{gate_html}</td>"
+            f"<td>{paths_html}</td>"
             "</tr>"
         )
 
@@ -2082,12 +2419,22 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         "</div>"
         f'<p class="tier-desc">{esc(entry.get("description") or entry.get("title") or "")}</p>'
         f'<div class="meta-line"><strong>Stages ({len(entry["stages"])}):</strong> · <strong>Ends:</strong> {esc(ends_str)}</div>'
-        '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th></tr></thead>'
+        '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th><th>Where it goes</th></tr></thead>'
         f'<tbody>{"".join(stage_rows)}</tbody></table></div>'
         f'<div class="sub-block"><strong>Human approval gates:</strong><ul class="gate-list">{gates_html}</ul></div>'
         f'<div class="sub-block"><strong>Action keys &amp; shipped levels:</strong><div class="pill-row">{action_pills}</div></div>'
         f"{trace_html}"
         "</div>"
+    )
+
+
+def _render_diagrams(entries: list[dict[str, Any]]) -> str:
+    """The diagram of each tier that has its routes, across the whole page: a tier's column is too narrow."""
+    return "".join(
+        f'<details class="trace-box" open><summary>Diagram of all steps \u00b7 {esc(e["tier"].upper())} '
+        f'<code>{esc(e["definition_id"])}</code></summary><div style="overflow:auto">'
+        f'{flow_svg(e["stages"], e.get("loops") or {})}</div></details>'
+        for e in entries if e.get("has_paths")
     )
 
 
@@ -2155,6 +2502,7 @@ def _render_job_section(job: dict[str, Any], bundle: dict[str, Any], matrix: dic
         '<div class="tier-delta"><strong>Tier placement &amp; additions (<code>tier-split</code>):</strong>'
         f"<ul>{additions_html}</ul></div>"
         f'<div class="{esc(grid_cls)}">{cols_html}</div>'
+        f"{_render_diagrams(tier_entries)}"
         "</section>"
     )
 

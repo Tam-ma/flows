@@ -834,8 +834,12 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 
 ## Reviewing the catalog in Lawh
 
+`tools/flow_pages.py --out <folder>` builds the owner's review page of each flow listed in
+`review/flow-pages.json`: a diagram of every step and path, and each step in words. It publishes nothing; publish
+each `flow-<id>/up` folder with the Lawh client and its `decisions.json`. The decision's wording must not change.
+
 `tools/flow_review.py` builds the owner's review of the flow catalog: one section and one decision per job,
-with each job's Local, Lite and Full definitions side by side. It reads the catalog, the action matrix and the
+with each job's Local, Lite and Full definitions side by side. Each stage shows where it goes: every answer, choice and loop (not for flows that are in engine code). It reads the catalog, the action matrix and the
 17 Local definitions from a clone of Tam-ma/tamma-desktop, and the Brain, Lite and `expected/brain/` files from
 this repository at `HEAD` (`--flows-repo` and `--flows-ref` change that). It needs Python 3.11+, or 3.10 with
 `tomli`.

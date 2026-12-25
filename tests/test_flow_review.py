@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -659,6 +660,157 @@ class DryRuns(unittest.TestCase):
         bundle["entries"]["lite:wf-x"]["trace"]["receipts"][1]["status"] = leak
         page = FRP.render_html([self.JOB], bundle, {}, title="T", subtitle="S")
         self.assertFalse("secret-flow" in page, "text from an edited trace reached the page")
+
+
+def _shown(svg: str) -> str:
+    """What the diagram shows, not the hover titles."""
+    return " ".join((t.find("title").tail or "").strip() for t in ElementTree.fromstring(svg).iter("text"))
+
+
+class Paths(unittest.TestCase):
+    """A page shows where each stage goes: every answer, choice and loop, not only the list of stages."""
+
+    LOOPS = {"rounds": {"max": 2}}
+    CHECK = {"stage_id": "check", "kind": "work", "result": ["yes", "no"], "routes": {
+        "yes": "next", "no": {"goto": "draft", "loop": "rounds", "else": {"ask": {"choices": {
+            "retry": {"goto": "draft"}, "stop": {"end": "declined"}}}}},
+        "failed": {"ask": {"answers": "orchestrator", "choices": {"abort": "escalate"}}}}}
+
+    def test_every_answer_of_a_step_says_where_it_goes(self) -> None:
+        self.assertEqual(FRP.stage_paths(self.CHECK, "store", self.LOOPS), [
+            "yes: next (store)",
+            "no: back to draft, at most 2 times (rounds); then asks the person [retry: draft · stop: ends declined]",
+            "failed: asks, the Orchestrator may answer [abort: escalates]",
+        ])
+
+    def test_a_step_without_routes_goes_on_and_a_gate_names_its_choices(self) -> None:
+        self.assertEqual(FRP.stage_paths({"kind": "work"}, "store", {}), ["done: next (store)"])
+        self.assertEqual(FRP.stage_paths({"kind": "work", "routes": {"failed": "halt"}}, None, {}),
+                         ["done: the run completes", "failed: halts"])
+        gate = {"kind": "gate", "choices": {"approve": "Accept it", "reject": "Send back"},
+                "routes": {"approve": "next", "reject": {"goto": "draft"}}}
+        self.assertEqual(FRP.stage_paths(gate, "store", {}), ["Accept it: next (store)", "Send back: draft"])
+
+    def test_a_lite_stage_says_where_pass_fail_and_revise_go(self) -> None:
+        stage = {"kind": "review", "on_pass": {"goto": "push"}, "on_fail": "retry", "on_revise": {"goto": "implement"},
+                 "on_exhausted": "escalate", "max_retries": 1}
+        # The engine leaves a retry only for a goto, or a refused delivery: the count alone stops nothing.
+        self.assertEqual(FRP.stage_paths(stage, "push", {}), [
+            "pass: push", "fail: retries until it passes", "revise: implement"])
+        self.assertEqual(FRP.stage_paths({**stage, "on_exhausted": {"goto": "ask"}}, "push", {})[1:], [
+            "fail: retries (at most 1 times)", "revise: implement", "retries used up: ask"])
+        deliver = {"kind": "deliver", "on_pass": "complete", "on_fail": "escalate", "on_denied": {"goto": "merge_local"}}
+        self.assertEqual(FRP.stage_paths(deliver, None, {}), [
+            "pass: the run completes", "fail: pauses for the person", "denied: merge_local"])
+
+    def test_next_skips_undo_stages_and_an_undo_stage_ends_escalated(self) -> None:
+        stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "undo_more", "only_on_fail": True},
+                  {"stage_id": "report"}]
+        self.assertEqual([FRP.next_stage(stages, i) for i in range(4)],
+                         [("report", None), ("undo_more", None), (None, "ends escalated"), (None, None)])
+        self.assertEqual(FRP.stage_paths({"only_on_fail": True}, None, {}, "ends escalated"), ["done: ends escalated"])
+        self.assertEqual(FRP.stage_paths({"only_on_fail": True, "routes": {"failed": "halt"}}, "undo_more", {}),
+                         ["done: next (undo_more)", "failed: ends escalated"])
+
+    def test_no_way_on_is_left_out(self) -> None:
+        # A reserved route does not take away the way on; a reported result does.
+        self.assertEqual(FRP.stage_paths({"routes": {"blocked": "halt"}}, "b", {}), ["done: next (b)", "blocked: halts"])
+        self.assertEqual(FRP.stage_paths({"result": ["yes"], "routes": {"yes": "next"}}, "b", {}), ["yes: next (b)"])
+        self.assertEqual(FRP.stage_paths({"on_revise_stage": "draft", "max_revise_rounds": 2}, "b", {}),
+                         ["done: next (b)", "revise: back to draft, at most 2 times; then the step fails"])
+        self.assertEqual(FRP.stage_paths({"kind": "gate"}, "b", {}), ["approve: next (b)", "decline: ends declined"])
+        self.assertEqual(FRP.stage_paths({"routes": {"pass": {"goto": "a", "loop": "r"}, "failed": {"ask": {}}}}, "b", {"r": {"max": 2}}), [
+            "pass: back to a, at most 2 times (r); then the step's failed path, or escalates",
+            "failed: asks the person [retry \u00b7 abort]"])
+        retry = {"ask": {"choices": {"retry": {"goto": "a", "reset": ["r"]}}}}
+        self.assertEqual(FRP.stage_paths({"routes": {"failed": retry}}, "b", {})[1],
+                         "failed: asks the person [retry: a (starts the count of r again)]")
+
+    def test_the_page_shows_the_paths_escaped(self) -> None:
+        doc = _catalog_brain_doc()
+        spec = doc["customProperties"]["tamma:catalogSpec"]
+        spec["stages"][0]["routes"] = {"<no>": {"goto": "store_y"}}
+        job = {"job_id": "y", "title": "Y", "area": "code_and_test", "implemented_tiers": ["full"],
+               "full_id": "flow-y", "pool": "Both", "reach": ["O"]}
+        entry = FRP.build_full_entry_from_catalog_spec(job, doc, ["desktop"], "abc1234", {})
+        html = FRP._render_tier_column(entry, {})
+        self.assertIn("Where it goes", html)
+        self.assertIn("&lt;no&gt;: store_y", html)
+        self.assertNotIn("<no>", html)
+
+    def test_the_diagram_has_every_step_and_an_arrow_for_each_path(self) -> None:
+        stages = [{"stage_id": "draft", "kind": "work", "role": "architect"},
+                  self.CHECK,
+                  {"stage_id": "accept", "kind": "gate", "choices": {"approve": "Accept", "reject": "Send back"},
+                   "routes": {"approve": "next", "reject": {"goto": "draft"}}},
+                  {"stage_id": "<store>", "kind": "work"}]
+        svg = FRP.flow_svg(stages, self.LOOPS)
+        ElementTree.fromstring(svg)  # well formed
+        for n, sid in enumerate(("draft", "check", "accept", "&lt;store&gt;"), 1):
+            self.assertIn(f">{n}. {sid}</text>", svg)
+        # Down the middle: draft, check, accept and the last to the end. Back: check and the gate to draft.
+        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 6)
+        self.assertIn("no (max 2) · no after 2, retry → draft", svg)
+        self.assertIn("Send back → draft", svg)
+        self.assertIn("failed: asks you, the Orchestrator may", svg)
+        self.assertNotIn("<store>", svg)
+
+    def test_a_jump_inside_an_ask_or_after_a_limit_is_drawn_and_named(self) -> None:
+        stages = [{"stage_id": "work", "result": ["ok"], "routes": {
+                      "ok": "next",
+                      "failed": {"ask": {"choices": {"retry": {"goto": "work"}, "undo": {"goto": "restore"},
+                                                     "skip": {"goto": "report"}}}}}},
+                  {"stage_id": "check"},
+                  {"stage_id": "restore"},
+                  {"stage_id": "report"}]
+        svg = FRP.flow_svg(stages, {})
+        texts = _shown(svg)
+        # Named in the box, with where each choice goes; a retry of the step itself has no target.
+        self.assertIn("failed: asks you (retry · undo→restore ·", texts)
+        self.assertIn("skip→report)", texts)
+        # The jump to a step of the work is an arrow too; the jumps to the report are only named.
+        self.assertIn("failed, undo → restore", svg)
+        self.assertNotIn("skip → report", svg)
+        limit = [{"stage_id": "a"}, {"stage_id": "b", "result": ["no"], "routes": {"no": {
+            "goto": "a", "loop": "r", "else": {"ask": {"choices": {"drop": {"goto": "d"}}}}}}},
+            {"stage_id": "c"}, {"stage_id": "d"}]
+        svg = FRP.flow_svg(limit, {"r": {"max": 2}})
+        texts = _shown(svg)
+        self.assertIn("no after 2: asks you (drop→d)", texts)
+        self.assertIn("no after 2, drop → d", svg)
+
+    def test_the_diagram_marks_undo_steps_and_steps_no_arrow_enters(self) -> None:
+        stages = [{"stage_id": "a", "routes": {"pass": "next", "denied": {"ask": {"choices": {"stop": {"goto": "report_not"}}}}}},
+                  {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "b", "routes": {"pass": "halt"}},
+                  {"stage_id": "report_not"}]
+        svg = FRP.flow_svg(stages, {})
+        self.assertIn("undo step: only after a failure", svg)
+        self.assertIn("reached from the asks that name it", svg)
+
+    def test_a_flow_without_jumps_still_holds_its_box(self) -> None:
+        svg = FRP.flow_svg([{"stage_id": "a"}, {"stage_id": "b"}], {})
+        root = ElementTree.fromstring(svg)
+        box = root.find("rect")
+        self.assertGreaterEqual(float(root.get("width")), float(box.get("x")) + float(box.get("width")))
+
+    def test_no_label_loses_its_target_and_the_page_draws_the_diagram_across_it(self) -> None:
+        answers = {f"a_rather_long_answer_{n}": {"goto": "the_target_stage"} for n in range(6)}
+        stages = [{"stage_id": "x", "result": list(answers), "routes": answers}, {"stage_id": "y"}, {"stage_id": "the_target_stage"}]
+        self.assertRegex(FRP.flow_svg(stages, {}), r">[^<]*… → the_target_stage</text>")
+        job = {"job_id": "y", "title": "Y", "area": "code_and_test", "implemented_tiers": ["full"],
+               "full_id": "flow-y", "pool": "Both", "reach": ["O"]}
+        entry = FRP.build_full_entry_from_catalog_spec(job, _catalog_brain_doc(), ["desktop"], "abc1234", {})
+        self.assertNotIn("<svg", FRP._render_tier_column(entry, {}))
+        self.assertIn("<svg", FRP._render_diagrams([entry]))
+
+    def test_the_diagram_takes_the_same_way_on_as_the_table(self) -> None:
+        stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "report"}]
+        svg = FRP.flow_svg(stages, {})
+        ElementTree.fromstring(svg)
+        # open jumps over the undo stage; the undo stage ends escalated, with no arrow to the next one.
+        self.assertIn("done → report", svg)
+        self.assertIn("done: ends escalated", svg)
+        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 2)
 
 
 class WithDesktop(unittest.TestCase):
