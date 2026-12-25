@@ -2031,31 +2031,120 @@ def stage_paths(stage: dict, next_id: str | None, loops: dict, end: str | None =
     return out
 
 
-_BOX_W, _LANE_W, _LINE_H, _GAP = 300, 14, 15, 28
-
-
-_CHAR_W, _NOTE_CHARS, _LABEL_CHARS = 6.7, 42, 62
-
-
-def _nested(route: Any, via: str, loops: dict) -> list[tuple[str, str]]:
-    """(how one gets there, target) for each jump inside an ask's choices or after a loop's limit."""
-    out = []
-    if isinstance(route, dict) and isinstance(route.get("ask"), dict):
-        for choice, then in (route["ask"].get("choices") or {}).items():
-            if isinstance(then, dict) and "goto" in then:
-                out.append((f"{via}, {choice}", str(then["goto"])))
-                out += _nested(then.get("else"), f"{via}, {choice} at its limit", loops) if "else" in then else []
-            else:
-                out += _nested(then, f"{via}, {choice}", loops)
-    elif isinstance(route, dict) and "goto" in route:
-        out.append((via, str(route["goto"])))
-        out += _nested(route.get("else"), via, loops) if "else" in route else []
-    return out
-
-
 # A note of a drawn flow (review/drawn) that starts with one of these is for the owner: the diagram and the page show it.
 # The other notes are for who checks the drawing against the engine.
 TOLD = ("Bug:", "In the app:", "Known problem, being fixed:", "Note:")
+
+_STATUS = {"complete": "done", "halt": "halted", "escalate": "escalated"}
+
+
+def flow_graph(stages: list[dict], loops: dict) -> dict:
+    """A flow as its steps and the ways between them: {"nodes": [...], "edges": [...]}.
+
+    A step is an action, a shared flow or a gate. There is one `start` and one `end`; why a run ended is the
+    `status` of the way into `end`, not a step of its own. A step that asks what to do has one gate,
+    `<step>.ask`, however many reasons it asks for: the reasons are that gate's parameter. The paths are those
+    of `stage_paths` (`_ways`).
+    """
+    ids = [s["stage_id"] for s in stages]
+    nodes, edges = [{"id": "start", "type": "start"}], {}
+    statuses: list[str] = []
+
+    def way(source: str, target: str, on: str, status: str = "") -> None:
+        labels = edges.setdefault((source, target, status), [])
+        if on and on not in labels:
+            labels.append(on)
+        if status and status not in statuses:
+            statuses.append(status)
+
+    if ids:
+        way("start", ids[0], "")
+    for i, st in enumerate(stages):
+        sid = st["stage_id"]
+        next_id, end = next_stage(stages, i)
+        may = st.get("orchestrator_may") or {}
+        node = {"id": sid, "type": _step_type(st), "number": i + 1}
+        if st.get("role"):
+            node["role"] = str(st["role"])
+        notes = ["undo step: only after a failure"] if st.get("only_on_fail") else []
+        notes += [str(n) for n in st.get("notes") or () if str(n).startswith(TOLD)]
+        if notes:
+            node["notes"] = notes
+        if st.get("orchestrator_can_today"):
+            node["orchestrator_can_today"] = True
+        nodes.append(node)
+        gate = {"id": f"{sid}.ask", "type": "gate", "of": sid, "reasons": [], "orchestrator_may": {}}
+        asked: list[tuple[str, str, str, str]] = []  # (choice, reason, target, status)
+
+        def leads(source: str, route: Any, on: str, reason: str, allowed: list | None) -> None:
+            def to(target: str, status: str = "") -> None:
+                if source == sid:
+                    way(sid, target, on, status)
+                else:
+                    asked.append((on, reason, target, status))
+
+            if route == "next":
+                to(next_id) if next_id else to("end", end.removeprefix("ends ") if end else "done")
+            elif route == "retry":
+                to(sid)
+            elif route == "ask" or isinstance(route, dict) and isinstance(route.get("ask"), dict):
+                ask = route["ask"] if isinstance(route, dict) else {}
+                if source == sid:
+                    way(sid, gate["id"], "")
+                    # the engine itself tries a failed step again before the flow's way for it is taken
+                    tries = st.get("max_retries")
+                    said = f"{reason} after {tries} retries" if reason == "failed" and tries else reason
+                    if said not in gate["reasons"]:
+                        gate["reasons"].append(said)
+                who = _may(allowed, ask)
+                if who and source == sid:
+                    gate["orchestrator_may"][reason] = who
+                for choice, then in (ask.get("choices") or {"retry": "retry", "abort": "halt"}).items():
+                    # a choice that only asks again is this same gate
+                    leads(gate["id"], then, str(choice), reason, None)
+            elif isinstance(route, dict) and "goto" in route:
+                target = str(route["goto"])
+                most = route.get("rounds") or (loops.get(route.get("loop")) or {}).get("max")
+                label = on + (f" (max {most})" if most else "")
+                extra = "" if target in ids else target
+                if source == sid:
+                    way(sid, target if not extra else "end", label, extra)
+                else:
+                    asked.append((label, reason, target if not extra else "end", extra))
+                if "else" in route:
+                    after = f"{on} after {most}" if most else f"{on} at its limit"
+                    leads(source, route["else"], after, after if source == sid else reason, allowed)
+            elif isinstance(route, dict) and "end" in route:
+                to("end", str(route["end"]))
+            else:
+                to("end", _STATUS.get(route, str(route)))
+
+        for label, route in _ways(st):
+            label = str(label)
+            if st.get("only_on_fail") and route != "next":
+                way(sid, "end", label, "escalated")
+            else:
+                leads(sid, route, label, label, may.get(label))
+        if gate["reasons"]:
+            nodes.append(gate)
+            targets: dict[str, set] = {}
+            for choice, _, target, status in asked:
+                targets.setdefault(choice, set()).add((target, status))
+            for choice, reason, target, status in asked:
+                way(gate["id"], target, choice if len(targets[choice]) == 1 else f"{choice}, if {reason}", status)
+    nodes.append({"id": "end", "type": "end", "status": statuses})
+    return {"nodes": nodes, "edges": [{"from": f, "to": t, "on": on, **({"status": st} if st else {})}
+                                      for (f, t, st), on in edges.items()]}
+
+
+def _step_type(stage: dict) -> str:
+    if stage.get("sub_flow"):
+        return "shared"
+    return "gate" if stage.get("kind") in ("gate", "wait") else "action"  # a wait asks a person
+
+
+def _short(label: str, chars: int = 56) -> str:
+    return label if len(label) <= chars else label[: chars - 1] + "\u2026"
 
 
 def _may(may: list | None, ask: dict) -> str:
@@ -2065,136 +2154,15 @@ def _may(may: list | None, ask: dict) -> str:
     return f"the Orchestrator may pick {', '.join(may)}" if may else ""
 
 
-def _branch(depth: int, answer: str, route: Any, ctx: tuple, may: list | None = None) -> list[tuple[int, str, str, str]]:
-    """The tree of one answer inside a box, as rows (depth, kind, answer, where it goes).
-
-    Kinds: "ask" is a question, its choices one deeper; "note" says who else may answer it; "again", "back",
-    "ahead", "on" and "end" are where an answer leads.
-    """
-    sid, next_id, loops, end, words, ids = ctx
-
-    def to(target: str) -> tuple[str, str]:
-        if target == sid:
-            return "again", "this step again"
-        if target not in ids:
-            return "ahead", target
-        return ("back" if ids.index(target) < ids.index(sid) else "ahead"), f"{ids.index(target) + 1}. {target}"
-
-    if route == "next":
-        return [(depth, "on", answer, to(next_id)[1]) if next_id else (depth, "end", answer, end or "the run completes")]
-    if route == "retry":
-        return [(depth, "again", answer, "this step again")]
-    if isinstance(route, dict) and isinstance(route.get("ask"), dict):
-        ask = route["ask"]
-        rows = [(depth, "ask", answer, "asks you")]
-        if _may(may, ask):
-            rows.append((depth + 1, "note", "", _may(may, ask)))
-        for choice, then in (ask.get("choices") or {"retry": "retry", "abort": "abort"}).items():
-            rows += _branch(depth + 1, str(choice), then, ctx)
-        return rows
-    if isinstance(route, dict) and "goto" in route:
-        kind, where = to(str(route["goto"]))
-        most = route.get("rounds") or (loops.get(route.get("loop")) or {}).get("max")
-        rows = [(depth, kind, answer, where + (f", max {most}" if most else ""))]
-        if "else" in route:
-            rows += _branch(depth + 1, "then" if most else "at its limit", route["else"], ctx, may)
-        return rows
-    if route == "halt":
-        return [(depth, "end", answer, "stops, hands you the run")]
-    return [(depth, "end", answer, _path(route, next_id, loops, end, words))]
-
-
-def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None, ids: list[str]
-                   ) -> tuple[list[tuple[str, str]], list[tuple[int, str, str, str]], list[str]]:
-    """(arrows as (label, target stage id), the tree inside the box, lines of text inside the box). "" is the
-    end of the flow.
-
-    The paths are those of `stage_paths` (`_ways`). Every answer that does not simply go on is in the tree,
-    with every choice of every question it leads to. Jumps to another step are arrows too, but not those from
-    inside an ask to a report step: most steps offer one, and drawn they would hide the flow.
-    """
-    arrows, tree, notes = [], [], []
-    sid = stage.get("stage_id")
-    may = stage.get("orchestrator_may") or {}
-    words = _LITE_WORDS if any(k in stage for k, _ in _LITE_KEYS) else _PATH_WORDS
-    ctx = (sid, next_id, loops, end, words, ids)
-    if stage.get("only_on_fail"):
-        notes.append("undo step: only after a failure")
-
-    def extra(route: Any, via: str) -> None:
-        for how, target in _nested(route, via, loops):
-            if target != sid and not target.startswith("report"):
-                arrows.append((how, target))
-
-    for label, route in _ways(stage):
-        label = str(label)
-        if stage.get("only_on_fail") and route != "next":
-            tree += [(0, "end", label, "ends escalated")]
-        elif route == "next" and (next_id or not end):
-            arrows.append((label, next_id or ""))
-        elif route == "complete":
-            arrows.append((label, ""))
-        elif isinstance(route, dict) and "goto" in route:
-            most = route.get("rounds") or (loops.get(route.get("loop")) or {}).get("max")
-            arrows.append((label + (f" (max {most})" if most else ""), str(route["goto"])))
-            then = route.get("else")
-            if then is not None:
-                after = f"{label} after {most}" if most else f"{label} at its limit"
-                tree += _branch(0, after, then, ctx, may.get(label))
-                extra(then, after)
-        else:
-            tree += _branch(0, label, route, ctx, may.get(label))
-            if isinstance(route, dict) and "ask" in route:
-                extra(route, label)
-    notes += [str(n) for n in stage.get("notes") or () if str(n).startswith(TOLD)]
-    return arrows, tree, notes
-
-
-def _wrapped(line: str, chars: int = _NOTE_CHARS) -> list[str]:
-    """A line of a box, broken at spaces to fit it."""
+def _wrapped(line: str, chars: int) -> list[str]:
+    """A line, broken at spaces to fit."""
     out = [""]
     for word in line.split(" "):
         if out[-1] and len(out[-1]) + 1 + len(word) > chars:
-            out.append("  " + word)
+            out.append(word)
         else:
             out[-1] = f"{out[-1]} {word}" if out[-1] else word
     return out
-
-
-# A row of a box's tree: the colour and the mark of where an answer leads.
-_LEADS = {"again": ("back", "\u21bb"), "back": ("back", "\u2191"), "ahead": ("ahead", "\u2193"),
-          "on": ("onward", "\u2193"), "end": ("bad", "\u25a0"), "ask": ("review", "?")}
-_ROW_H, _INDENT = 19, 18
-
-
-def _tree_rows(tree: list[tuple[int, str, str, str]]) -> list[tuple[int, str, str, str]]:
-    """The tree fitted to the box's width. Where an answer's words leave no room for where it leads, that goes
-    on the row under it (kind "under:"); what is still too long goes on further rows (kind "more:")."""
-    out = []
-    for depth, kind, answer, where in tree:
-        left = 12 + _INDENT * depth
-        if kind == "note":
-            out += [(depth, kind, "", part.strip()) for part in _wrapped(where, int((_BOX_W - left - 8) / _CHAR_W))]
-            continue
-        beside = left + (round(_CHAR_W * len(answer)) + 6 if answer else 0)
-        room = int((_BOX_W - beside - 22) / _CHAR_W) - 2  # the mark and its space
-        if len(where) > max(room, 0) and room < 16:
-            out += [(depth, kind, part.strip(), "") for part in _wrapped(answer, int((_BOX_W - left - 8) / _CHAR_W))]
-            room = int((_BOX_W - left - 30) / _CHAR_W) - 2
-            first, *rest = _wrapped(where, room)
-            out.append((depth, "under:" + kind, "", first))
-        else:
-            first, *rest = _wrapped(where, room)
-            out.append((depth, kind, answer, first))
-        out += [(depth, "more:" + kind, answer, part.strip()) for part in rest]
-    return out
-
-
-def _jump_label(answers: list[str], target: str) -> str:
-    """The answers that take a jump, and its target, which is never cut off."""
-    said, tail = " \u00b7 ".join(answers), f" \u2192 {target}"
-    room = max(_LABEL_CHARS - len(tail), 12)
-    return (said if len(said) <= room else said[: room - 1] + "\u2026") + tail
 
 
 def _lanes(spans: list[tuple[int, int]]) -> list[int]:
@@ -2211,132 +2179,107 @@ def _lanes(spans: list[tuple[int, int]]) -> list[int]:
     return lane
 
 
-# The look of a box, by the kind of step: its colour and a 24x24 stroke icon. The colours are the page's
-# variables where it has them, so light and dark both work.
+# The look of the wiki's workflow map (tamma packages/workflow-viewer): its colours and icons.
 _CARDS = {
-    "work": ("var(--work,#64748b)", "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"),
-    "shared": ("var(--shared,#2563eb)", "M13 10V3L4 14h7v7l9-11h-7z"),
-    "review": ("var(--review,#7c3aed)", "M15 12a3 3 0 11-6 0 3 3 0 016 0zM2.5 12C4 7.9 7.7 5 12 5s8 2.9 9.5 7c-1.5 4.1-5.2 7-9.5 7s-8-2.9-9.5-7z"),
-    "gate": ("var(--gate,#b45309)", "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"),
+    "action": ("#a1a1aa", "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"),
+    "shared": ("#60a5fa", "M13 10V3L4 14h7v7l9-11h-7z"),
+    "gate": ("#f472b6", "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"),
+    "start": ("#f87171", "M5.636 5.636a9 9 0 1012.728 0M12 3v9"),
+    "end": ("#f87171", "M5.636 5.636a9 9 0 1012.728 0M12 3v9"),
 }
-_ONWARD, _AHEAD, _BACK, _RED = "var(--onward,#0891b2)", "var(--ahead,#059669)", "var(--back,#d97706)", "var(--bad,#dc2626)"
-
-
-def _card_kind(stage: dict) -> str:
-    if stage.get("sub_flow"):
-        return "shared"
-    return {"gate": "gate", "review_vote": "review", "wait": "review"}.get(stage.get("kind"), "work")
-
-
-def _tree_svg(rows: list[tuple[int, str, str, str]], x: float, top: float, text) -> list[str]:
-    """A box's tree: a line down from each question to each of its answers, and a chip for where it leads."""
-    out, above, labelled = [], {}, False
-    for n, (depth, kind, answer, where) in enumerate(rows):
-        y = top + _ROW_H * n + 9
-        left = x + 12 + _INDENT * depth
-        more, under = kind.startswith("more:"), kind.startswith("under:")
-        kind = kind.removeprefix("more:").removeprefix("under:")
-        first = not (more or under or labelled)
-        labelled = bool(answer) and not where
-        if depth and first and kind != "note":
-            stem = left - _INDENT + 7
-            start = above.get(depth, y - 9)
-            out.append(f'<path d="M{stem} {start} V{y} H{left - 3}" style="fill:none;stroke:currentColor" '
-                       f'stroke-opacity="0.4" stroke-width="1.2"/>')
-            above[depth] = y
-        for deeper in [d for d in above if d > depth]:
-            del above[deeper]
-        if kind == "note":
-            out.append(text(left, y + 4, where, cls=' opacity="0.7"'))
-            continue
-        if not more and answer:
-            out.append(text(left, y + 4, answer, cls=' font-weight="700"'))
-        if not where:
-            continue
-        if under:
-            at = left + 8
-        else:
-            at = left + (round(_CHAR_W * len(answer)) + 6 if answer else 0)
-        colour_name, mark = _LEADS[kind]
-        colour = {"back": _BACK, "ahead": _AHEAD, "onward": _ONWARD, "bad": _RED, "review": _CARDS["review"][0]}[colour_name]
-        shown = where if more else f"{mark} {where}"
-        wide = round(_CHAR_W * len(shown)) + 14
-        if under or more:  # one long word, such as a step's name: keep it in the box
-            at = min(at, x + _BOX_W - wide - 4)
-        out.append(f'<rect class="chip" x="{at}" y="{y - 8}" width="{wide}" height="16" rx="{4 if kind == "ask" else 8}" '
-                   f'style="fill:{colour};stroke:{colour}" fill-opacity="0.16" stroke-opacity="0.8"/>')
-        out.append(text(at + 7, y + 4, shown))
-    return out
+_ON, _AHEAD, _BACK, _ASK, _STOP, _BUG = "#60a5fa", "#34d399", "#fbbf24", "#f472b6", "#f87171", "#fca5a5"
+_STEP_W, _ASK_W, _BETWEEN, _LANE, _GAP, _LINE = 220, 180, 140, 14, 46, 14
+_CHAR = 6.0  # the width of a letter of a line's label
 
 
 def flow_svg(stages: list[dict], loops: dict) -> str:
-    """Every stage of a flow, top to bottom: onward down the middle, a jump ahead on the right, a way back on
-    the left (`_diagram_stage` says which paths are arrows). Colours come from the page (currentColor)."""
+    """`flow_graph` drawn: the steps down the middle, each step's gate beside it, a jump between steps on the
+    left, a gate's way to another step and every way to the end on the right."""
     if not stages:
         return ""
-    ids = [s["stage_id"] for s in stages]
-    row = {sid: i for i, sid in enumerate(ids)}
-    row[""] = len(ids)
-    notes, trees, down, jumps = [], [], [], {}
-    for i, st in enumerate(stages):
-        next_id, end = next_stage(stages, i)
-        arrows, tree, inside = _diagram_stage(st, next_id, loops, end, ids)
-        notes.append(inside)
-        trees.append(_tree_rows(tree))
-        down.append([])
-        arrows = list(dict.fromkeys(arrows))
-        for label, target in arrows:
-            if target not in row:
-                inside.append(f"{label}: {target}")
-            elif row[target] == i + 1:
-                down[i].append(label)
+    graph = flow_graph(stages, loops)
+    steps = [n for n in graph["nodes"] if "of" not in n]
+    row = {n["id"]: i for i, n in enumerate(steps)}
+    asks = {row[n["of"]]: n for n in graph["nodes"] if "of" in n}
+    ask_row = {n["id"]: i for i, n in asks.items()}
+    last = len(steps) - 1
+    down, left, direct, back, out = {}, {}, {}, {}, {}
+    for e in graph["edges"]:
+        src, dst, status = e["from"], e["to"], e.get("status", "")
+        on = " · ".join(e["on"])
+        if src in ask_row:
+            i = ask_row[src]
+            if dst == steps[i]["id"]:
+                back.setdefault(i, []).append(on)
             else:
-                jumps.setdefault((i, row[target]), []).append(label)
-    entered = {k[1] for k in jumps} | {i + 1 for i, d in enumerate(down) if d}
-    for i in range(1, len(stages)):
-        if i not in entered and not stages[i].get("only_on_fail"):
-            notes[i].insert(0, "reached from the asks that name it")
-    notes = [[part for line_ in inside for part in _wrapped(line_)] for inside in notes]
-    said = {k: _jump_label(list(dict.fromkeys(v)), ids[k[1]] if k[1] < len(ids) else "end") for k, v in jumps.items()}
-    right = [k for k in jumps if k[1] > k[0]]
-    left = [k for k in jumps if k[1] <= k[0]]
-    right_lane = _lanes([k for k in right])
-    left_lane = _lanes([(b, a) for a, b in left])
-    ports: dict[tuple[int, str], list] = {}
-    for side, keys in (("right", right), ("left", left)):
-        for k in keys:
-            ports.setdefault((k[0], side), []).append(("out", k))
-            ports.setdefault((k[1], side), []).append(("in", k))
-    heights = []
-    for i in range(len(stages) + 1):
-        body = 46 + _LINE_H * len(notes[i]) + _ROW_H * len(trees[i]) + (4 if trees[i] else 0) if i < len(stages) else 28
-        heights.append(max(body, _LINE_H * max(len(ports.get((i, s), [])) for s in ("left", "right")) + 14))
-    tops, y = [], 8
-    for h in heights:
+                if len(on) > 36:  # the line shows where it leads; which reason takes it is in the flow file
+                    on = " · ".join(dict.fromkeys(re.sub(r", if .*", "", one) for one in e["on"]))
+                out.setdefault(i, []).append((_short(on), dst, status))
+        elif dst.endswith(".ask"):
+            continue  # the line to a step's own gate, drawn with the gate
+        elif row[dst] == row[src] + 1 and (dst != "end" or status == "done"):
+            said = " · ".join([p for p in (on, f"status: {status}" if status else "") if p])
+            down[row[src]] = _short(" · ".join(p for p in (down.get(row[src]), said) if p))
+        elif dst == "end":
+            direct.setdefault(row[src], []).append((_short(on), status))
+        else:
+            left.setdefault((row[src], row[dst]), []).append(on)
+
+    cards, heights, ask_at, ask_h = [], [], {}, {}
+    for i, n in enumerate(steps):
+        if n["type"] == "start":
+            title, lines = "Start", []
+        elif n["type"] == "end":
+            title = "End"
+            lines = _wrapped("status: " + ", ".join(n["status"] or ["done"]), 32)
+        else:
+            title = f"{n['number']}. {n['id'].replace('_', ' ').capitalize()}"
+            stage = stages[n["number"] - 1]
+            who = n.get("role", "") if stage.get("kind") != "gate" else (
+                "approval: you (known problem, see below)" if stage.get("orchestrator_can_today")
+                else "approval: always you, today")
+            lines = [who] if who else []
+        notes = [part for note in n.get("notes", ()) for part in _wrapped(note, 36)]
+        head = _wrapped(title, 24)
+        cards.append((head, lines, notes, bool(n.get("notes"))))
+        heights.append(max(52, 20 + _LINE * (len(head) + len(lines) + len(notes))))
+        if i in asks:
+            gate = asks[i]
+            body = _wrapped("reason: " + ", ".join(gate["reasons"]), 26)
+            if gate["orchestrator_may"]:
+                said = sorted(set(gate["orchestrator_may"].values()))
+                body += [part for one in said for part in _wrapped(one, 26)]
+            sides = len(out.get(i, []))
+            ask_at[i] = 8 + 16 * len(direct.get(i, [])) if direct.get(i) else 0
+            ask_h[i] = max(64, 24 + _LINE * len(body), 24 + 30 * sides)
+            asks[i] = dict(gate, body=body)
+    for i in range(len(steps)):
+        heights[i] = max(heights[i], 24 + 17 * sum((a == i) + (b == i) for a, b in left))
+    tops, y = [], 14
+    for i, h in enumerate(heights):
         tops.append(y)
-        y += h + _GAP
-    # Each side is as wide as its longest label, so no lane runs through one. A label beside the middle
-    # arrow starts at the middle of the box.
-    left_w = max([_CHAR_W * len(said[k]) + 14 for k in left], default=0)
-    right_w = max([0.0] + [_CHAR_W * len(said[k]) + 14 for k in right]
-                  + [_CHAR_W * len(" \u00b7 ".join(d)) + 16 - _BOX_W / 2 for d in down if d])
-    left_w, right_w = round(left_w), round(right_w)
-    x = 12 + _LANE_W * (max(left_lane, default=-1) + 1) + left_w
-    width = x + _BOX_W + right_w + _LANE_W * (max(right_lane, default=-1) + 1) + 12
-    at = {}
-    for (i, side), here in ports.items():
-        for n, (end, k) in enumerate(here):
-            at[(end, k)] = tops[i] + 14 + _LINE_H * n
+        y += max(h, ask_at.get(i, 0) + ask_h.get(i, 0), 16 * len(direct.get(i, [])) + 30) + _GAP
+    height = y - _GAP + 14
 
-    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 120,
-             colour: str = "") -> str:
-        shown = value if len(value) <= limit else value[: limit - 1] + "\u2026"
-        paint = f' style="fill:{colour}"' if colour else ' fill="currentColor"'
-        return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}"{paint}{cls}>'
-                f"<title>{esc(value)}</title>{esc(shown)}</text>")
+    spans = [(min(k), max(k)) for k in left]
+    lane = dict(zip(left, _lanes(spans)))
+    said = {k: _short(" · ".join(v)) for k, v in left.items()}
+    left_w = max([_CHAR * len(v) + 18 for v in said.values()], default=0)
+    x = round(14 + _LANE * (max(lane.values(), default=-1) + 1) + left_w)
+    gx = x + _STEP_W + _BETWEEN
+    ends = [status for v in out.values() for _, dst, status in v if dst == "end"] + [s for v in direct.values() for _, s in v]
+    jumps = [(i, dst) for i, v in out.items() for _, dst, _ in v if dst != "end"]
+    bus = gx + _ASK_W + 20 + 10 * len(jumps) + round(max(
+        [_CHAR * len(t) for v in out.values() for on, _, status in v for t in (on, status)]
+        + [_CHAR * len(f"{on} · {status}") - _BETWEEN - _ASK_W for v in direct.values() for on, status in v] + [20.0]))
+    width = bus + 16 if ends else (gx + _ASK_W + 16 if asks else x + _STEP_W + 16)
+    mid = x + _STEP_W // 2
 
-    def line(points: list[tuple[float, float]], colour: str, dashed: bool = False) -> str:
-        """Straight runs with rounded corners, and the arrowhead at the last point."""
+    def text(tx: float, ty: float, value: str, anchor: str = "start", extra: str = "", colour: str = "#e4e4e7") -> str:
+        return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}" style="fill:{colour}"{extra}>'
+                f"<title>{esc(value)}</title>{esc(value)}</text>")
+
+    def line(points: list[tuple[float, float]], colour: str, wide: float = 2, dashed: bool = False) -> str:
         d = f"M{points[0][0]} {points[0][1]}"
         for before, corner, after in zip(points, points[1:], points[2:]):
             def near(other: tuple[float, float]) -> str:
@@ -2348,71 +2291,95 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         (px, py), (ex, ey) = points[-2], points[-1]
         d += f" L{ex} {ey}"
         if px == ex:
-            head = f"M{ex - 5} {ey - 8} L{ex} {ey} L{ex + 5} {ey - 8} Z"
+            tip = -7 if ey > py else 7
+            head = f"M{ex - 5} {ey + tip} L{ex} {ey} L{ex + 5} {ey + tip} Z"
         else:
-            back = -8 if ex > px else 8
-            head = f"M{ex + back} {ey - 5} L{ex} {ey} L{ex + back} {ey + 5} Z"
+            tip = -7 if ex > px else 7
+            head = f"M{ex + tip} {ey - 5} L{ex} {ey} L{ex + tip} {ey + 5} Z"
         dash = ' stroke-dasharray="5 4"' if dashed else ""
-        return (f'<path d="{d}" style="fill:none;stroke:{colour}" stroke-width="2"{dash}/>'
+        return (f'<path d="{d}" style="fill:none;stroke:{colour}" stroke-width="{wide}"{dash}/>'
                 f'<path class="head" d="{head}" style="fill:{colour}"/>')
 
-    def pill(tx: float, ty: float, value: str, colour: str, anchor: str = "start") -> str:
-        """A line's label, on a tinted pill."""
-        wide = round(_CHAR_W * len(value) + 10)
-        left = tx - 5 if anchor == "start" else tx - wide + 5
-        return (f'<rect class="pill" x="{left}" y="{ty - 11}" width="{wide}" height="15" rx="7.5" '
-                f'style="fill:var(--card,#fff);stroke:{colour}" stroke-opacity="0.55"/>' + text(tx, ty, value, anchor))
+    def pill(tx: float, ty: float, value: str, anchor: str = "start") -> str:
+        wide = round(_CHAR * len(value) + 10)
+        start = tx - 5 if anchor == "start" else tx - wide + 5 if anchor == "end" else tx - wide / 2
+        return (f'<rect class="pill" x="{start}" y="{ty - 10}" width="{wide}" height="14" rx="4" '
+                f'style="fill:#09090b;stroke:#27272a"/>' + text(tx, ty, value, anchor, ' font-size="10"', "#d4d4d8"))
 
-    out, over = [], []
-    for i, st in enumerate(stages):
-        top, h = tops[i], heights[i]
-        kind = _card_kind(st)
+    def card(cx: float, cy: float, w: float, h: float, kind: str, head: list[str], lines: list[str],
+             notes: list[str]) -> str:
         colour, icon = _CARDS[kind]
-        gate = kind == "gate"
-        border = ' stroke-width="2.5"' if gate else ' stroke-width="1.4"'
-        if st.get("only_on_fail"):
-            border += ' stroke-dasharray="6 4"'
-        rx = 18 if gate else 10
-        out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{rx}" '
-                   f'style="fill:var(--card,#fff);stroke:{colour}"{border}/>')
-        out.append(f'<rect class="tint" x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{rx}" '
-                   f'style="fill:{colour}" fill-opacity="0.09"/>')
-        out.append(f'<circle cx="{x + 20}" cy="{top + 19}" r="11" style="fill:{colour}" fill-opacity="0.18"/>'
-                   f'<path transform="translate({x + 12.5} {top + 11.5}) scale(0.625)" d="{icon}" stroke-width="2" '
-                   f'stroke-linecap="round" stroke-linejoin="round" style="fill:none;stroke:{colour}"/>')
-        out.append(text(x + 38, top + 16, f"{i + 1}. {st['stage_id']}",
-                        cls=' font-weight="700" font-size="12.5" font-family="system-ui, sans-serif"'))
-        who = (str(st.get("role") or "") if not gate else "approval: you (known problem, see below)"
-               if st.get("orchestrator_can_today") else "approval: always you, today")
-        out.append(text(x + 38, top + 30, who, cls=' opacity="0.7"'))
-        warned = False
-        for n, note in enumerate(notes[i]):
-            warned = note.startswith(("Bug:", "Known problem")) or (warned and note.startswith("  "))
-            out.append(text(x + 12, top + 38 + _LINE_H * (n + 1), note, colour=_RED if warned else ""))
-        out += _tree_svg(trees[i], x, top + 44 + _LINE_H * len(notes[i]), text)
-        mid = x + _BOX_W / 2
-        if down[i]:
-            over.append(line([(mid, top + h), (mid, tops[i + 1])], _ONWARD))
-            over.append(pill(mid + 10, top + h + _GAP / 2 + 4, " \u00b7 ".join(down[i]), _ONWARD))
-    end = len(stages)
-    if down[-1] or any(k[1] == end for k in jumps):  # only a flow that some path leaves this way
-        out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
-                   f'style="fill:{_RED};stroke:{_RED}" fill-opacity="0.12" stroke-width="1.6"/>')
-        out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle", cls=' font-weight="700"'))
-    for keys, lanes, sign, edge, anchor, side_w, colour in (
-            (right, right_lane, 1, x + _BOX_W, "start", right_w, _AHEAD),
-            (left, left_lane, -1, x, "end", left_w, _BACK)):
-        for k, lane in zip(keys, lanes):
-            lx = edge + sign * (side_w + _LANE_W * lane)
-            y1, y2 = at[("out", k)], at[("in", k)]
-            into = edge - sign * (_BOX_W / 2 - 50) if k[1] == end else edge
-            out.append(line([(edge, y1), (lx, y1), (lx, y2), (into, y2)], colour, dashed=sign < 0))
-            over.append(pill(edge + sign * 10, y1 - 4, said[k], colour, anchor))
-    if not (down[-1] or any(k[1] == end for k in jumps)):
-        y = tops[end] - _GAP + 8  # no end box: leave no room for it
-    return (f'<svg class="flow-diagram" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" '
-            'aria-label="The steps of this flow and where each one goes" font-family="ui-monospace, monospace" font-size="11">'
-            + "".join(out + over) + "</svg>")
+        dash = ' stroke-dasharray="6 4"' if kind == "shared" else ""
+        got = [f'<rect x="{cx}" y="{cy}" width="{w}" height="{h}" rx="12" style="fill:#16161b;stroke:{colour}" '
+               f'stroke-opacity="0.6" stroke-width="1.5"{dash}/>',
+               f'<rect class="tint" x="{cx}" y="{cy}" width="{w}" height="{h}" rx="12" style="fill:{colour}" fill-opacity="0.08"/>',
+               f'<circle cx="{cx + 22}" cy="{cy + 26}" r="13" style="fill:#0c0c0e;stroke:{colour}" stroke-width="2"/>',
+               f'<path transform="translate({cx + 15} {cy + 19}) scale(0.583)" d="{icon}" stroke-width="2" '
+               f'stroke-linecap="round" stroke-linejoin="round" style="fill:none;stroke:{colour}"/>']
+        ty = cy + (30 if len(head) + len(lines) + len(notes) == 1 else 22)
+        for part in head:
+            got.append(text(cx + 42, ty, part, extra=' font-weight="600" font-size="12"'))
+            ty += _LINE
+        for part in lines:
+            got.append(text(cx + 42, ty, part, extra=' font-size="10"', colour="#a1a1aa"))
+            ty += _LINE
+        for part in notes:
+            got.append(text(cx + 14, ty + 4, part, extra=' font-size="10"', colour=_BUG))
+            ty += _LINE
+        return "".join(got)
+
+    boxes, lines, labels = [], [], []
+    end_y = tops[last] + 26
+    for i, n in enumerate(steps):
+        head, sub, notes, _ = cards[i]
+        top = tops[i]
+        boxes.append(card(x, top, _STEP_W, heights[i], n["type"], head, sub, notes))
+        if i in down:
+            lines.append(line([(mid, top + heights[i]), (mid, tops[i + 1])], _ON, 3))
+            if down[i]:
+                labels.append(pill(mid + 10, tops[i + 1] - _GAP / 2 + 4, down[i]))
+        for n_, (on, status) in enumerate(direct.get(i, [])):
+            py = top + 10 + 16 * n_
+            lines.append(line([(x + _STEP_W, py), (bus, py), (bus, end_y), (x + _STEP_W, end_y)], _STOP))
+            labels.append(pill(x + _STEP_W + 10, py - 3, f"{on} · {status}"))
+        if i in asks:
+            gy = top + ask_at[i]
+            boxes.append(card(gx, gy, _ASK_W, ask_h[i], "gate", ["Ask you"], asks[i]["body"], []))
+            lines.append(line([(x + _STEP_W, gy + 18), (gx, gy + 18)], _ASK))
+            if i in back:
+                lines.append(line([(gx, gy + 44), (x + _STEP_W, gy + 44)], _BACK, dashed=True))
+                most = re.search(r"\(max \d+\)", " ".join(back[i]))
+                again = "review again" if stages[n["number"] - 1].get("kind") == "review_vote" or "review" in n["id"] else "run again"
+                labels.append(pill(x + _STEP_W + _BETWEEN / 2, gy + 40, f"{again} {most[0] if most else ''}".strip(), "middle"))
+            for n_, (on, dst, status) in enumerate(out.get(i, [])):
+                py = gy + 18 + 30 * n_
+                labels.append(pill(gx + _ASK_W + 8, py - 4, on))
+                if dst == "end":
+                    lines.append(line([(gx + _ASK_W, py), (bus, py), (bus, end_y), (x + _STEP_W, end_y)], _STOP))
+                    labels.append(pill(gx + _ASK_W + 8, py + 13, status))
+                else:
+                    k = jumps.index((i, dst))
+                    lx = gx + _ASK_W + 12 + 10 * k
+                    t = row[dst]
+                    into = mid + 50 + 8 * (k % 6)
+                    ahead = t > i
+                    lines.append(line([(gx + _ASK_W, py), (lx, py), (lx, tops[t] - 10), (into, tops[t] - 10), (into, tops[t])],
+                                      _AHEAD if ahead else _BACK, dashed=not ahead))
+    used: dict[int, int] = {}
+
+    def port(i: int) -> float:
+        used[i] = used.get(i, 0) + 1
+        return tops[i] + 17 * used[i]
+
+    for (i, t), lane_ in ((k, lane[k]) for k in left):
+        lx = x - round(left_w) - _LANE * lane_ - 4
+        y1, y2 = port(i), port(t)
+        lines.append(line([(x, y1), (lx, y1), (lx, y2), (x, y2)], _AHEAD if t > i else _BACK, dashed=t <= i))
+        labels.append(pill(x - 10, y1 - 4, said[(i, t)], "end"))
+    return (f'<svg class="flow-diagram" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" '
+            'aria-label="The steps of this flow and where each one goes" '
+            'font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="11" '
+            'style="background:#0f0f10;border-radius:12px">' + "".join(boxes + lines + labels) + "</svg>")
 
 
 def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:

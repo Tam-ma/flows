@@ -45,7 +45,7 @@ class FlowPagesTest(unittest.TestCase):
             read = lambda f: (Path(out) / f"flow-{f}" / "up" / "index.html").read_text(encoding="utf-8")
             self.assertIn("No second-model review is recorded for this version.", read("plan"))
             # Both choices of this ask are the person's.
-            self.assertIn(">? asks you</text>", read("api-migration"))
+            self.assertIn(">Ask you</text>", read("api-migration"))
             self.assertIn("The run ends: declined.", read("cloud-architecture"))
             self.assertIn("If it fails</b>: Stop and hand the run to the person.", read("verify-citations"))
             for fid in flow_pages.LEAD:

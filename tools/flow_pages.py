@@ -339,22 +339,20 @@ def decision(name: str) -> dict:
                          "detail": "Say what to change in a comment on the step."}]}
 
 
-HOW = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines on the right: it jumps ahead. "
-       "Dashed lines on the left: it goes back. Each line says which answer takes it. A thick rounded box is an approval. "
-       "Inside a box is a tree of everything else that step can do: <b>?</b> is a question, with each choice under it; a chip says where an answer leads (\u21bb the same step again, \u2191 back, \u2193 on, \u25a0 the end). "
-       "<i>failed</i>: the step failed. <i>blocked</i>: it cannot go on. <i>denied</i>: an action was refused. "
-       "<i>revise</i>: the review sends it back. <i>escalated</i>, <i>halted</i>: the shared flow did not finish. "
-       "<i>pass</i>: the step is done. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a choice. "
-       "On a phone, swipe the diagram sideways to see the other lines, or tap it to see it whole.</p>")
+_READ = ("<p><b>How to read it.</b> Each card is a step: an action, a shared flow or a gate. The lines are the workflow: "
+         "what each result of a step leads to. The blue line down the middle is the run going on. A step that asks what "
+         "to do has one gate, <b>Ask you</b>, beside it; why it asks is written in the gate. A dashed line goes back. "
+         "There is one <b>End</b>; why the run ended is its <i>status</i>. <i>failed</i>: the step failed. "
+         "<i>blocked</i>: it cannot go on. <i>denied</i>: an action was refused. <i>revise</i>: the review sends it back. "
+         "<i>max 2</i>: at most 2 times. On a phone, swipe the diagram sideways, or tap it to see it whole.")
+
+HOW = _READ + "</p>"
 
 
-HOW_DRAWN = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines on the right: it jumps ahead. "
-             "Dashed lines on the left: it goes back. Each line says what leads there. A thick rounded box is an approval. "
-             "Inside a box is a tree of everything else that step can do: <b>?</b> is a question, with each choice under it; a chip says where an answer leads (\u21bb the same step again, \u2191 back, \u2193 on, \u25a0 the end). Red lines of text say what is wrong (<b>Bug</b>). <i>max 2</i>: at most 2 times, then what the tree says after that many. <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. "
-             "<i>halted</i>: it was stopped or ran out of time. <i>not_delivered</i>: nothing was committed or applied, for "
-             "example because you said no. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a "
-             "choice; a line that starts with <b>In the app</b> says what is different in today’s app, and <b>Known problem, being "
-             "fixed</b> what today’s app does wrong. On a phone, swipe the diagram sideways to see the other lines, or tap it to see it whole.</p>")
+HOW_DRAWN = (_READ + " <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. <i>halted</i>: it was stopped or ran out of time. <i>not_delivered</i>: nothing was committed or applied, for "
+             "example because you said no. A line of red text says what is wrong (<b>Bug</b>); one that starts with "
+             "<b>In the app</b> says what is different in today’s app, and <b>Known problem, being fixed</b> what "
+             "today’s app does wrong.</p>")
 
 
 def diagram(spec: dict) -> str:
@@ -365,9 +363,9 @@ def diagram(spec: dict) -> str:
     return HOW + framed(flow_svg(stages, spec.get("loops") or {}))
 
 
-KEY = "".join(f'<span style="--c:var(--{v})">{t}</span>' for v, t in (
-    ("work", "Work"), ("shared", "Shared flow"), ("review", "Review or question"), ("gate", "Approval"),
-    ("onward", "Goes on"), ("ahead", "Jumps ahead"), ("back", "Goes back"), ("bad", "End, or a known problem")))
+KEY = "".join(f'<span style="--c:{c}">{t}</span>' for c, t in (
+    ("#a1a1aa", "Action"), ("#60a5fa", "Shared flow"), ("#f472b6", "Gate"), ("#f87171", "Start and End"),
+    ("#60a5fa", "Goes on"), ("#34d399", "Jumps ahead"), ("#fbbf24", "Goes back"), ("#f87171", "To the end")))
 
 
 def framed(svg: str, name: str = "fd") -> str:
@@ -400,7 +398,7 @@ dl{margin:4px 0}dt{font-weight:600;margin-top:10px}dd{margin:0}.facts dt{margin:
 .step{padding:26px 0;border-top:1px solid var(--line)}.who{font-size:.92rem}.who .k{color:var(--c);font-weight:600;margin-right:6px}
 .tags{display:flex;flex-wrap:wrap;gap:6px}.tags span{border:1px solid var(--line);border-radius:6px;padding:2px 9px;font-size:.88rem}
 .key{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0;font-size:.82rem}.key span{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px 11px}.key span:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
-.fd{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+.fd{background:#0f0f10;border:1px solid #27272a;border-radius:14px;padding:10px}
 summary{cursor:pointer;color:var(--link);font-size:.92rem;padding:3px 0}.ty summary{color:var(--mu);font-size:.82rem}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 @media(max-width:560px){.facts div{grid-template-columns:1fr;gap:0}main{padding:24px 16px 60px}h1{font-size:1.65rem}.map b{white-space:normal;font-size:.93rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2}.map small{font-size:.77rem}}
