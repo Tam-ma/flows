@@ -30,7 +30,8 @@ playbook in it would need a new review each time one changed. The pack's shared 
 refuses an entry where they are the same, and cannot tell who really did either.
 
 The second kind of entry withdraws a version, pulled for a problem. Of the entries for the same content the last one
-counts: a withdrawal ends a review before it, and only a review after it lets the version run again. The check
+counts, under whatever version number (standing): a withdrawal ends every review before it, and only a review after it
+lets that content run again. The check
 (tools/check.py) holds the file to:
 
 1. The schema, exactly: each entry has the keys of one of the two kinds and nothing else; the flow and version are
@@ -50,7 +51,8 @@ counts: a withdrawal ends a review before it, and only a review after it lets th
    One thing passes without an entry, so that an urgent way back never waits for a review: content that was already
    live. It is the same version again (a flag, pin or feature pointed back), or a new version whose content is an
    earlier one's (unmarked: without the version numbers and tamma:rollbackOf). The check works out what was live by
-   itself (already_live, history): that very content ran, by `active` above, at a commit main has been at. What a file
+   itself (already_live, history): that very content ran, by `active` above, at a commit main has been at and a
+   deploy published (deploy_record; without a readable record, main's history alone decides). What a file
    says of itself, tamma:rollbackOf too, counts for nothing. A note says "same content as x.y.z".
    Two limits: content that is withdrawn never comes back this way, in no copy either; and a version with no whole
    review entry only when it was live immediately before the one that is live now, or was the last one live.
@@ -68,7 +70,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import bump
@@ -322,7 +324,7 @@ def newest(tree: Tree, target: str, fid: str) -> set[Version]:
 
 
 UNBUILDABLE = (deploy.Failed, ValueError, KeyError, AttributeError, TypeError)
-Live = tuple[str, str]  # the version that was live, the commit of main where it was
+Live = tuple[str, str, str]  # the version that was live, the commit of main where it was, what is not known of it
 
 
 def unmarked(doc: dict) -> str:
@@ -374,8 +376,39 @@ def history(root: Path, rev: str) -> Iterator[tuple[str, Tree]]:
         yield commit, {p: blobs[b] for p, b in files.items()}
 
 
+Record = dict[tuple[str, str], "bool | None"]  # (target, commit): published; None: its deploy ran and left no result
+
+
+def deploy_record(root: Path) -> Record | None:
+    """What the Deploy workflow recorded on GitHub: a deployment for each target it deployed (tools/record_deploys.py),
+    and GitHub's own for each run (its environment, flows-deploy). A commit with neither never had a deploy, such as
+    one a rebase merge put on main. None when it can't be read: no gh, no access, no answer in 30 seconds."""
+    try:
+        r = subprocess.run(["gh", "api", "--paginate", "repos/{owner}/{repo}/deployments?per_page=100", "--jq",
+                            '.[] | [.sha, .environment, (.payload | if type == "object" then .status else "" end) // ""] | @tsv'],
+                           cwd=root, env=clean_env(), capture_output=True, timeout=30)
+        rows = [line.split("\t") for line in r.stdout.decode("utf-8").splitlines()]
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+    if r.returncode or not rows or any(len(row) != 3 for row in rows):
+        return None
+    out: Record = {(target, sha): None for sha, where, _ in rows if where == "flows-deploy" for target in enabled.TARGETS}
+    for sha, where, status in rows:
+        target, _, channel = where.partition("-")
+        if target in enabled.TARGETS and channel == "production" and status in ("deployed", "unchanged"):
+            out[target, sha] = True
+        elif target in enabled.TARGETS and status == "failed" and not out.get((target, sha)):
+            out[target, sha] = False
+    return out
+
+
+def is_short(root: Path) -> bool:
+    """A shallow clone: history() ends early in it."""
+    return git(root, "rev-parse", "--is-shallow-repository").strip() == b"true"
+
+
 def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterable[tuple[str, Tree]],
-                 entries: list[dict[str, str]] = ()) -> dict[Version, Live]:
+                 entries: list[dict[str, str]] = (), record: Callable[[], Record | None] = lambda: None) -> dict[Version, Live]:
     """For each wanted version of `head` whose content already ran and may come back without a review: which version it
     ran as, and where. `past` is main's own states, newest first (history).
 
@@ -384,11 +417,15 @@ def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterab
     - Any other only from the last two different sets of versions the flow ran: what runs now, or ran last if it is off,
       and what ran immediately before that.
 
+    With the deploy records (`record`, asked only when there is something to look for), a state counts only if a deploy
+    published it. One whose deploy left no result counts, and so does every state when the records can't be read: that must
+    not stop a way back. The note then says so.
+
     A state from before enabled.json or the pins is left out: every flow would read as on in it. So is one whose index
     can't be built; what ran there is not known, so nothing older counts as immediately before. What only another
     Desktop than the pinned one could pick (picks) was not live. A copy's children need no rule of their own: each
     version it starts runs too, so it is `wanted` itself unless it ran already."""
-    done, pulled = reviewed(entries), withdrawn(entries)
+    done, pulled = standing(head, entries)
     waiting: dict[Version, set[Version]] = {}
     stands: dict[Version, bool] = {}  # its content has a whole review
     texts: dict[Version, str] = {}
@@ -397,19 +434,23 @@ def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterab
         now = {(v[0], *k): c for k, c in contents(head, v[0]).items()}
         text = now.get(v)
         same = {k for k, c in here.items() if c == text}
-        if text is not None and same and not any(now.get(p) == text for p in pulled):
-            waiting[v], stands[v] = same, bool(same & done)
+        if text is not None and same and v not in pulled:
+            waiting[v], stands[v] = same, bool(same & done.keys())
             texts.update(here)
     found: dict[Version, Live] = {}
     if not waiting:
         return found
     sets: dict[str, list[set[str]]] = {}  # flow: the different contents it ran, newest first
     unknown: set[str] = set()  # targets with a state that can't be read
+    records = record()
     for commit, tree in past:
         ran: dict[str, dict[str, set[Version]] | None] = {}
         for v in list(waiting):
             tier, fid = v[0].split("/", 1)
             target = enabled.target_of((tier,))
+            published = None if records is None else records.get((target, commit), False)
+            if published is False:
+                continue  # never published
             if target not in ran:
                 try:
                     known = enabled.FILE in tree and features.REGISTRY in tree
@@ -425,7 +466,8 @@ def already_live(base: Tree, head: Tree, wanted: Iterable[Version], past: Iterab
             recent = len(seen) <= 2 and target not in unknown
             hit = waiting[v] & live
             if hit and (stands[v] or recent):
-                found[v] = max((h[1] for h in hit), key=semver), commit
+                found[v] = max((h[1] for h in hit), key=semver), commit, (
+                    "" if published else "the deploy records can't be read" if records is None else "its deploy left no result on record")
             if v in found or not (stands[v] or recent):
                 del waiting[v]
         if not waiting:
@@ -469,18 +511,30 @@ def adds_own_flag_off(branch: str, base: Tree, head: Tree) -> bool:
         {t: d for t, d in rest.items() if d} == {t: d for t, d in before.items() if d}
 
 
-def last_entries(entries: Iterable[dict[str, str]]) -> dict[Version, dict[str, str]]:
-    """The last entry of each content that is a whole review or a withdrawal: the one that counts."""
-    return {(e["flow"], e["version"], e[HASH]): e for e in entries if set(e) in (set(KEYS), set(WITHDRAWAL))}
+def standing(tree: Tree, entries: Iterable[dict[str, str]]) -> tuple[dict[Version, dict[str, str]], set[Version]]:
+    """(the content a review stands for, with its entry; the content that is withdrawn), read in order. An old entry,
+    without every key, says neither. A withdrawal is of the content, so it ends the reviews of every version of the flow
+    with it (unmarked), and each of those is withdrawn. A later review of any of them lifts that; it stands for the
+    version it names."""
+    done: dict[Version, dict[str, str]] = {}
+    pulled: set[Version] = set()
+    for e in entries:
+        if set(e) in (set(KEYS), set(WITHDRAWAL)):
+            v = (e["flow"], e["version"], e[HASH])
+            same = copies(tree, v)
+            if "withdrawn" in e:
+                done = {k: d for k, d in done.items() if k not in same}
+                pulled |= same
+            else:
+                done[v] = e
+                pulled -= same
+    return done, pulled
 
 
-def reviewed(entries: Iterable[dict[str, str]]) -> set[Version]:
-    """The content that a review stands for. An old entry, without every key, says it of none (tools/flow_pages.py too)."""
-    return {v for v, e in last_entries(entries).items() if e.get("reviewed") == "true"}
-
-
-def withdrawn(entries: Iterable[dict[str, str]]) -> set[Version]:
-    return {v for v, e in last_entries(entries).items() if "withdrawn" in e}
+def copies(tree: Tree, v: Version) -> set[Version]:
+    """It, and every version here of its flow with the same content but for the version markers."""
+    here = {(v[0], *k): c for k, c in contents(tree, v[0]).items()}
+    return {v} | {k for k, c in here.items() if c == here.get(v)}
 
 
 def before_hashes(entries: list[dict[str, str]]) -> dict[tuple[str, str], str]:
@@ -488,9 +542,11 @@ def before_hashes(entries: list[dict[str, str]]) -> dict[tuple[str, str], str]:
     return {(e.get("flow"), e.get("version")): e.get("date") for e in entries if e.get("reviewed") == "true" and HASH not in e}
 
 
-def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tuple[list[str], list[str]]:
+def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = (), short: bool = False,
+           record: Callable[[], Record | None] = lambda: None) -> tuple[list[str], list[str]]:
     """(what fails the check, notes for the owner). `past`: main's states until now (history); without it, no version
-    counts as one that was already live."""
+    counts as one that was already live. `short`: they are not all there (is_short), which a failure then says.
+    `record`: which of them a deploy published (deploy_record)."""
     if FILE not in head:
         return [f"{FILE}: is missing"], []
     try:
@@ -498,7 +554,7 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
     except Invalid as e:
         return [f"{FILE}: {e}"], []
     out: list[str] = []
-    seen: dict[tuple, tuple[int, set]] = {}  # the last entry of each content, and its keys
+    seen: dict[tuple, tuple[int, set]] = {}  # the last entry of each version's content, and its keys
     for i, e in enumerate(entries):
         wrong = entry_problems(i, e)
         out += wrong
@@ -509,6 +565,10 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
         key = (e["flow"], e["version"], e.get(HASH))
         if HASH in e and key in seen and seen[key][1] == set(e):
             out.append(f"{FILE}: entry {i + 1}: the same flow, version and {HASH} as entry {seen[key][0] + 1}")
+        if set(e) in (set(KEYS), set(WITHDRAWAL)):  # one kind ends the other's, for every copy
+            for k in copies(head, key):
+                if k in seen and seen[k][1] != set(e):
+                    del seen[k]
         seen[key] = i, set(e)
 
     # Append-only: the base's entries are the head's first ones, in order and unchanged.
@@ -540,7 +600,7 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
                 out.append(f"{FILE}: entry {i + 1}: its prompts are not those this flow version names, at a version there has been")
 
     entries = [e for i, e in enumerate(entries) if not entry_problems(i, e)]  # what is wrong with the others is said
-    done = reviewed(entries)
+    done, pulled = standing(head, entries)
     try:
         before, now = enabled.read(base), enabled.read(head)
     except enabled.Invalid:
@@ -561,7 +621,7 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
             opened = fid not in had or not flag(before, target, fid)
             last = newest(head, target, fid)
             need = runs.get(fid, set()) - ran.get(fid, set()) or (last if opened and fid not in runs else set())
-            for flow, version, digest in sorted(need - done, key=lambda v: (semver(v[1]), v[2])):
+            for flow, version, digest in sorted(need - done.keys(), key=lambda v: (semver(v[1]), v[2])):
                 if not opened:
                     why = f"{target} {fid} now runs {version}"
                 elif fid in had or fid in now.get(target, {}):
@@ -569,26 +629,28 @@ def review(base: Tree, head: Tree, past: Iterable[tuple[str, Tree]] = ()) -> tup
                 else:
                     why = f"{target} {fid} is new and on"
                 asks.append((why, (flow, version, digest), False))
-            asks += [(f"{target} {fid} {v[1]} is held back", v, True) for v in last - need - runs.get(fid, set()) - done
+            asks += [(f"{target} {fid} {v[1]} is held back", v, True) for v in last - need - runs.get(fid, set()) - done.keys()
                      if v[2] not in hashes(base, *v[:2])]
-    lived = already_live(base, head, [v for _, v, _ in asks], past, entries)
-    pulled = withdrawn(entries)
+    lived = already_live(base, head, [v for _, v, _ in asks], past, entries, record)
     notes = [f"{FILE}: {flow} {version} is withdrawn and still runs" for flow, version, digest in sorted(pulled & running)]
-    for (flow, version, digest), e in last_entries(entries).items():
-        if "prompts" in e and (flow, version, digest) in done:
-            now_at = prompts_of(head, flow, version, digest)
-            for name, was in prompt_versions(e["prompts"]).items():
-                if now_at.get(name, was) != was:
-                    notes.append(f"{FILE}: {flow} {version}: prompt {name} was version {was} at the review and is now {now_at[name]}")
+    for (flow, version, digest), e in done.items():
+        now_at = prompts_of(head, flow, version, digest)
+        for name, was in prompt_versions(e["prompts"]).items():
+            if now_at.get(name, was) != was:
+                notes.append(f"{FILE}: {flow} {version}: prompt {name} was version {was} at the review and is now {now_at[name]}")
     for why, v, held in asks:
         flow, version, digest = v
         if v in lived:
-            notes.append(f"{FILE}: {why}: same content as {lived[v][0]}, which was live on main at {lived[v][1][:12]}, so it needs no entry")
+            notes.append(f"{FILE}: {why}: same content as {lived[v][0]}, which was live on main at {lived[v][1][:12]}, so it needs no entry"
+                         + (f" ({lived[v][2]}, so this is by main's history alone)" if lived[v][2] else ""))
         elif held:
             notes.append(f"{FILE}: {why}; the change that makes it active fails without an entry with its {HASH} {digest}")
         else:
             out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {flow} {version} with {HASH} {digest}"
-                       + (" since it was withdrawn" if v in pulled else ""))
+                       + (" since it was withdrawn" if v in pulled else
+                          "; the same content is here already, but this clone's git history is short, so whether it was live "
+                          "can't be told: fetch the full history (git fetch --unshallow)"
+                          if short and any(k[2] in hashes(base, *k[:2]) for k in copies(head, v)) else ""))
     return out, notes
 
 

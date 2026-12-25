@@ -48,15 +48,17 @@ def load(versions: dict[str, str]) -> None:
     for fid in LEAD:
         FL[fid] = flow(fid, versions.get(fid) or newest(fid))
     entries = review_status.parse((ROOT / "review" / "status.yaml").read_bytes())
-    REVIEWED.update(review_status.reviewed(entries))
-    WITHDRAWN.update(v[:2] for v in review_status.withdrawn(entries))
-    BEFORE_HASHES.update(review_status.before_hashes(entries))
     tree = work_tree(ROOT)
+    done, pulled = review_status.standing(tree, entries)
+    REVIEWED.update(done)
+    WITHDRAWN.update(v[:2] for v in pulled)
+    BEFORE_HASHES.update(review_status.before_hashes(entries))
     shown_now = {f"brain/{fid}/{shown(fid)}.json": (f"brain/{fid}", shown(fid)) for fid in FL if not is_reviewed(fid, shown(fid))}
     others = {p: b for p, b in tree.items() if p not in shown_now}  # only another version makes one a copy
     live = review_status.already_live(others, tree, [(*v, sha256(tree[p])) for p, v in shown_now.items()],
-                                      review_status.history(ROOT, "HEAD"), entries)
-    COPY_OF.update({(flow, version): was for (flow, version, _), (was, _) in live.items()})
+                                      review_status.history(ROOT, "HEAD"), entries,
+                                      lambda: review_status.deploy_record(ROOT))
+    COPY_OF.update({(flow, version): was for (flow, version, _), (was, *_) in live.items()})
 
 
 def review_line(fid: str, version: str) -> str:

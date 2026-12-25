@@ -426,7 +426,8 @@ class AlreadyLive(unittest.TestCase):
 
     def test_a_copy_of_a_version_that_was_live(self):
         head = {**self.base, "brain/research/1.1.1.json": self.back()}
-        self.assertEqual(rs.review(self.base, head, self.past), ([], [
+        published = {("brain", c): True for c, _ in self.past}
+        self.assertEqual(rs.review(self.base, head, self.past, record=lambda: published), ([], [
             f"{FILE}: brain research now runs 1.1.1: same content as 1.0.0, which was live on main at aaaaaaaaaaaa, so it needs no entry"]))
         self.assertEqual(len(rs.problems(self.base, head)), 1)  # with no history nothing was live
 
@@ -491,6 +492,109 @@ class AlreadyLive(unittest.TestCase):
         self.assertEqual(self.refused(off, self.first, (), entry(**old), withdrawal(**old), entry(**old)), 0)
         self.assertIn(f"{FILE}: brain/research 1.0.0 is withdrawn and still runs",
                       rs.review(self.first, {**self.first, FILE: status(withdrawal(**old))})[1])
+
+    def test_a_withdrawal_ends_the_reviews_of_every_copy(self):
+        """1.1.1, a copy of 1.0.0, is withdrawn. A caller that pins 1.0.0 would run the same content again."""
+        facts = lambda v, *steps, **more: brain(id="facts", v=v, steps=steps, customProperties={"tamma:flowVersion": v, **more})
+        first, other, copy = facts("1.0.0", "a"), facts("1.1.0", "b"), facts("1.1.1", "a", **{"tamma:rollbackOf": "1.0.0"})
+        spec = {"stages": [{"stage_id": "s", "kind": "work", "sub_flow": {"workflow_id": "facts", "version": "1.0.0"}}]}
+        caller = brain(v="1.2.0", customProperties={"tamma:flowVersion": "1.2.0", "tamma:catalogSpec": spec})
+        base = {**TREE, "engine-features.json": registry("1"), "enabled.json": flags(research=True, facts=True), "brain/facts/1.0.0.json": first,
+                "brain/facts/1.1.0.json": other, "brain/facts/1.1.1.json": copy}
+        head = {**base, "brain/research/1.2.0.json": caller, "subflows/lock.json": json.dumps(
+            {"schema": "tamma.subflow-lock.v1", "calls": {"brain/research/1.2.0.json": {"facts": "1.0.0"}}}).encode()}
+        of = lambda v, data: {"flow": "brain/facts", "version": v, "of": data}
+        reviews = [entry(**of("1.0.0", first)), entry(**of("1.1.0", other)), entry(**of("1.1.1", copy))]
+        calls, pull = entry(version="1.2.0", of=caller), withdrawal(**of("1.1.1", copy))
+        past = [("b" * 40, base), ("a" * 40, {k: v for k, v in base.items() if k not in ("brain/facts/1.1.0.json", "brain/facts/1.1.1.json")})]
+
+        def said(*entries):
+            return rs.review({**base, FILE: status(*entries)}, {**head, FILE: status(*entries, calls)}, past)
+        self.assertEqual(said(*reviews)[0], [])
+        self.assertEqual(said(*reviews, pull), (
+            [missing("brain facts now runs 1.0.0", "brain/facts", "1.0.0", sha(first)) + " since it was withdrawn"],
+            [f"{FILE}: brain/facts 1.0.0 is withdrawn and still runs", f"{FILE}: brain/facts 1.1.1 is withdrawn and still runs"]))
+        self.assertEqual(said(*reviews, pull, reviews[0])[0], [])  # reviewed again since
+        # 1.1.0 is other content: its review stands.
+        done, pulled = rs.standing(base, rs.parse(status(*reviews, pull)))
+        self.assertEqual(sorted(v[1] for v in done), ["1.1.0"])
+        self.assertEqual(sorted(v[1] for v in pulled), ["1.0.0", "1.1.1"])
+        # And again: a second withdrawal after the new review.
+        self.assertEqual(len(said(*reviews, pull, reviews[0], pull)[0]), 1)
+
+    def test_a_short_history_says_so(self):
+        copy = self.back()
+        head = {**self.base, "brain/research/1.1.1.json": copy}
+        text = missing("brain research now runs 1.1.1", "brain/research", "1.1.1", sha(copy))
+        self.assertEqual(rs.review(self.base, head, self.past[:1], short=True)[0], [
+            text + "; the same content is here already, but this clone's git history is short, so whether it was live can't be told: "
+                   "fetch the full history (git fetch --unshallow)"])
+        self.assertEqual(rs.review(self.base, head, self.past[:1])[0], [text])
+        self.assertEqual(rs.review(self.base, head, self.past, short=True)[0], [])
+        new = self.back(steps=["z"])  # content that was never here: no history would help
+        self.assertEqual(rs.review(self.base, {**self.base, "brain/research/1.1.1.json": new}, self.past, short=True)[0],
+                         [missing("brain research now runs 1.1.1", "brain/research", "1.1.1", sha(new))])
+
+    def test_a_state_counts_only_if_a_deploy_published_it(self):
+        """A rebase merge puts a branch's own states on main's first-parent line. None of them was deployed."""
+        a, b, c = "a" * 40, "b" * 40, "c" * 40
+        head = {**self.base, "brain/research/1.1.1.json": self.back()}
+        ask = lambda past, record: rs.review(self.base, head, past, record=lambda: record)
+        good = f"{FILE}: brain research now runs 1.1.1: same content as 1.0.0, which was live on main at aaaaaaaaaaaa, so it needs no entry"
+        both = {("brain", a): True, ("brain", b): True}
+        self.assertEqual(ask(self.past, both), ([], [good]))
+        self.assertEqual(len(ask(self.past, {("brain", b): True})[0]), 1)
+        self.assertEqual(len(ask(self.past, {**both, ("brain", a): False})[0]), 1)
+        self.assertEqual(len(ask(self.past, {("brain", b): True, ("lite", a): True})[0]), 1)  # published for another product
+        # What was never published is not what ran immediately before, either.
+        third = {**self.base, "brain/research/1.2.0.json": brain(v="1.2.0", steps=["d"])}
+        copy = {**third, "brain/research/1.2.1.json": self.back().replace(b"1.1.1", b"1.2.1")}
+        past = [(c, third), (b, self.base), (a, self.first)]
+        self.assertEqual(len(rs.problems(third, copy, past)), 1)
+        self.assertEqual(rs.review(third, copy, past, record=lambda: {("brain", a): True, ("brain", c): True})[0], [])
+
+    def test_a_missing_record_never_stops_the_way_back(self):
+        head = {**self.base, "brain/research/1.1.1.json": self.back()}
+        for record, why in ((None, "the deploy records can't be read"),
+                            ({("brain", "b" * 40): True, ("brain", "a" * 40): None}, "its deploy left no result on record")):
+            found, notes = rs.review(self.base, head, self.past, record=lambda: record)
+            self.assertEqual(found, [])
+            self.assertTrue(notes[0].endswith(f"so it needs no entry ({why}, so this is by main's history alone)"), notes)
+
+    def test_the_record_is_read_only_for_a_way_back(self):
+        def record():
+            raise AssertionError("read")
+        self.assertEqual(rs.review(self.base, self.base, self.past, record=record), ([], []))
+        new = {**self.base, "brain/research/1.2.0.json": brain(v="1.2.0", steps=["d"])}
+        self.assertEqual(len(rs.review(self.base, new, self.past, record=record)[0]), 1)
+
+    def test_what_the_deploy_records_say(self):
+        rows = [("a", "brain-production", "deployed"), ("a", "lite-production", "unchanged"), ("a", "flows-deploy", ""),
+                ("b", "flows-deploy", ""), ("b", "brain-staging", "failed"),
+                ("c", "flows-deploy", ""), ("c", "brain-production", "failed"), ("c", "brain-production", "deployed")]
+        run = lambda **kw: unittest.mock.patch.object(rs.subprocess, "run", **kw)
+        done = lambda code, text: subprocess.CompletedProcess([], code, text.encode(), b"")
+        with run(return_value=done(0, "".join("\t".join(r) + "\n" for r in rows))):
+            got = rs.deploy_record(ROOT)
+        self.assertEqual({k: got.get(k, "absent") for k in [("brain", "a"), ("lite", "a"), ("desktop", "a"), ("brain", "b"), ("lite", "b"), ("brain", "c"), ("brain", "d")]},
+                         {("brain", "a"): True, ("lite", "a"): True, ("desktop", "a"): None, ("brain", "b"): False, ("lite", "b"): None,
+                          ("brain", "c"): True, ("brain", "d"): "absent"})
+        for bad in ({"side_effect": FileNotFoundError()}, {"side_effect": subprocess.TimeoutExpired("gh", 1)},
+                    {"return_value": done(1, "")}, {"return_value": done(0, "")}, {"return_value": done(0, "what\n")}):
+            with run(**bad):
+                self.assertIsNone(rs.deploy_record(ROOT), bad)
+
+    def test_a_shallow_clone_is_told(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
+                               cwd=tmp, check=True, capture_output=True, env=rs.clean_env())
+            git("init", "-q", "-b", "main", "full")
+            for n in "12":
+                git("-C", "full", "commit", "-q", "--allow-empty", "-m", n)
+            git("clone", "-q", "--depth", "1", (Path(tmp) / "full").as_uri(), "short")
+            self.assertFalse(rs.is_short(Path(tmp) / "full"))
+            self.assertTrue(rs.is_short(Path(tmp) / "short"))
 
     def test_an_unreviewed_version_only_from_immediately_before(self):
         third = {**self.base, "brain/research/1.2.0.json": brain(v="1.2.0", steps=["d"])}
@@ -662,12 +766,14 @@ class InTheCheck(unittest.TestCase):
         self.assertEqual(cr.beyond_a_publish("flow/lite-other-1.0.0", base,
                                              {**lite(**{"lite-fix": False}), "lite/other/1.0.0.json": pack()}, {}), [self.RULE])
 
-    def run_check(self, base, head, *args, past=()):
+    def run_check(self, base, head, *args, past=(), short=False):
         err = io.StringIO()
         with unittest.mock.patch.object(cr, "commit_tree", return_value=base), \
              unittest.mock.patch.object(cr, "work_tree", return_value=head), \
              unittest.mock.patch.object(cr, "problems", return_value=[]), \
              unittest.mock.patch.object(cr.review_status, "history", return_value=past), \
+             unittest.mock.patch.object(cr.review_status, "is_short", return_value=short), \
+             unittest.mock.patch.object(cr.review_status, "deploy_record", return_value=None), \
              unittest.mock.patch.object(cr, "changed_modes", return_value={}), \
              unittest.mock.patch.object(cr, "step_output_problems", return_value=([], [])), \
              contextlib.redirect_stderr(err):
@@ -685,6 +791,9 @@ class InTheCheck(unittest.TestCase):
         code, err = self.run_check(base, {**base, "enabled.json": flags(research=True)}, past=[("a" * 40, was)])
         self.assertEqual(code, 0, err)
         self.assertIn("same content as 1.1.0, which was live on main at aaaaaaaaaaaa", err)
+        code, err = self.run_check(base, {**base, "enabled.json": flags(research=True)}, short=True)
+        self.assertEqual(code, 1)
+        self.assertIn("fetch the full history", err)
         later = brain(v="1.2.0", requires={"engine": ">=2"})
         pinned = {**TREE, "engine-features.json": registry("1"), FILE: status()}
         code, err = self.run_check(pinned, {**pinned, "brain/research/1.2.0.json": later})
