@@ -2109,6 +2109,8 @@ def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | Non
             extra(route, label)
         else:
             notes.append(f"{label}: {_path(route, next_id, loops, end, words)}")
+    # Only a drawn flow (review/drawn) has notes. Its other notes are for who checks the drawing against the engine.
+    notes += [str(n) for n in stage.get("notes") or () if str(n).startswith(("Bug:", "In the app:"))]
     return arrows, notes
 
 
