@@ -41,9 +41,22 @@ class ReviewerSteps(unittest.TestCase):
         self.assertIn(f"{PATH}: stage look: a reviewer step declares", self.found()[0])
         self.assertTrue(self.found(output={"local": {"text": {"max_chars": 10}}}))
         self.assertTrue(self.found(output={"report": {}}))
-        for more in ({"kind": "review_vote"}, {"output_schema": "review_findings"}, {"seats": ["tester"]},
-                     {"output": {"report": {"same": {"enum": ["yes", "no"]}}}}):
+        report = {"report": {"same": {"enum": ["yes", "no"]}}}
+        for more in ({"kind": "review_vote"}, {"output_schema": "review_findings"}, {"output_schema": "review_vote"},
+                     {"output": report}):
             self.assertEqual(self.found(**more), [], more)
+        # Desktop reads any other output_schema as a report, so a mistyped review name drops the verdict.
+        for schema in ("review_votes", " "):
+            self.assertTrue(self.found(output_schema=schema), schema)
+        self.assertTrue(self.found(output_schema="review_votes", output=report))
+        self.assertTrue(self.found(role="reviewer "))
+
+    def test_a_step_that_needs_an_approval_cannot_be_a_report(self):
+        report = {"report": {"same": {"enum": ["yes", "no"]}}}
+        self.assertIn("stage look: proof_kind review_approved", self.found(proof_kind="review_approved", output=report)[0])
+
+    def test_a_sub_flow_stage_runs_no_step_of_its_own(self):
+        self.assertEqual(self.found(sub_flow={"flow": "made-up", "version": "1.0.0"}), [])
 
     def test_other_roles_and_published_versions_are_left(self):
         self.assertEqual(self.found(role="architect"), [])
