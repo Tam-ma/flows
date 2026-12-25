@@ -41,17 +41,32 @@ class DrawnFlows(unittest.TestCase):
     def setUpClass(cls):
         cls.flows = {path: json.loads(path.read_text(encoding="utf-8")) for path in DRAWN}
 
-    def test_there_are_some(self):
-        self.assertTrue(self.flows)
+    def test_every_full_flow_whose_order_is_in_code_is_drawn(self):
+        """The newest version of a flow without a step list in its file."""
+        coded = set()
+        for folder in (ROOT / "brain").iterdir():
+            if folder.is_dir() and folder.name.startswith(("desktop-", "git-commit-push", "repo-hygiene")):
+                newest = max(folder.glob("*.json"), key=lambda f: [int(n) for n in f.stem.split(".")])
+                if "tamma:catalogSpec" not in json.loads(newest.read_text(encoding="utf-8"))["customProperties"]:
+                    coded.add(folder.name)
+        self.assertEqual(coded, {flow["flow"] for flow in self.flows.values()})
+
+    def test_all_are_drawn_from_one_commit(self):
+        """They run the same engine: a drawing left at an older one shows what no longer runs."""
+        self.assertEqual(1, len({flow["drawn_from"]["commit"] for flow in self.flows.values()}))
 
     def test_names_what_it_draws(self):
-        live = {}
+        live, off = {}, {}
         for path, flow in self.flows.items():
             with self.subTest(f"{path.parent.name}/{path.stem}"):
                 self.assertEqual((path.parent.name, path.stem), (flow["flow"], flow["version"]))
                 self.assertRegex(flow["drawn_from"]["commit"], r"^[0-9a-f]{40}$")
                 live[flow["flow"]] = live.get(flow["flow"], 0) + flow["live"]
-        self.assertEqual({1}, set(live.values()), "one live version of each flow")
+                off.setdefault(flow["flow"], set()).add(flow.get("switched_off", False))
+        for flow, n in live.items():
+            with self.subTest(flow):
+                self.assertEqual({n == 0}, off[flow], "one live version, or the flow was switched off when it was drawn")
+                self.assertLessEqual(n, 1)
 
     def test_renders_with_every_stage(self):
         review = _flow_review()
@@ -65,8 +80,9 @@ class DrawnFlows(unittest.TestCase):
 
     def test_notes_for_the_owner_are_in_the_diagram(self):
         """A note that starts like one of these says what really happens to a person, so the owner has to see it."""
-        starts = ("Bug:", "In the app:")
         review, found = _flow_review(), 0
+        starts = review.TOLD
+        self.assertEqual(starts, ("Bug:", "In the app:", "Known problem, being fixed:", "Note:"))
         for path, flow in self.flows.items():
             with self.subTest(f"{path.parent.name}/{path.stem}"):
                 svg = ElementTree.fromstring(review.flow_svg(flow["stages"], flow["loops"]))
@@ -75,6 +91,22 @@ class DrawnFlows(unittest.TestCase):
                     found += 1
                     self.assertIn(note, shown)
         self.assertGreater(found, 0)
+
+    def test_an_approval_the_orchestrator_can_give_is_not_called_yours_alone(self):
+        """`orchestrator_can_today`: on a run it started, today's app lets the Orchestrator answer this approval."""
+        review = _flow_review()
+        gate = {"stage_id": "ok", "kind": "gate", "choices": {"approve": "yes"}, "routes": {"approve": "complete"}}
+        self.assertIn("approval: always you, today", review.flow_svg([gate], {}))
+        can = review.flow_svg([{**gate, "orchestrator_can_today": True}], {})
+        self.assertNotIn("always you", can)
+        self.assertIn("approval: you (known problem, see below)", can)
+        for path, flow in self.flows.items():
+            for stage in flow["stages"]:
+                if "orchestrator_can_today" in stage:
+                    with self.subTest(f"{path.parent.name}/{path.stem}: {stage['stage_id']}"):
+                        self.assertIs(stage["orchestrator_can_today"], True)
+                        self.assertEqual(stage["kind"], "gate")
+                        self.assertTrue(any(n.startswith("Known problem, being fixed:") for n in stage["notes"]), "say when")
 
     def test_every_path_is_explicit(self):
         """A stage or choice without a route of its own would go to the next stage without a word."""

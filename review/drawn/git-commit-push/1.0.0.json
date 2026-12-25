@@ -1,0 +1,235 @@
+{
+  "flow": "git-commit-push",
+  "version": "1.0.0",
+  "live": false,
+  "switched_off": true,
+  "drawn_from": {
+    "repo": "Tam-ma/tamma",
+    "commit": "bf98df12b493211a82e3fe437d4501e81a611873",
+    "path": "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell"
+  },
+  "notes": [
+    "No version is live: the flow is switched off in enabled.json. This is the only version.",
+    "Cancel: the seat that owns a run can cancel it at any step or question; the run and its child runs end halted (BrainCellBridgeService.cs:1523, BrainCellBridgeService.cs:1698). Drawn on every stage as 'cancelled'.",
+    "Resume: a run whose app went away gets the same step again, with nothing counted (BrainCellBridgeService.cs:1117). A step the app reports as expired ends the run failed (RepoGitPolicy.cs:189). A run nobody comes back to at a step is closed the same way; one that waits for a person is not (BrainCellBridgeService.cs:1866, BrainCellBridgeService.cs:1880), and while it waits without a deadline it is never cleaned up (BrainCellBridgeService.cs:232, BrainCellBridgeService.cs:236). The route form has no word for 'the same step again, not counted'."
+  ],
+  "loops": {},
+  "stages": [
+    {
+      "stage_id": "stage",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "staged",
+        "nothing"
+      ],
+      "routes": {
+        "changes staged": {
+          "goto": "hygiene-check",
+          "source": "RepoGitPolicy.cs:241"
+        },
+        "nothing to commit": {
+          "end": "completed",
+          "source": "RepoGitPolicy.cs:242",
+          "reason": "nothing-to-commit"
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:252",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1523"
+        }
+      },
+      "notes": [
+        "No step of this flow is tried again, and no failure is a question (RepoGitPolicy.cs:296).",
+        "A run started only to push (trigger agent-push) starts at push (RepoGitPolicy.cs:110). The form has one start.",
+        "An app on protocol 1 cannot start this flow (BrainCellBridgeService.cs:640)."
+      ]
+    },
+    {
+      "stage_id": "hygiene-check",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "clean",
+        "secret"
+      ],
+      "routes": {
+        "no secret": {
+          "goto": "approve",
+          "source": "RepoGitPolicy.cs:243"
+        },
+        "any secret is found, staged or already in the repository": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:240, RepoGitPolicy.cs:245",
+          "reason": "blocked-secret",
+          "cases": [
+            {
+              "when": "a secret is staged",
+              "source": "RepoGitPolicy.cs:245"
+            },
+            {
+              "when": "a secret is already in the repository",
+              "source": "RepoGitPolicy.cs:245"
+            },
+            {
+              "when": "the count of secrets is above 0, whatever the step calls its result",
+              "source": "RepoGitPolicy.cs:240"
+            }
+          ]
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:252",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1523"
+        }
+      },
+      "notes": [
+        "A count of secrets above 0 stops the run, whatever the step calls its result (RepoGitPolicy.cs:240). Generated and local files do not stop it; the question names how many there are (RepoGitPolicy.cs:303)."
+      ]
+    },
+    {
+      "stage_id": "approve",
+      "kind": "gate",
+      "role": "you",
+      "choices": {
+        "approve": "commit",
+        "decline": "do not commit"
+      },
+      "engine_wait": "action_approval",
+      "routes": {
+        "approve": {
+          "goto": "commit",
+          "source": "RepoGitPolicy.cs:246"
+        },
+        "decline": {
+          "end": "not_delivered",
+          "source": "RepoGitPolicy.cs:247",
+          "reason": "declined"
+        },
+        "not answered in 60 minutes": {
+          "end": "not_delivered",
+          "source": "RepoGitPolicy.cs:146, RepoGitPolicy.cs:247",
+          "reason": "declined"
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1523"
+        }
+      },
+      "notes": [
+        "Only the person answers, in an app that marks who may answer (AutomaticAnswers.cs:65); the engine takes any answer from another app. No answer in 60 minutes counts as no (timeoutSeconds 3600 in the file, RepoGitPolicy.cs:146).",
+        "Today's app never answers for the person here: it refuses every automatic answer, except 'decline' on an approval with a deadline (Tam-ma/tamma-desktop a1ae94bd3b7663cd9f68ad1fd4f2467cdc5637c9, crates/tamma-brain-client/src/driver.rs:1187, 1354), and nothing in it sends that by itself. Only a person who runs 'tamma ai run respond --answered-by auto' can (crates/tamma-cli/src/ops.rs:1887)."
+      ]
+    },
+    {
+      "stage_id": "commit",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "committed"
+      ],
+      "routes": {
+        "committed": {
+          "goto": "push",
+          "source": "RepoGitPolicy.cs:248"
+        },
+        "a secret is found": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:240",
+          "reason": "blocked-secret"
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:252",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            },
+            {
+              "when": "the approval is out of date: nothing is committed",
+              "source": "RepoGitPolicy.cs:286"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1523"
+        }
+      }
+    },
+    {
+      "stage_id": "push",
+      "kind": "step",
+      "role": "orchestrator",
+      "result": [
+        "pushed",
+        "not_requested"
+      ],
+      "routes": {
+        "pushed": {
+          "end": "completed",
+          "source": "RepoGitPolicy.cs:249",
+          "reason": "pushed"
+        },
+        "no push asked for": {
+          "end": "completed",
+          "source": "RepoGitPolicy.cs:250",
+          "reason": "committed"
+        },
+        "a secret is found": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:240, RepoGitPolicy.cs:251",
+          "reason": "blocked-secret"
+        },
+        "failed, or not finished in time": {
+          "end": "escalated",
+          "source": "RepoGitPolicy.cs:252",
+          "reason": "failed",
+          "cases": [
+            {
+              "when": "the step failed, was blocked or refused, or was not finished in time",
+              "source": "RepoGitPolicy.cs:189, RepoGitPolicy.cs:203"
+            },
+            {
+              "when": "a run only to push, but no push was asked for",
+              "source": "RepoGitPolicy.cs:250"
+            }
+          ]
+        },
+        "cancelled": {
+          "end": "halted",
+          "source": "BrainCellBridgeService.cs:1523"
+        }
+      },
+      "notes": [
+        "Bug: a secret found here is recorded as a blocked commit, but the commit was already made and stays on your computer.",
+        "Source of the bug above: RepoGitPolicy.cs:251, RepoGitPolicy.cs:334.",
+        "Bug: not sure that it is one. A run that only pushes asks nobody in this flow and skips the check for secrets; only the push step itself looks again.",
+        "Source of the bug above: RepoGitPolicy.cs:110, RepoGitPolicy.cs:287.",
+        "When the push fails, the commit stays on the computer."
+      ]
+    }
+  ]
+}

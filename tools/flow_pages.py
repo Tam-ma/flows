@@ -2,7 +2,8 @@
 """The review pages of the flows, one per flow: tools/flow_pages.py --out DIR [--version FLOW=X.Y.Z]
 
 review/flow-pages.json lists the flows that have a page, each with its first sentence. A page shows the
-newest version of the flow unless --version names another. For each flow DIR gets flow-<id>/up/index.html,
+newest version of the flow unless --version names another. A flow whose order is in engine code has its page
+made from review/drawn, with every drawn version on it; review/drawn-pages.json has its first sentence. For each flow DIR gets flow-<id>/up/index.html,
 flow-<id>/decisions.json and flow-<id>/meta.json (title and summary). This tool publishes nothing: publish
 each folder with the Lawh client, with tag flow-review. The decision's key and wording must not change, or
 an answer already given goes stale (tests/test_flow_pages.py pins them).
@@ -15,10 +16,11 @@ from pathlib import Path
 
 import review_status
 import routes
-from flow_review import flow_svg
+from flow_review import TOLD, flow_svg
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAD = json.loads((ROOT / "review" / "flow-pages.json").read_text(encoding="utf-8"))
+DRAWN_LEAD = json.loads((ROOT / "review" / "drawn-pages.json").read_text(encoding="utf-8"))
 FL = {}
 ALL = {}
 REVIEWED = set()
@@ -215,11 +217,90 @@ def build(fid,d):
 <h2 id="map">The steps in order</h2>{diagram(s)}<details><summary>The steps as a list (tap one to read it)</summary>{leg}{maph}</details>
 <h2 id="rules">Rules for every step</h2>{rules}{io}
 <h2 id="steps">Each step in detail</h2>{sec}'''
+    write_page(fid,LEAD[fid],body,GW)
+def write_page(fid: str, lead: dict, body: str, gw: int) -> None:
     out=OUT/f'flow-{fid}'; (out/'up').mkdir(parents=True,exist_ok=True)
-    pg=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(LEAD[fid]["name"])}</title><style>{CSS.replace("GW",str(GW))}</style></head><body><main>{body}</main><script>{JS}</script></body></html>'
+    pg=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(lead["name"])}</title><style>{CSS.replace("GW",str(gw))}</style></head><body><main>{body}</main><script>{JS}</script></body></html>'
     (out/'up'/'index.html').write_text(pg,encoding='utf-8')
-    (out/'decisions.json').write_text(json.dumps([decision(LEAD[fid]['name'])]),encoding='utf-8')
-    (out/'meta.json').write_text(json.dumps({'title':'Flow: '+LEAD[fid]['name'],'summary':LEAD[fid]['lead']}),encoding='utf-8')
+    (out/'decisions.json').write_text(json.dumps([decision(lead['name'])]),encoding='utf-8')
+    (out/'meta.json').write_text(json.dumps({'title':'Flow: '+lead['name'],'summary':lead['lead']}),encoding='utf-8')
+
+
+# ── Flows whose order is in engine code (review/drawn) ───────────────
+
+def drawings(fid: str) -> dict[str, dict]:
+    """{version: drawing}, the live one first, then the newest."""
+    found = {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in (ROOT / "review" / "drawn" / fid).glob("*.json")}
+    return dict(sorted(found.items(), key=lambda v: (v[1]["live"], [int(n) for n in v[0].split(".")]), reverse=True))
+
+
+def live_line(versions: dict[str, dict], on: bool) -> str:
+    """Which version runs, by the drawings and the flow's switch today."""
+    if not on:
+        return "None: the flow’s switch is off."
+    live = [v for v, d in versions.items() if d["live"]]
+    return live[0] if live else "Not known: the flow was switched off when it was drawn, and is on now."
+
+
+def build_drawn(fid: str) -> None:
+    lead, versions = DRAWN_LEAD[fid], drawings(fid)
+    on = ENABLED.get(fid, True)
+    origin, parts = "", ""
+    for n, (version, d) in enumerate(versions.items()):
+        came = d["drawn_from"]
+        origin += (f"<p><b>Drawn from the engine code, {E(version)}, {E(came['repo'])} {E(came['commit'])}; "
+                   "not generated</b></p>")
+        runs = d["live"] and on
+        steps = "".join(drawn_step(version, i, stage, d["loops"]) for i, stage in enumerate(d["stages"]))
+        if n:
+            steps = f"<details><summary>Each step of {E(version)} in words</summary>{steps}</details>"
+        svg = flow_svg(d["stages"], d["loops"]).replace('id="arrow"', f'id="arrow{n}"').replace("url(#arrow)", f"url(#arrow{n})")
+        about = "".join(f"<p>{E(note)}</p>" for note in d["notes"] if note.startswith(("Drawn although", "Not live", "Same order", "The same engine")))
+        parts += (f'<h2 id="version-{E(version)}">Version {E(version)}: {"live" if runs else "not live"}</h2>{about}'
+                  f"{'' if n else HOW_DRAWN}{framed(svg, f'fd fd{n}')}{steps}")
+    also = [v for v, d in versions.items() if not d["live"]] if any(d["live"] for d in versions.values()) else []
+    facts = [("Live version", E(live_line(versions, on))), ("Also drawn, not live", ", ".join(map(E, also)) or "None")]
+    fh = "".join(f"<div><dt>{a}</dt><dd>{b}</dd></div>" for a, b in facts)
+    write_page(fid, lead, f"""{origin}<header><p class="eye">Flow, its order is in engine code</p><h1 id="top">{E(lead["name"])}</h1><p class="lead">{E(lead["lead"])}</p></header>
+<dl class="facts">{fh}</dl>
+{parts}""", 0)
+
+
+def drawn_way(route, version: str, sid: str, loops: dict, may=()) -> str:
+    """Where a path of a drawn flow leads, in words. `may`: the choices of its question the Orchestrator may pick."""
+    if route == "complete":
+        return "The run is done."
+    if "end" in route:
+        return f"The run ends {E(hum(route['end']))}" + (f" ({E(hum(route['reason']))})" if route.get("reason") else "") + "."
+    if "ask" in route:
+        choices = "".join(f"<li><b>{E(cap(hum(c)))}</b>: {drawn_way(then, version, sid, loops)}</li>"
+                          for c, then in route["ask"]["choices"].items())
+        return "Ask you" + (f" (the Orchestrator may answer only with {', '.join(E(hum(c)) for c in may)})" if may else "") + f": <ul>{choices}</ul>"
+    if route["goto"] == sid:
+        words = "Do this step again"
+    else:
+        words = f'Go to <a href="#step-{E(version)}-{E(route["goto"])}">{E(route["goto"])}</a>'
+    if "loop" in route:
+        most = loops[route["loop"]]["max"]
+        words += (", once" if most == 1 else f", at most {most} times") + ". After that: " + drawn_way(route["else"], version, sid, loops, may)
+        return words
+    return words + "."
+
+
+def drawn_step(version: str, i: int, stage: dict, loops: dict) -> str:
+    """One step in words: who does it, every way on, and what is wrong with it."""
+    gate = stage["kind"] == "gate"
+    kind, word = ("gate", "Approval") if gate else ("review", "Question") if stage["kind"] == "wait" else ("work", "Step")
+    told = [n for n in stage.get("notes", ()) if n.startswith(TOLD)]
+    may = stage.get("orchestrator_may", {})
+    ways = "".join(f'<li><b>{E(cap(stage.get("choices", {}).get(label, label)))}</b>: '
+                   f'{drawn_way(route, version, stage["stage_id"], loops, may.get(label, ()))}</li>'
+                   for label, route in stage["routes"].items())
+    return (f'<section class="step {kind}"><h3 id="step-{E(version)}-{E(stage["stage_id"])}"><span class="n">{i + 1}</span>'
+            f'{E(stage["stage_id"])}</h3><p class="who"><span class="k {kind}">{word}</span> {E(stage["role"])}</p>'
+            + (f"<p>{WHO_APPROVES_TOO if stage.get('orchestrator_can_today') else WHO_APPROVES}</p>" if gate else "")
+            + f"<h4>What happens next</h4><ul>{ways}</ul>"
+            + (f"<h4>Good to know</h4><ul>{''.join(f'<li>{E(n)}</li>' for n in told)}</ul>" if told else "") + "</section>")
 def shown(fid: str) -> str:
     return FL[fid]["customProperties"]["tamma:flowVersion"]
 
@@ -238,6 +319,9 @@ def orchestrator_may(spec: dict) -> dict:
 # Read in Brain and Desktop (2026-12-25): every approval wait takes only the person's answer, whatever the dial.
 WHO_APPROVES = ("Who answers: always you, today. The rule that the Orchestrator may answer when your dial allows it "
                 "is not built yet.")
+# The app's own debugging and coding runs are the exception, which is not intended (tamma-desktop a1ae94bd, requirements/mod.rs:86-100).
+WHO_APPROVES_TOO = ("Who answers: you. Known problem, being fixed: on a run that the Orchestrator started, today’s app lets the "
+                    "Orchestrator answer too.")
 
 
 def correction(fid: str) -> str:
@@ -264,19 +348,35 @@ HOW = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines 
        "On a phone, swipe the diagram sideways to see the other lines, or tap it to see it whole.</p>")
 
 
+HOW_DRAWN = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid lines on the right: it jumps ahead. "
+             "Dashed lines on the left: it goes back. Each line says what leads there. A thick rounded box is an approval. "
+             "Inside a box: where it asks what to do (with the choices, and the step each choice goes to), where the run "
+             "ends, and what is wrong (<b>Bug</b>). <i>max 2</i>: at most 2 times, then the line in the box that starts "
+             "with the same words. <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. "
+             "<i>halted</i>: it was stopped or ran out of time. <i>not_delivered</i>: nothing was committed or applied, for "
+             "example because you said no. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a "
+             "choice; a line that starts with <b>In the app</b> says what is different in today’s app, and <b>Known problem, being "
+             "fixed</b> what today’s app does wrong. On a phone, swipe the diagram sideways to see the other lines, or tap it to see it whole.</p>")
+
+
 def diagram(spec: dict) -> str:
     """Wide screens show the whole drawing; a phone starts at the boxes, at full size."""
     may = orchestrator_may(spec)
     stages = [{**x, "max_revise_rounds": spec.get("max_revise_rounds"), "orchestrator_may": may[x["stage_id"]]}
               for x in spec["stages"]]
-    svg = flow_svg(stages, spec.get("loops") or {})
+    return HOW + framed(flow_svg(stages, spec.get("loops") or {}))
+
+
+def framed(svg: str, name: str = "fd") -> str:
+    """A diagram in its own scroll box. `name` is the box's class; its last word must differ on one page."""
+    own = "." + name.split()[-1]
     width = re.search(r'width="(\d+)"', svg)[1]
     boxes = re.search(r'<rect x="(\d+)"', svg)[1]
-    fit = ("<style>.fd{overflow-x:auto;margin:12px 0}@media(min-width:700px){.fd{position:relative;left:50%;"
-           f"transform:translateX(-50%);width:min({width}px,calc(100vw - 32px))}}.fd svg{{width:100%;height:auto}}}}</style>")
+    fit = (f"<style>{own}{{overflow-x:auto;margin:12px 0}}@media(min-width:700px){{{own}{{position:relative;left:50%;"
+           f"transform:translateX(-50%);width:min({width}px,calc(100vw - 32px))}}{own} svg{{width:100%;height:auto}}}}</style>")
     scroll = ("<script>(function(){var d=document.currentScript.previousElementSibling;"
               f"d.scrollLeft={boxes}-8}})()</script>")
-    return f'{HOW}{fit}<div class="fd">{svg}</div>{scroll}'
+    return f'{fit}<div class="{name}">{svg}</div>{scroll}'
 
 
 CSS='''
@@ -311,7 +411,9 @@ def main(argv: list[str] | None = None) -> None:
     load(dict(v.split("=", 1) for v in args.version))
     for i, d in FL.items():
         build(i, d)
-    print(len(FL), "pages")
+    for i in DRAWN_LEAD:
+        build_drawn(i)
+    print(len(FL) + len(DRAWN_LEAD), "pages")
 
 
 if __name__ == "__main__":
