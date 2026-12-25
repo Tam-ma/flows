@@ -256,6 +256,11 @@ def adds_own_flag_off(branch: str, base: Tree, head: Tree) -> bool:
         {t: d for t, d in rest.items() if d} == {t: d for t, d in before.items() if d}
 
 
+def reviewed(entries: list[dict[str, str]]) -> set[Version]:
+    """The content each entry says was reviewed. An entry without a sha256 says it of none (tools/flow_pages.py too)."""
+    return {(e.get("flow"), e.get("version"), e[HASH]) for e in entries if e.get("reviewed") == "true" and HASH in e}
+
+
 def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
     """(what fails the check, notes for the owner)."""
     if FILE not in head:
@@ -301,7 +306,7 @@ def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
         elif here and e[HASH] not in here:
             out.append(f"{FILE}: entry {i + 1}: its {HASH} is not that of this flow version's content here")
 
-    reviewed = {(e.get("flow"), e.get("version"), e[HASH]) for e in entries if e.get("reviewed") == "true" and HASH in e}
+    done = reviewed(entries)
     try:
         before, now = enabled.read(base), enabled.read(head)
     except enabled.Invalid:
@@ -320,7 +325,7 @@ def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
             opened = fid not in had or not flag(before, target, fid)
             last = newest(head, target, fid)
             need = runs.get(fid, set()) - ran.get(fid, set()) or (last if opened and fid not in runs else set())
-            for flow, version, digest in sorted(need - reviewed, key=lambda v: (semver(v[1]), v[2])):
+            for flow, version, digest in sorted(need - done, key=lambda v: (semver(v[1]), v[2])):
                 if not opened:
                     why = f"{target} {fid} now runs {version}"
                 elif fid in had or fid in now.get(target, {}):
@@ -328,7 +333,7 @@ def review(base: Tree, head: Tree) -> tuple[list[str], list[str]]:
                 else:
                     why = f"{target} {fid} is new and on"
                 out.append(f"{FILE}: {why}, and there is no entry with reviewed true for {flow} {version} with {HASH} {digest}")
-            for flow, version, digest in last - need - runs.get(fid, set()) - reviewed:
+            for flow, version, digest in last - need - runs.get(fid, set()) - done:
                 if digest not in hashes(base, flow, version):
                     notes.append(f"{FILE}: {target} {fid} {version} is held back; the change that makes it active fails "
                                  f"without an entry with its {HASH} {digest}")

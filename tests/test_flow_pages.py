@@ -2,10 +2,12 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import flow_pages  # noqa: E402
+import review_status  # noqa: E402
 
 
 class FlowPagesTest(unittest.TestCase):
@@ -37,6 +39,16 @@ class FlowPagesTest(unittest.TestCase):
             self.assertIn("<dt>Version</dt><dd>1.0.0</dd>", page)
             made = json.loads((Path(out) / "flow-plan" / "decisions.json").read_text(encoding="utf-8"))
             self.assertEqual(made[0]["question"], f"Is the {flow_pages.LEAD['plan']['name']} flow right?")
+
+    def test_reviewed_by_a_second_model_means_this_exact_content(self):
+        digest = flow_pages.sha256((flow_pages.ROOT / "brain/plan/1.0.0.json").read_bytes())
+        e = {"flow": "brain/plan", "version": "1.0.0", "reviewed": "true"}
+        for more, said in (({}, False), ({"sha256": "0" * 64}, False), ({"sha256": digest}, True)):
+            with tempfile.TemporaryDirectory() as out, \
+                 unittest.mock.patch.object(review_status, "parse", return_value=[{**e, **more}]):
+                flow_pages.main(["--out", out, "--version", "plan=1.0.0"])
+                page = (Path(out) / "flow-plan" / "up" / "index.html").read_text(encoding="utf-8")
+                self.assertEqual("Reviewed by a second model." in page, said, more)
 
     def test_a_page_says_only_what_its_flow_file_says(self):
         with tempfile.TemporaryDirectory() as out:

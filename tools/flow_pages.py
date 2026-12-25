@@ -16,6 +16,7 @@ from pathlib import Path
 import review_status
 import routes
 from flow_review import flow_svg
+from layout import sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 LEAD = json.loads((ROOT / "review" / "flow-pages.json").read_text(encoding="utf-8"))
@@ -41,9 +42,12 @@ def load(versions: dict[str, str]) -> None:
             ALL[f.name] = flow(f.name, newest(f.name))
     for fid in LEAD:
         FL[fid] = flow(fid, versions.get(fid) or newest(fid))
-    for e in review_status.parse((ROOT / "review" / "status.yaml").read_bytes()):
-        if str(e.get("reviewed")).lower() == "true":
-            REVIEWED.add((e["flow"], str(e["version"])))
+    REVIEWED.update(review_status.reviewed(review_status.parse((ROOT / "review" / "status.yaml").read_bytes())))
+
+
+def is_reviewed(fid: str, version: str) -> bool:
+    """review/status.yaml has a review of this version's exact content (its sha256), as the check asks to switch it on."""
+    return (f"brain/{fid}", version, sha256((ROOT / "brain" / fid / f"{version}.json").read_bytes())) in REVIEWED
 
 
 FEAT={'step-outputs':'give a step the results of earlier steps','subflow-call':'use another flow as a step','routes':'follow different paths depending on a step’s result','step-report':'pass a step’s result name back to the flow','orchestrator-asks':'send a flow’s questions to the Orchestrator','calls-and-fill':'put earlier results into a question','hash-lock':'tie an approval to the exact text approved','open-wait':'wait for an answer with no deadline'}
@@ -194,7 +198,7 @@ def build(fid,d):
     need=[FEAT.get(n,n) for n in p.get('tamma:needsEngine') or []]
     if need: on+=' This version needs an app that can: '+'; '.join(need)+'.'
     uses=list((d['requires'].get('flows') or {})); usedby=[i for i,z in sorted(ALL.items()) if fid in (z['requires'].get('flows') or {})]
-    status='Reviewed by a second model.' if (f'brain/{fid}',version) in REVIEWED else 'No second-model review is recorded for this version.'
+    status='Reviewed by a second model.' if is_reviewed(fid,version) else 'No second-model review is recorded for this version.'
     facts=[('Version',E(version)),('Steps',len(S)),('Status',status),('Switched on',on)]
     if uses: facts.append(('Shared flows it uses',', '.join(E(name_of(u)) for u in uses)))
     if usedby: facts.append(('Used by',', '.join(E(name_of(u)) for u in usedby)))
