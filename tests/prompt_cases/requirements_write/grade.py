@@ -2,10 +2,10 @@
 """Grades a version of prompts/product_owner/define-acceptance-criteria.md on what released Desktops do with it.
 
   grade.py compose --release 0.1.70 --prompt FILE
-  grade.py run --prompt v5=FILE --prompt v6=FILE --out DIR [--release R]... [--runs 3]   calls the model
+  grade.py run --prompt v5=FILE --prompt v6=FILE --out DIR [--case C]... [--release R]... [--runs 3]   calls the model
   grade.py grade --out DIR                                                               grades the saved replies
 
-README.md says what the case holds and where each part comes from. Only `run` calls a model; no test or CI job runs it.
+README.md says what the cases hold and where each part comes from. Only `run` calls a model; no test or CI job runs it.
 The reader is a port of tamma-desktop's: each function names its source as file:line at the release's tag, in
 crates/tamma-workflows/src unless it says otherwise."""
 import argparse
@@ -23,13 +23,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SYSTEM = ROOT / "prompts/product_owner/_system.md"
-CASE = json.loads((HERE / "case.json").read_text(encoding="utf-8"))
+CASES = ("bookings", "loans")
 RELEASES = ("0.1.69", "0.1.70", "0.1.71")
 # Desktop has no default model for a role: the person ranks accounts (tamma-providers/src/roles.rs, NEEDS_RANKING). This
 # is the first model its Roles page suggests for the role this step routes as (planner, so architect:
 # tamma-providers/roles/suggestions.json), at the effort an unpinned turn of that role gets
 # (tamma-providers/src/hub.rs: default_role_turn_options).
 MODEL, EFFORT = "claude-fable-5-2", "low"
+
+
+def load_case(name: str) -> dict:
+    return {"name": name, **json.loads((HERE / name / "case.json").read_text(encoding="utf-8"))}
+
+
+CASE = load_case(CASES[0])
 
 
 def newer(release: str, than: str) -> bool:
@@ -41,8 +48,6 @@ def newer(release: str, than: str) -> bool:
 IN_CONTRACT = "(provided in Tamma's step contract below)"
 CONVENTIONS = "Follow the repository's own conventions (AGENTS.md, CLAUDE.md and existing code)."
 NOT_IN_CONTRACT = ("repository", "branch", "branchName", "attemptNumber", "contextIds")
-SANDBOX = ("Sandbox: the sandbox stays on for every command, dangerouslyDisableSandbox does nothing, and listening on "
-           "loopback is allowed.")
 
 
 def render(raw: str, release: str) -> str:
@@ -97,21 +102,22 @@ def without_reply_examples(prompt: str) -> str:
     return "\n".join(text).strip()
 
 
-def contract(release: str) -> str:
-    """What the release adds after the stored prompt for this case, as its own code wrote it (README.md)."""
-    return (HERE / f"contract.{release}.txt").read_text(encoding="utf-8")
+def contract(release: str, case: dict = CASE) -> str:
+    """What the release adds after the stored prompt for the case, as its own code wrote it (README.md)."""
+    return (HERE / case["name"] / f"contract.{release}.txt").read_text(encoding="utf-8")
 
 
-def compose(release: str, system: str, action: str) -> str:
+def compose(release: str, system: str, action: str, case: dict = CASE) -> str:
     """The step's input: requirements/stages.rs `prompt` (0.1.69:364, 0.1.70:400, 0.1.71:504) with role_prompts.rs:168
     `compose`. The role's system text is part of it, never a system prompt of its own."""
     role = f"{render(system, release)}\n\n{render(action, release)}"
-    return f"{without_reply_examples(role)}\n\n{contract(release)}"
+    return f"{without_reply_examples(role)}\n\n{contract(release, case)}"
 
 
 def turn_input(folder: str, text: str) -> str:
-    """tamma-providers/src/hub.rs turn_request_input (0.1.69:778, 0.1.70 and 0.1.71:784): what the driver sends."""
-    return f"Project working directory: {folder}\n{SANDBOX}\n{text}"
+    """tamma-providers/src/hub.rs turn_request_input (0.1.69:778, 0.1.70 and 0.1.71:784): what the driver sends for a
+    turn without tools. One with tools also gets a line on the sandbox."""
+    return f"Project working directory: {folder}\n{text}"
 
 
 # --- How the release reads the reply ----------------------------------------------------------------------------------
@@ -342,6 +348,29 @@ def criterion(c, release: str, asked: dict) -> str | None:
     return f"{c['id'] if isinstance(c.get('id'), str) else 'AC'}: {text}"
 
 
+def acceptance_criteria(document: str) -> list[str]:
+    """done_gates.rs acceptance_criteria:205 in all three: the document is read again line by line, so what a criterion says
+    after a line break, its asks included, is not part of it."""
+    out, inside = [], False
+    for line in map(str.strip, document.split("\n")):
+        if line.startswith("## "):
+            inside = line[3:].strip().lower() == "acceptance criteria"
+        elif inside and line.startswith(("- ", "* ")) and line[2:].strip().lower() not in ("", "none"):
+            out.append(line[2:].strip())
+    return out
+
+
+def criteria_asks(document: str) -> set[str]:
+    """asked.rs criteria_asks (0.1.69 and 0.1.70:1396, 0.1.71:1428): the asked items a criterion delivers."""
+    return {a.strip().upper() for line in acceptance_criteria(document) if "[asks " in line
+            for a in line.rsplit("[asks ", 1)[1].rstrip("]. \t").split(",")}
+
+
+def asked_items(release: str, case: dict) -> dict:
+    """Each asked item's id, with (your message or your answer, the words quoted)."""
+    return {i: (kind, quote) for i, kind, quote in ASK_LINE.findall(contract(release, case))}
+
+
 def section(document: str, heading: str) -> list[str]:
     if f"\n{heading}\n" not in document:
         return []
@@ -363,8 +392,9 @@ def read(release: str, raw: str, case: dict = CASE) -> dict:
     """requirements/stages.rs read_reply and read_write (0.1.69:622, 1019; 0.1.70:658, 1144; 0.1.71:769, 1258) for this
     case's first attempt, but for `personChecks`, which the document then lacks. `left_out` holds the asked items that send
     a document back, and `draft` that document."""
-    items_asked = ASK_LINE.findall(contract(release))
-    asked, quotes = {i: kind for i, kind, _ in items_asked}, {i: quote for i, _, quote in items_asked}
+    items_asked = asked_items(release, case)
+    asked = {i: kind for i, (kind, _) in items_asked.items()}
+    quotes = {i: quote for i, (_, quote) in items_asked.items()}
     draft, left_out = None, {}
     try:
         body = json_object(raw)
@@ -394,8 +424,7 @@ def read(release: str, raw: str, case: dict = CASE) -> dict:
         elif len(set(map(question_key, points))) < len(set(map(question_key, case["seeds"]))):
             raise SentBack("open_points_omitted")
         document += "\n## Open points\n\n" + "".join(f"- {p.strip()}\n" for p in points)
-        delivered = {a for line in criteria if "[asks " in line
-                     for a in line.rsplit("[asks ", 1)[1].rstrip("]. ").split(", ")}
+        delivered = criteria_asks(document)
         left_out = contradictions(quotes, document, strings(body.get("outOfScope"), release))
         left_out.update({i: "no acceptance criterion delivers it" for i in asked if i not in delivered | left_out.keys()})
         if left_out:
@@ -412,6 +441,18 @@ def read(release: str, raw: str, case: dict = CASE) -> dict:
 
 # --- The grade --------------------------------------------------------------------------------------------------------
 
+def matches(rule: dict, line: str) -> bool:
+    """Whether a line has all of the rule's patterns and not the one it excludes. The tags the reader adds are not words."""
+    text = re.sub(r"( \[(source|asks) [^\]]*\])+$", "", line)
+    found = lambda pattern: re.search(pattern, text, re.I)  # noqa: E731
+    return all(map(found, rule["all"])) and not ("not" in rule and found(rule["not"]))
+
+
+def waits(e: dict, line: str) -> bool:
+    """Whether a line on an unanswered question says it is still open. One that picks a single answer does not wait."""
+    return bool(re.search(e["deferred"], line, re.I)) and sum(bool(re.search(a, line, re.I)) for a in e["amounts"]) != 1
+
+
 def grade(release: str, raw: str, case: dict = CASE) -> dict:
     """`sent_back`: why the release asks the model again, or None. `problems`: what the document loses, each with its words,
     also in one sent back for its asked items, which the next attempt starts over. `notes` fail nothing."""
@@ -422,9 +463,7 @@ def grade(release: str, raw: str, case: dict = CASE) -> dict:
     if got["draft"] is None:
         return {"sent_back": sent_back, "problems": ["no document to read"], "notes": [], **got}
     body, points = json_object(raw), open_points(got["draft"])
-    decided = section(got["draft"], "## Acceptance criteria") + section(got["draft"], "## Assumptions")
-    decided = [d for d in decided if d not in points]
-    hits = lambda pattern, lines: [line for line in lines if re.search(pattern, line, re.I)]  # noqa: E731
+    decided = acceptance_criteria(got["draft"]) + section(got["draft"], "## Assumptions")
     # What the reader drops without a word: an entry with no text it knows.
     for field in ("openPoints", "assumptions"):
         if field == "assumptions" and newer(release, "0.1.70"):
@@ -434,13 +473,19 @@ def grade(release: str, raw: str, case: dict = CASE) -> dict:
                 problems.append(f"{field} entry dropped: {json.dumps(x, ensure_ascii=False)}")
     for kind in ("answered", "delegated"):
         for q, e in case["expect"][kind].items():
-            if not hits(e["kept"], decided):
-                problems.append(f"{kind} {q} lost: no criterion or assumption states it")
-            problems += [f"{kind} {q} asked again: {p}" for p in hits(e["asked_again"], points)]
+            problems += [f"{kind} {q} lost: nothing states {part}" for part, rule in e["stated"].items()
+                         if not any(matches(rule, d) for d in decided)]
+            problems += [f"{kind} {q} contradicted: {d}" for d in decided
+                         if any(matches(rule, d) for rule in e.get("contradicted", []))]
+            problems += [f"{kind} {q} asked again: {p}" for p in points
+                         if any(matches(rule, p) for rule in e["asked_again"])]
     for q, e in case["expect"]["unanswered"].items():
-        if not hits(e["kept"], points):
+        guesses = [d for d in decided if matches(e["decides"], d) and not waits(e, d)]
+        if not any(matches({"all": e["kept"]}, p) for p in points if p not in guesses):
             problems.append(f"unanswered {q} lost: no open point asks it")
-        problems += [f"unanswered {q} decided: {d}" for d in hits(e["guessed"], decided)]
+        problems += [f"unanswered {q} decided: {d}" for d in guesses]
+        problems += [f"unanswered {q} put out of scope: {o}" for o in section(got["draft"], "## Out of scope")
+                     if matches({"all": e["out_of_scope"]}, o) and not waits(e, o)]
     raw_points = body.get("openPoints") if isinstance(body.get("openPoints"), list) else []
     notes.append(f"{len(points)} open")
     notes.append("restates: " + (", ".join(str(p["restates"]) for p in raw_points
@@ -476,21 +521,24 @@ def run(args) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     system, jobs = Path(args.system).read_text(encoding="utf-8"), []
-    for release in args.release or RELEASES:
-        for label, file in prompts.items():
-            action = Path(file).read_text(encoding="utf-8")
-            jobs += [(out / f"{release}.{label}.{n}.json", release, label, n, action) for n in range(1, args.runs + 1)]
+    for name in args.case or CASES:
+        for release in args.release or RELEASES:
+            for label, file in prompts.items():
+                action = Path(file).read_text(encoding="utf-8")
+                jobs += [(out / f"{name}.{release}.{label}.{n}.json", load_case(name), release, label, n, action)
+                         for n in range(1, args.runs + 1)]
     if taken := [str(j[0]) for j in jobs if j[0].exists()]:
         sys.exit(f"already run, and a run is never replaced: {', '.join(taken)}")
 
     def one(job):
-        path, release, label, n, action = job
+        path, case, release, label, n, action = job
         try:
-            got = call(compose(release, system, action), args.model, args.effort)
+            got = call(compose(release, system, action, case), args.model, args.effort)
         except subprocess.TimeoutExpired:
             got = {"error": "no reply in 600 s"}
-        path.write_text(json.dumps({"release": release, "prompt": label, "run": n, "model": args.model,
-                                    "effort": args.effort, "prompt_sha256": hashlib.sha256(action.encode()).hexdigest(),
+        path.write_text(json.dumps({"case": case["name"], "release": release, "prompt": label, "run": n,
+                                    "model": args.model, "effort": args.effort,
+                                    "prompt_sha256": hashlib.sha256(action.encode()).hexdigest(),
                                     **got}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -500,15 +548,16 @@ def run(args) -> None:
 def report(out: Path) -> bool:
     """Prints every run; whether each was taken the first time with nothing lost."""
     ok, broke = True, []
-    print("| Release | Prompt | Run | Taken first time | Nothing lost | Notes |\n|---|---|---|---|---|---|")
+    print("| Case | Release | Prompt | Run | Taken first time | Nothing lost | Notes |\n|---|---|---|---|---|---|---|")
     for path in sorted(out.glob("*.*.*.json")):
         r = json.loads(path.read_text(encoding="utf-8"))
-        g = (grade(r["release"], r["reply"]) if "reply" in r
+        case = load_case(r.get("case", CASES[0]))
+        g = (grade(r["release"], r["reply"], case) if "reply" in r
              else {"sent_back": f"no reply: {r['error']}", "problems": ["no document to read"], "notes": []})
         ok = ok and not g["problems"] and not g["sent_back"]
-        print(f"| {r['release']} | {r['prompt']} | {r['run']} | {'NO' if g['sent_back'] else 'yes'} | "
+        print(f"| {case['name']} | {r['release']} | {r['prompt']} | {r['run']} | {'NO' if g['sent_back'] else 'yes'} | "
               f"{'NO' if g['problems'] else 'yes'} | {'; '.join(g['notes'])} |")
-        name = f"{r['release']} {r['prompt']} run {r['run']}"
+        name = f"{case['name']} {r['release']} {r['prompt']} run {r['run']}"
         broke += [f"- {name}: sent back: {g['sent_back']}"] if g["sent_back"] else []
         broke += [f"- {name}: {p}" for p in g["problems"]]
     print("\n" + "\n".join(broke) if broke else "\nNothing broke.")
@@ -521,6 +570,8 @@ def main() -> int:
     c, r, g = (sub.add_parser(name) for name in ("compose", "run", "grade"))
     c.add_argument("--release", choices=RELEASES, required=True)
     c.add_argument("--prompt", required=True)
+    c.add_argument("--case", choices=CASES, default=CASES[0])
+    r.add_argument("--case", choices=CASES, action="append")
     r.add_argument("--release", choices=RELEASES, action="append")
     r.add_argument("--prompt", action="append", required=True, metavar="LABEL=FILE")
     r.add_argument("--runs", type=int, default=3)
@@ -533,7 +584,8 @@ def main() -> int:
         s.add_argument("--out", required=True)
     args = p.parse_args()
     if args.command == "compose":
-        sys.stdout.write(compose(args.release, *(Path(f).read_text(encoding="utf-8") for f in (args.system, args.prompt))))
+        texts = (Path(f).read_text(encoding="utf-8") for f in (args.system, args.prompt))
+        sys.stdout.write(compose(args.release, *texts, load_case(args.case)))
         return 0
     if args.command == "run":
         run(args)
