@@ -78,6 +78,18 @@ class ToolAvailability(Contract, unittest.TestCase):
                         "find_way: also hands on install"):
             self.assertIn(problem, found)
 
+    def test_the_shared_cases_hold_for_the_version_before_too(self):
+        """cases.json is for every version of the flow. What only 1.0.1 takes is in its own fixture and not used here."""
+        spec = load(self.FLOW, "1.0.0")[1]
+        shared = cases(self.FLOW, "1.0.0")
+        self.assertEqual(len(cases(self.FLOW)) - len(shared), 6)
+        declared = {s["stage_id"]: set(s.get("output", {}).get("report", {})) for s in spec["stages"]}
+        for name, stubs in shared.items():
+            self.assertEqual(follow(spec, stubs)[0], name.rsplit(" ends as ", 1)[1], name)
+            for stage, entry in stubs.items():
+                for e in entry if isinstance(entry, list) else [entry]:
+                    self.assertLessEqual(set(e.get("receipt", {}).get("report", {})), declared[stage], name)
+
     def test_the_question_shows_the_install_fields_as_what_the_step_found(self):
         wrote = {"install_tool": "exampletool", "install_how": "pkg add exampletool", "install_from": "SETUP.md:12"}
         text = FILLED.sub(lambda m: wrote[m[1]], self.stages["ask_person"]["human_approval_question"]["fill"])

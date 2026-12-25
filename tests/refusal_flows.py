@@ -28,11 +28,15 @@ def load(flow, version=None):
     return doc, doc["customProperties"]["tamma:catalogSpec"]
 
 
-def cases(flow):
-    """The newest version's own cases, else the flow's."""
-    folder = ROOT / "expected/brain" / flow
-    own = folder / "cases" / f"{newest(flow)}.json"
-    return json.loads((own if own.exists() else folder / "cases.json").read_text("utf-8"))
+def cases(flow, version=None):
+    """The flow's cases, which hold for every version of it, and those only this version (its newest) can take: they set
+    reply fields an older one does not declare, so they are in fixtures/<flow>-<version>-cases.json. They cannot be in
+    expected/brain/<flow>/cases/: the runner records nothing for a flow only others start, so the check refuses a file there."""
+    found = json.loads((ROOT / "expected/brain" / flow / "cases.json").read_text("utf-8"))
+    own = ROOT / "tests/fixtures" / f"{flow}-{version or newest(flow)}-cases.json"
+    more = json.loads(own.read_text("utf-8")) if own.exists() else {}
+    assert not found.keys() & more.keys(), "a case is in both files"
+    return {**found, **more}
 
 
 def ruled(output, report):
