@@ -616,7 +616,7 @@ These rules hold for every Brain version (`tools/client_rules.py`), because of w
   without a `human_approval_action` asks a question and is not concerned.
 - **A refusal's name.** On any gate, a choice that routes `next` is not named `reject`, `no`, `cancel`, `abort`, `stop`,
   `edit`, `change`, `deny`, `ask-later` or `ask_later`, in any letter case. Desktop up to 0.1.73 ignores `approves` and
-  takes such an answer for a refusal, which needs no verified plan.
+  takes such an answer for a refusal, which needs no verified plan. Give such a choice another id.
 - **What a step's `output` declares.** Desktop refuses a step before it runs when its fields break these:
   - Each field of `output.local` has `max_chars` (1 to 10,000), `max_items` (1 to 100) or both. Do not use `sections` or
     `documents`: no client supports them.

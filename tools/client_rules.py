@@ -60,7 +60,7 @@ def gate_problems(stage: dict) -> list[str]:
         name = f"choice {c}" if _plain(c) else "a choice"
         if c.lower() in REFUSALS:
             out.append(f"choice {c} routes next on a gate, and Desktop up to 0.1.73 takes an answer of that name for a "
-                       "refusal, which needs no verified plan: give it another id, or send it on with a goto")
+                       "refusal, which needs no verified plan: give it another id")
         elif c not in YES and not _no_action(action):
             out.append(f"{name} routes next on a gate that names a human_approval_action, so a client takes it as the "
                        f"approval: only {', '.join(sorted(YES))} may; send another choice on with a goto")
