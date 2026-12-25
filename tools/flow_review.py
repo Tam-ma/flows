@@ -880,6 +880,7 @@ def build_lite_entry(
             "proof_kind": "acceptance_checks" if st.get("acceptance_checks") else "receipt",
             "brief": (st.get("template") or "").strip().splitlines()[0][:240] if st.get("template") else st.get("title", ""),
         }
+        st_obj.update({k: st[k] for k in _PATH_KEYS if k in st})
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
 
@@ -902,6 +903,7 @@ def build_lite_entry(
         "pools": ["desktop"],
         "limits": wf.get("limits") or {},
         "gates": wf.get("gates") or {},
+        "has_paths": True,
         "human_gates": human_gates,
         "declared_ai_roles": sorted(declared_ai_roles),
         "stages": stages_out,
@@ -1230,6 +1232,7 @@ def build_full_entry_from_catalog_spec(
             "proof_kind": st.get("proof_kind") or "document",
             "brief": st.get("brief") or st.get("title") or "",
         }
+        st_obj.update({k: st[k] for k in _PATH_KEYS if k in st})
         st_obj["action_keys"] = _collect_stage_actions(st_obj, matrix)
         stages_out.append(st_obj)
 
@@ -1254,6 +1257,8 @@ def build_full_entry_from_catalog_spec(
         "trace_file": trace_file,
         "pools": pools,
         "limits": limits,
+        "loops": spec.get("loops") or {},
+        "has_paths": True,
         "gates": {},
         "human_gates": human_gates,
         "declared_ai_roles": sorted(declared_ai_roles),
@@ -1922,6 +1927,61 @@ def _level_badge_class(level: int) -> str:
     return "lvl-low"
 
 
+_PATH_WORDS = {"complete": "the run completes", "escalate": "escalates", "halt": "halts", "retry": "retries",
+               "ask": "asks the person"}
+# Route keys that are not how a step ends well: a step with only these still goes on when it is done.
+_NOT_DONE = frozenset({"failed", "denied", "hash_changed", "nothing_to_do"})
+_PATH_KEYS = ("routes", "choices", "on_pass", "on_fail", "on_revise", "on_exhausted", "max_retries")
+
+
+def _path(route: Any, next_id: str | None, loops: dict) -> str:
+    """One route of a flow file in words. A route this does not know is shown as written."""
+    if route == "next":
+        return f"next ({next_id})" if next_id else "the run completes"
+    if isinstance(route, str):
+        return _PATH_WORDS.get(route, route)
+    if not isinstance(route, dict):
+        return json.dumps(route)
+    if "goto" in route:
+        loop = route.get("loop")
+        if not loop:
+            return str(route["goto"])
+        most = (loops.get(loop) or {}).get("max")
+        out = f"back to {route['goto']}" + (f", at most {most} times" if most else "") + f" ({loop})"
+        return out + (f"; then {_path(route['else'], next_id, loops)}" if "else" in route else "")
+    if "end" in route:
+        return f"ends {route['end']}"
+    ask = route.get("ask")
+    if isinstance(ask, dict):
+        who = "asks, the Orchestrator may answer" if ask.get("answers") == "orchestrator" else "asks the person"
+        choices = " \u00b7 ".join(f"{k}: {_path(v, next_id, loops)}" for k, v in (ask.get("choices") or {}).items())
+        return f"{who} [{choices}]" if choices else who
+    return json.dumps(route)
+
+
+def stage_paths(stage: dict, next_id: str | None, loops: dict) -> list[str]:
+    """Where a stage goes, one line for each answer, choice or end of it."""
+    out = []
+    if any(k in stage for k in ("on_pass", "on_fail", "on_revise", "on_exhausted")):
+        for key, label in (("on_pass", "pass"), ("on_fail", "fail"), ("on_revise", "revise"), ("on_exhausted", "retries used up")):
+            if key in stage:
+                line = f"{label}: {_path(stage[key], next_id, loops)}"
+                if key == "on_fail" and stage[key] == "retry" and stage.get("max_retries") is not None:
+                    line += f" (at most {stage['max_retries']} times)"
+                out.append(line)
+        return out
+    routes = stage.get("routes") or {}
+    labels = stage.get("choices") or {}
+    if stage.get("kind") == "gate":
+        answers = list(labels) or ["approve"]
+        for c in answers:
+            out.append(f"{labels.get(c, c)}: {_path(routes.get(c, 'next'), next_id, loops)}")
+        return out + [f"{k}: {_path(v, next_id, loops)}" for k, v in routes.items() if k not in answers]
+    if not set(routes) - _NOT_DONE:
+        out.append(f"done: {_path('next', next_id, loops)}")
+    return out + [f"{k}: {_path(v, next_id, loops)}" for k, v in routes.items()]
+
+
 def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]) -> str:
     tier = entry["tier"]
     def_id = entry["definition_id"]
@@ -1942,7 +2002,15 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
     sorted_actions = sorted(tier_actions.values(), key=lambda x: (-x["level"], x["key"]))
 
     stage_rows = []
-    for st in entry["stages"]:
+    loops = entry.get("loops") or {}
+    # A recording of a flow in engine code has the stages it visited, not the flow's routes.
+    has_paths = bool(entry.get("has_paths"))
+    for i, st in enumerate(entry["stages"]):
+        next_id = entry["stages"][i + 1]["stage_id"] if i + 1 < len(entry["stages"]) else None
+        paths_html = (
+            "<br>".join(esc(line) for line in stage_paths(st, next_id, loops))
+            if has_paths else '<span class="muted small">set in engine code</span>'
+        )
         role_html = f'<span class="pill role">{esc(st["role"])}</span>'
         if st.get("skill"):
             role_html += f' <span class="pill skill">+{esc(st["skill"])}</span>'
@@ -1960,6 +2028,7 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
             f"<td><code>{esc(st['stage_id'])}</code></td>"
             f'<td>{role_html}<div class="muted small">{esc(turn_tag)} · {esc(st.get("proof_kind") or "receipt")}</div></td>'
             f"<td>{esc(st.get('brief') or st.get('title') or '')}{gate_html}</td>"
+            f"<td>{paths_html}</td>"
             "</tr>"
         )
 
@@ -2082,7 +2151,7 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         "</div>"
         f'<p class="tier-desc">{esc(entry.get("description") or entry.get("title") or "")}</p>'
         f'<div class="meta-line"><strong>Stages ({len(entry["stages"])}):</strong> · <strong>Ends:</strong> {esc(ends_str)}</div>'
-        '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th></tr></thead>'
+        '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th><th>Where it goes</th></tr></thead>'
         f'<tbody>{"".join(stage_rows)}</tbody></table></div>'
         f'<div class="sub-block"><strong>Human approval gates:</strong><ul class="gate-list">{gates_html}</ul></div>'
         f'<div class="sub-block"><strong>Action keys &amp; shipped levels:</strong><div class="pill-row">{action_pills}</div></div>'

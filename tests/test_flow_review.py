@@ -661,6 +661,49 @@ class DryRuns(unittest.TestCase):
         self.assertFalse("secret-flow" in page, "text from an edited trace reached the page")
 
 
+class Paths(unittest.TestCase):
+    """A page shows where each stage goes: every answer, choice and loop, not only the list of stages."""
+
+    LOOPS = {"rounds": {"max": 2}}
+    CHECK = {"stage_id": "check", "kind": "work", "routes": {
+        "yes": "next", "no": {"goto": "draft", "loop": "rounds", "else": {"ask": {"choices": {
+            "retry": {"goto": "draft"}, "stop": {"end": "declined"}}}}},
+        "failed": {"ask": {"answers": "orchestrator", "choices": {"abort": "escalate"}}}}}
+
+    def test_every_answer_of_a_step_says_where_it_goes(self) -> None:
+        self.assertEqual(FRP.stage_paths(self.CHECK, "store", self.LOOPS), [
+            "yes: next (store)",
+            "no: back to draft, at most 2 times (rounds); then asks the person [retry: draft · stop: ends declined]",
+            "failed: asks, the Orchestrator may answer [abort: escalates]",
+        ])
+
+    def test_a_step_without_routes_goes_on_and_a_gate_names_its_choices(self) -> None:
+        self.assertEqual(FRP.stage_paths({"kind": "work"}, "store", {}), ["done: next (store)"])
+        self.assertEqual(FRP.stage_paths({"kind": "work", "routes": {"failed": "halt"}}, None, {}),
+                         ["done: the run completes", "failed: halts"])
+        gate = {"kind": "gate", "choices": {"approve": "Accept it", "reject": "Send back"},
+                "routes": {"approve": "next", "reject": {"goto": "draft"}}}
+        self.assertEqual(FRP.stage_paths(gate, "store", {}), ["Accept it: next (store)", "Send back: draft"])
+
+    def test_a_lite_stage_says_where_pass_fail_and_revise_go(self) -> None:
+        stage = {"kind": "review", "on_pass": {"goto": "push"}, "on_fail": "retry", "on_revise": {"goto": "implement"},
+                 "on_exhausted": "escalate", "max_retries": 1}
+        self.assertEqual(FRP.stage_paths(stage, "push", {}), [
+            "pass: push", "fail: retries (at most 1 times)", "revise: implement", "retries used up: escalates"])
+
+    def test_the_page_shows_the_paths_escaped(self) -> None:
+        doc = _catalog_brain_doc()
+        spec = doc["customProperties"]["tamma:catalogSpec"]
+        spec["stages"][0]["routes"] = {"<no>": {"goto": "store_y"}}
+        job = {"job_id": "y", "title": "Y", "area": "code_and_test", "implemented_tiers": ["full"],
+               "full_id": "flow-y", "pool": "Both", "reach": ["O"]}
+        entry = FRP.build_full_entry_from_catalog_spec(job, doc, ["desktop"], "abc1234", {})
+        html = FRP._render_tier_column(entry, {})
+        self.assertIn("Where it goes", html)
+        self.assertIn("&lt;no&gt;: store_y", html)
+        self.assertNotIn("<no>", html)
+
+
 class WithDesktop(unittest.TestCase):
     def setUp(self) -> None:
         shared = _shared()
