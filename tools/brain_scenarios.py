@@ -30,6 +30,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
@@ -87,8 +89,15 @@ def gateway_call_types(catalog_json: str) -> set[str]:
 def fetch(repository: str, commit: str, path: str) -> str:
     """A file of a public product repository at a commit. Never a clone: nothing local is changed."""
     url = f"https://raw.githubusercontent.com/{repository}/{commit}/{path}"
-    with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (a fixed https host)
-        return r.read().decode("utf-8")
+    for wait_seconds in (2, 8, 20, None):  # the host answers 503 or 429 when busy
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (a fixed https host)
+                return r.read().decode("utf-8")
+        except urllib.error.URLError as e:  # HTTPError is one of these
+            code = getattr(e, "code", None)
+            if wait_seconds is None or (code is not None and code != 429 and code < 500):
+                raise
+            time.sleep(wait_seconds)
 
 
 def known_calls(layout: dict, read=fetch) -> set[str]:

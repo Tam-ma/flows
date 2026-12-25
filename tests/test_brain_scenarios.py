@@ -735,5 +735,34 @@ class StepFindings(unittest.TestCase):
         self.assertEqual(len(b.step_findings(events, "x", "1.0.0", {})), 1, "without the placeholder it gets nothing")
 
 
+class Fetch(unittest.TestCase):
+    """The raw file host answers 503 now and then; one such answer must not fail a whole CI run."""
+
+    def open(self, *answers):
+        opened = unittest.mock.MagicMock(side_effect=list(answers))
+        with unittest.mock.patch.object(b.urllib.request, "urlopen", opened), unittest.mock.patch("time.sleep"):
+            return opened, b.fetch("o/r", "c", "p")
+
+    def body(self, text):
+        r = unittest.mock.MagicMock()
+        r.__enter__.return_value.read.return_value = text.encode()
+        return r
+
+    def error(self, code):
+        return b.urllib.error.HTTPError("u", code, "x", {}, None)
+
+    def test_a_busy_host_is_asked_again(self):
+        opened, got = self.open(self.error(503), b.urllib.error.URLError("reset"), self.body("ok"))
+        self.assertEqual((got, opened.call_count), ("ok", 3))
+
+    def test_it_gives_up_after_four_tries(self):
+        with self.assertRaises(b.urllib.error.HTTPError):
+            self.open(*[self.error(503)] * 5)
+
+    def test_a_missing_file_fails_at_once(self):
+        with self.assertRaises(b.urllib.error.HTTPError):
+            self.open(self.error(404), self.body("never"))
+
+
 if __name__ == "__main__":
     unittest.main()
