@@ -835,7 +835,7 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 ## Reviewing the catalog in Lawh
 
 `tools/flow_review.py` builds the owner's review of the flow catalog: one section and one decision per job,
-with each job's Local, Lite and Full definitions side by side. It reads the catalog, the action matrix and the
+with each job's Local, Lite and Full definitions side by side. Each stage shows where it goes: every answer, choice and loop (not for flows that are in engine code). It reads the catalog, the action matrix and the
 17 Local definitions from a clone of Tam-ma/tamma-desktop, and the Brain, Lite and `expected/brain/` files from
 this repository at `HEAD` (`--flows-repo` and `--flows-ref` change that). It needs Python 3.11+, or 3.10 with
 `tomli`.
