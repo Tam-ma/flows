@@ -2053,13 +2053,18 @@ def _nested(route: Any, via: str, loops: dict) -> list[tuple[str, str]]:
     return out
 
 
-def _asked(route: dict, stage_id: str, next_id: str | None) -> str:
+def _asked(route: dict, stage_id: str, next_id: str | None, may: list | None = None) -> str:
     """An ask in a box: each choice, and where it goes when that is another step."""
     shown = []
     for choice, then in (route["ask"].get("choices") or {}).items():
         target = str(then["goto"]) if isinstance(then, dict) and "goto" in then else next_id if then == "next" else None
         shown.append(f"{choice}\u2192{target}" if target and target != stage_id else str(choice))
-    return f"asks ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
+    # `may`: the choices Brain lets the Orchestrator pick, when the caller worked them out (routes.py).
+    if may is None and route["ask"].get("answers") == "orchestrator":
+        who = "you, the Orchestrator may answer"
+    else:
+        who = "you" + (f", the Orchestrator may pick {', '.join(may)}" if may else "")
+    return f"asks {who} ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
 
 
 def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
@@ -2071,6 +2076,7 @@ def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | Non
     """
     arrows, notes = [], []
     sid = stage.get("stage_id")
+    may = stage.get("orchestrator_may") or {}
     words = _LITE_WORDS if any(k in stage for k, _ in _LITE_KEYS) else _PATH_WORDS
     if stage.get("only_on_fail"):
         notes.append("undo step: only after a failure")
@@ -2094,12 +2100,12 @@ def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | Non
             then = route.get("else")
             if then is not None:
                 after = f"{label} after {most}" if most else f"{label} at its limit"
-                said = (_asked(then, sid, next_id) if isinstance(then, dict) and isinstance(then.get("ask"), dict)
+                said = (_asked(then, sid, next_id, may.get(label)) if isinstance(then, dict) and isinstance(then.get("ask"), dict)
                         else _path(then, next_id, loops, end, words))
                 notes.append(f"{after}: {said}")
                 extra(then, after)
         elif isinstance(route, dict) and isinstance(route.get("ask"), dict):
-            notes.append(f"{label}: {_asked(route, sid, next_id)}")
+            notes.append(f"{label}: {_asked(route, sid, next_id, may.get(label))}")
             extra(route, label)
         else:
             notes.append(f"{label}: {_path(route, next_id, loops, end, words)}")
@@ -2215,7 +2221,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
                    f'stroke="currentColor"{border}/>')
         out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
-        who = "you decide" if gate else str(st.get("role") or "")
+        who = "approval: always you, today" if gate else str(st.get("role") or "")
         out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
         for n, note in enumerate(notes[i]):
             out.append(text(x + 10, top + 30 + _LINE_H * (n + 1), note, cls=' opacity="0.8"'))
