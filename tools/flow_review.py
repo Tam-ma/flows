@@ -2069,7 +2069,7 @@ def _asked(route: dict, stage_id: str, next_id: str | None, may: list | None = N
 
 # A note of a drawn flow (review/drawn) that starts with one of these is for the owner: the diagram and the page show it.
 # The other notes are for who checks the drawing against the engine.
-TOLD = ("Bug:", "In the app:", "Note:")
+TOLD = ("Bug:", "In the app:", "Known problem, being fixed:", "Note:")
 
 
 def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
@@ -2227,7 +2227,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
                    f'stroke="currentColor"{border}/>')
         out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
-        who = (str(st.get("role") or "") if not gate else "approval: you; sometimes the Orchestrator"
+        who = (str(st.get("role") or "") if not gate else "approval: you (known problem, see below)"
                if st.get("orchestrator_can_today") else "approval: always you, today")
         out.append(text(x + 10, top + 29, who, cls=' opacity="0.65"'))
         for n, note in enumerate(notes[i]):

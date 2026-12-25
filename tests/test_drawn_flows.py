@@ -78,7 +78,7 @@ class DrawnFlows(unittest.TestCase):
         """A note that starts like one of these says what really happens to a person, so the owner has to see it."""
         review, found = _flow_review(), 0
         starts = review.TOLD
-        self.assertEqual(starts, ("Bug:", "In the app:", "Note:"))
+        self.assertEqual(starts, ("Bug:", "In the app:", "Known problem, being fixed:", "Note:"))
         for path, flow in self.flows.items():
             with self.subTest(f"{path.parent.name}/{path.stem}"):
                 svg = ElementTree.fromstring(review.flow_svg(flow["stages"], flow["loops"]))
@@ -95,14 +95,14 @@ class DrawnFlows(unittest.TestCase):
         self.assertIn("approval: always you, today", review.flow_svg([gate], {}))
         can = review.flow_svg([{**gate, "orchestrator_can_today": True}], {})
         self.assertNotIn("always you", can)
-        self.assertIn("approval: you; sometimes the Orchestrator", can)
+        self.assertIn("approval: you (known problem, see below)", can)
         for path, flow in self.flows.items():
             for stage in flow["stages"]:
                 if "orchestrator_can_today" in stage:
                     with self.subTest(f"{path.parent.name}/{path.stem}: {stage['stage_id']}"):
                         self.assertIs(stage["orchestrator_can_today"], True)
                         self.assertEqual(stage["kind"], "gate")
-                        self.assertTrue(any(n.startswith("In the app:") for n in stage["notes"]), "say when")
+                        self.assertTrue(any(n.startswith("Known problem, being fixed:") for n in stage["notes"]), "say when")
 
     def test_every_path_is_explicit(self):
         """A stage or choice without a route of its own would go to the next stage without a word."""

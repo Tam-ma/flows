@@ -319,8 +319,9 @@ def orchestrator_may(spec: dict) -> dict:
 # Read in Brain and Desktop (2026-12-25): every approval wait takes only the person's answer, whatever the dial.
 WHO_APPROVES = ("Who answers: always you, today. The rule that the Orchestrator may answer when your dial allows it "
                 "is not built yet.")
-# The app's own debugging and coding runs are the exception (tamma-desktop a1ae94bd, requirements/mod.rs:86-100).
-WHO_APPROVES_TOO = "Who answers, today: you. On a run that the Orchestrator started, the Orchestrator may answer too."
+# The app's own debugging and coding runs are the exception, which is not intended (tamma-desktop a1ae94bd, requirements/mod.rs:86-100).
+WHO_APPROVES_TOO = ("Who answers: you. Known problem, being fixed: on a run that the Orchestrator started, today’s app lets the "
+                    "Orchestrator answer too.")
 
 
 def correction(fid: str) -> str:
@@ -354,8 +355,8 @@ HOW_DRAWN = ("<p><b>How to read it.</b> Down the middle: the run goes on. Solid 
              "with the same words. <i>completed</i>: the run is done. <i>escalated</i>: it stops and hands over to a person. "
              "<i>halted</i>: it was stopped or ran out of time. <i>not_delivered</i>: nothing was committed or applied, for "
              "example because you said no. <b>asks you</b>: only you answer, unless it says the Orchestrator may pick a "
-             "choice; a line that starts with <b>In the app</b> says what is different in today’s app. On a phone, swipe the "
-             "diagram sideways to see the other lines, or tap it to see it whole.</p>")
+             "choice; a line that starts with <b>In the app</b> says what is different in today’s app, and <b>Known problem, being "
+             "fixed</b> what today’s app does wrong. On a phone, swipe the diagram sideways to see the other lines, or tap it to see it whole.</p>")
 
 
 def diagram(spec: dict) -> str:

@@ -125,7 +125,7 @@ class DrawnPagesTest(unittest.TestCase):
                 for note in (n for s in d["stages"] for n in s.get("notes", ()) if n.startswith(flow_pages.TOLD)):
                     found.add(note.split(":")[0])
                     self.assertIn(f"<li>{flow_pages.E(note)}</li>", text)
-        self.assertEqual(found, {"Bug", "In the app", "Note"})
+        self.assertEqual(found, {"Bug", "In the app", "Known problem, being fixed", "Note"})
 
     def test_the_legend_explains_every_way_a_run_ends(self):
         ends = set()
@@ -140,6 +140,19 @@ class DrawnPagesTest(unittest.TestCase):
         self.assertIn("not_delivered", ends)
         for end in ends:
             self.assertIn(f"<i>{end}</i>:", flow_pages.HOW_DRAWN)
+
+    def test_what_the_app_does_wrong_today_is_not_told_as_design(self):
+        """Both are being fixed in the app: any answer from the Orchestrator, and a stuck review that takes no answer."""
+        self.assertIn("Known problem, being fixed:", flow_pages.WHO_APPROVES_TOO)
+        self.assertIn("<b>Known problem, being fixed</b>", flow_pages.HOW_DRAWN)
+        said = {"with any choice": 0, "refuses every answer": 0}
+        for fid, versions in self.drawn.items():
+            for note in (n for d in versions.values() for s in d["stages"] for n in s.get("notes", ()) if n.startswith(flow_pages.TOLD)):
+                for words in said:
+                    if words in note:
+                        said[words] += 1
+                        self.assertTrue(note.startswith("Known problem, being fixed:"), f"{fid}: {note}")
+        self.assertTrue(all(said.values()), said)
 
     def test_a_triage_says_which_label_each_ending_leaves(self):
         page = self.pages["desktop-triage"]
