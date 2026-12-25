@@ -52,6 +52,8 @@ week CI runs everything with --all.
    copy of tamma's table; the product check compares the copy with tamma's catalogs.
 10. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
    its pin, and each prompt it covers matches it (contracts/tamma/).
+11. Client rules (tools/client_rules.py): on a gate that names a human_approval_action only a yes routes next, and a
+   step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main, and at Brain's next for the versions checked there. Review
@@ -84,6 +86,7 @@ import approvals  # noqa: E402
 import brain_tools  # noqa: E402
 import bump  # noqa: E402
 import call_engines  # noqa: E402
+import client_rules  # noqa: E402
 import step_outputs  # noqa: E402
 import brain_scenarios  # noqa: E402
 import cases  # noqa: E402
@@ -193,7 +196,7 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
             + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
-            + procedure_steps.problems(base, head) + cases.problems(head))
+            + procedure_steps.problems(base, head) + cases.problems(head) + client_rules.problems(head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -418,7 +421,7 @@ CHECKER = ("flows.json", features.REGISTRY, ".github/workflows/check.yml", "tool
            "review/step-reads.json", features.REQUIRED, "tools/review_status.py", "tools/prompts.py", "tools/reply_fields.py",
            "tools/bump.py", "tools/action_keys.py", action_keys.FILE, action_keys.COPY, "tools/steps.py",
            "tools/brain_tools.py", brain_tools.FILE, brain_tools.COPY, "tools/stage_fields.py", stage_fields.FILE,
-           "tools/call_engines.py", call_engines.FILE,
+           "tools/call_engines.py", call_engines.FILE, "tools/client_rules.py",
            "tools/procedure_steps.py", procedure_steps.FILE, "tools/walk.py",
            "tools/known_findings.py", known_findings.FILE)
 
