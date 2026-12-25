@@ -2031,18 +2031,55 @@ def stage_paths(stage: dict, next_id: str | None, loops: dict, end: str | None =
     return out
 
 
-_BOX_W, _LABEL_W, _LANE_W, _LINE_H, _GAP = 300, 280, 14, 15, 28
+_BOX_W, _LANE_W, _LINE_H, _GAP = 300, 14, 15, 28
+
+
+_CHAR_W, _NOTE_CHARS, _LABEL_CHARS = 6.7, 43, 62
+
+
+def _nested(route: Any, via: str, loops: dict) -> list[tuple[str, str]]:
+    """(how one gets there, target) for each jump inside an ask's choices or after a loop's limit."""
+    out = []
+    if isinstance(route, dict) and isinstance(route.get("ask"), dict):
+        for choice, then in (route["ask"].get("choices") or {}).items():
+            if isinstance(then, dict) and "goto" in then:
+                out.append((f"{via}, {choice}", str(then["goto"])))
+                out += _nested(then.get("else"), f"{via}, {choice} at its limit", loops) if "else" in then else []
+            else:
+                out += _nested(then, f"{via}, {choice}", loops)
+    elif isinstance(route, dict) and "goto" in route:
+        out.append((via, str(route["goto"])))
+        out += _nested(route.get("else"), via, loops) if "else" in route else []
+    return out
+
+
+def _asked(route: dict, stage_id: str, next_id: str | None) -> str:
+    """An ask in a box: each choice, and where it goes when that is another step."""
+    shown = []
+    for choice, then in (route["ask"].get("choices") or {}).items():
+        target = str(then["goto"]) if isinstance(then, dict) and "goto" in then else next_id if then == "next" else None
+        shown.append(f"{choice}\u2192{target}" if target and target != stage_id else str(choice))
+    return f"asks ({' \u00b7 '.join(shown) or 'retry \u00b7 abort'})"
 
 
 def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | None) -> tuple[list[tuple[str, str]], list[str]]:
     """(arrows as (label, target stage id), lines for inside the box). "" is the end of the flow.
 
-    An arrow is a path to another stage. What ends, asks or retries there is a line in the box: drawn as
-    arrows, the retry and report choices of every step would hide the flow. The paths are those of
-    `stage_paths` (`_ways`).
+    The paths are those of `stage_paths` (`_ways`). Every jump to another step is named in the box or on an
+    arrow. Jumps inside an ask or after a limit are arrows too, but not those to a report step: most
+    steps offer one, and drawn they would hide the flow.
     """
     arrows, notes = [], []
+    sid = stage.get("stage_id")
     words = _LITE_WORDS if any(k in stage for k, _ in _LITE_KEYS) else _PATH_WORDS
+    if stage.get("only_on_fail"):
+        notes.append("undo step: only after a failure")
+
+    def extra(route: Any, via: str) -> None:
+        for how, target in _nested(route, via, loops):
+            if target != sid and not target.startswith("report"):
+                arrows.append((how, target))
+
     for label, route in _ways(stage):
         label = str(label)
         if stage.get("only_on_fail") and route != "next":
@@ -2054,12 +2091,37 @@ def _diagram_stage(stage: dict, next_id: str | None, loops: dict, end: str | Non
         elif isinstance(route, dict) and "goto" in route:
             most = route.get("rounds") or (loops.get(route.get("loop")) or {}).get("max")
             arrows.append((label + (f" (max {most})" if most else ""), str(route["goto"])))
+            then = route.get("else")
+            if then is not None:
+                after = f"{label} after {most}" if most else f"{label} at its limit"
+                said = (_asked(then, sid, next_id) if isinstance(then, dict) and isinstance(then.get("ask"), dict)
+                        else _path(then, next_id, loops, end, words))
+                notes.append(f"{after}: {said}")
+                extra(then, after)
         elif isinstance(route, dict) and isinstance(route.get("ask"), dict):
-            choices = " \u00b7 ".join(str(c) for c in route["ask"].get("choices") or {}) or "retry \u00b7 abort"
-            notes.append(f"{label}: asks ({choices})")
+            notes.append(f"{label}: {_asked(route, sid, next_id)}")
+            extra(route, label)
         else:
             notes.append(f"{label}: {_path(route, next_id, loops, end, words)}")
     return arrows, notes
+
+
+def _wrapped(line: str) -> list[str]:
+    """A line of a box, broken at spaces to fit it."""
+    out = [""]
+    for word in line.split(" "):
+        if out[-1] and len(out[-1]) + 1 + len(word) > _NOTE_CHARS:
+            out.append("  " + word)
+        else:
+            out[-1] = f"{out[-1]} {word}" if out[-1] else word
+    return out
+
+
+def _jump_label(answers: list[str], target: str) -> str:
+    """The answers that take a jump, and its target, which is never cut off."""
+    said, tail = " \u00b7 ".join(answers), f" \u2192 {target}"
+    room = max(_LABEL_CHARS - len(tail), 12)
+    return (said if len(said) <= room else said[: room - 1] + "\u2026") + tail
 
 
 def _lanes(spans: list[tuple[int, int]]) -> list[int]:
@@ -2077,8 +2139,8 @@ def _lanes(spans: list[tuple[int, int]]) -> list[int]:
 
 
 def flow_svg(stages: list[dict], loops: dict) -> str:
-    """Every stage of a flow, top to bottom, with an arrow for each path: onward down the middle, a jump
-    ahead on the right, a way back on the left. Colours come from the page (currentColor)."""
+    """Every stage of a flow, top to bottom: onward down the middle, a jump ahead on the right, a way back on
+    the left (`_diagram_stage` says which paths are arrows). Colours come from the page (currentColor)."""
     if not stages:
         return ""
     ids = [s["stage_id"] for s in stages]
@@ -2090,6 +2152,7 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         arrows, inside = _diagram_stage(st, next_id, loops, end)
         notes.append(inside)
         down.append([])
+        arrows = list(dict.fromkeys(arrows))
         for label, target in arrows:
             if target not in row:
                 inside.append(f"{label}: {target}")
@@ -2097,6 +2160,12 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
                 down[i].append(label)
             else:
                 jumps.setdefault((i, row[target]), []).append(label)
+    entered = {k[1] for k in jumps} | {i + 1 for i, d in enumerate(down) if d}
+    for i in range(1, len(stages)):
+        if i not in entered and not stages[i].get("only_on_fail"):
+            notes[i].insert(0, "reached from the asks that name it")
+    notes = [[part for line_ in inside for part in _wrapped(line_)] for inside in notes]
+    said = {k: _jump_label(list(dict.fromkeys(v)), ids[k[1]] if k[1] < len(ids) else "end") for k, v in jumps.items()}
     right = [k for k in jumps if k[1] > k[0]]
     left = [k for k in jumps if k[1] <= k[0]]
     right_lane = _lanes([k for k in right])
@@ -2114,14 +2183,20 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
     for h in heights:
         tops.append(y)
         y += h + _GAP
-    x = 12 + _LANE_W * (max(left_lane, default=-1) + 1) + _LABEL_W
-    width = x + _BOX_W + _LABEL_W + _LANE_W * (max(right_lane, default=-1) + 1) + 12
+    # Each side is as wide as its longest label, so no lane runs through one. A label beside the middle
+    # arrow starts at the middle of the box.
+    left_w = max([_CHAR_W * len(said[k]) + 14 for k in left], default=0)
+    right_w = max([_CHAR_W * len(said[k]) + 14 for k in right]
+                  + [_CHAR_W * len(" \u00b7 ".join(d)) + 16 - _BOX_W / 2 for d in down if d], default=0)
+    left_w, right_w = round(left_w), round(right_w)
+    x = 12 + _LANE_W * (max(left_lane, default=-1) + 1) + left_w
+    width = x + _BOX_W + right_w + _LANE_W * (max(right_lane, default=-1) + 1) + 12
     at = {}
     for (i, side), here in ports.items():
         for n, (end, k) in enumerate(here):
             at[(end, k)] = tops[i] + 14 + _LINE_H * n
 
-    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 46) -> str:
+    def text(tx: float, ty: float, value: str, anchor: str = "start", cls: str = "", limit: int = 120) -> str:
         shown = value if len(value) <= limit else value[: limit - 1] + "\u2026"
         return (f'<text x="{tx}" y="{ty}" text-anchor="{anchor}" fill="currentColor"{cls}>'
                 f"<title>{esc(value)}</title>{esc(shown)}</text>")
@@ -2135,6 +2210,8 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         top, h = tops[i], heights[i]
         gate = st.get("kind") == "gate"
         border = ' stroke-width="2.5"' if gate else ' stroke-opacity="0.6"'
+        if st.get("only_on_fail"):
+            border += ' stroke-dasharray="6 4"'
         out.append(f'<rect x="{x}" y="{top}" width="{_BOX_W}" height="{h}" rx="{18 if gate else 6}" fill="none" '
                    f'stroke="currentColor"{border}/>')
         out.append(text(x + 10, top + 15, f"{i + 1}. {st['stage_id']}", cls=' font-weight="600"'))
@@ -2151,14 +2228,14 @@ def flow_svg(stages: list[dict], loops: dict) -> str:
         out.append(f'<rect x="{x + _BOX_W / 2 - 50}" y="{tops[end]}" width="100" height="{heights[end]}" rx="14" '
                    'fill="none" stroke="currentColor"/>')
         out.append(text(x + _BOX_W / 2, tops[end] + 18, "end", "middle"))
-    for keys, lanes, sign, edge, anchor in ((right, right_lane, 1, x + _BOX_W, "start"), (left, left_lane, -1, x, "end")):
+    for keys, lanes, sign, edge, anchor, side_w in ((right, right_lane, 1, x + _BOX_W, "start", right_w),
+                                                    (left, left_lane, -1, x, "end", left_w)):
         for k, lane in zip(keys, lanes):
-            lx = edge + sign * (_LABEL_W + _LANE_W * lane)
+            lx = edge + sign * (side_w + _LANE_W * lane)
             y1, y2 = at[("out", k)], at[("in", k)]
             into = edge - sign * (_BOX_W / 2 - 50) if k[1] == end else edge
             out.append(line(f"M{edge} {y1} H{lx} V{y2} H{into}", dashed=sign < 0))
-            out.append(text(edge + sign * 6, y1 - 3, " \u00b7 ".join(jumps[k]) + f" \u2192 {ids[k[1]] if k[1] < end else 'end'}",
-                            anchor, limit=44))
+            out.append(text(edge + sign * 6, y1 - 3, said[k], anchor))
     return (f'<svg class="flow-diagram" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" '
             'aria-label="The steps of this flow and where each one goes" font-family="ui-monospace, monospace" font-size="11">'
             '<defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">'
@@ -2334,14 +2411,22 @@ def _render_tier_column(entry: dict[str, Any], matrix: dict[str, dict[str, Any]]
         "</div>"
         f'<p class="tier-desc">{esc(entry.get("description") or entry.get("title") or "")}</p>'
         f'<div class="meta-line"><strong>Stages ({len(entry["stages"])}):</strong> · <strong>Ends:</strong> {esc(ends_str)}</div>'
-        + ('<details class="trace-box" open><summary>Diagram of all steps</summary><div style="overflow:auto">'
-           f'{flow_svg(entry["stages"], entry.get("loops") or {})}</div></details>' if entry.get("has_paths") else "")
-        + '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th><th>Where it goes</th></tr></thead>'
+        '<div class="table-wrap"><table class="stage-table"><thead><tr><th>Stage</th><th>Role (+ skill)</th><th>Purpose &amp; Gate</th><th>Where it goes</th></tr></thead>'
         f'<tbody>{"".join(stage_rows)}</tbody></table></div>'
         f'<div class="sub-block"><strong>Human approval gates:</strong><ul class="gate-list">{gates_html}</ul></div>'
         f'<div class="sub-block"><strong>Action keys &amp; shipped levels:</strong><div class="pill-row">{action_pills}</div></div>'
         f"{trace_html}"
         "</div>"
+    )
+
+
+def _render_diagrams(entries: list[dict[str, Any]]) -> str:
+    """The diagram of each tier that has its routes, across the whole page: a tier's column is too narrow."""
+    return "".join(
+        f'<details class="trace-box" open><summary>Diagram of all steps \u00b7 {esc(e["tier"].upper())} '
+        f'<code>{esc(e["definition_id"])}</code></summary><div style="overflow:auto">'
+        f'{flow_svg(e["stages"], e.get("loops") or {})}</div></details>'
+        for e in entries if e.get("has_paths")
     )
 
 
@@ -2409,6 +2494,7 @@ def _render_job_section(job: dict[str, Any], bundle: dict[str, Any], matrix: dic
         '<div class="tier-delta"><strong>Tier placement &amp; additions (<code>tier-split</code>):</strong>'
         f"<ul>{additions_html}</ul></div>"
         f'<div class="{esc(grid_cls)}">{cols_html}</div>'
+        f"{_render_diagrams(tier_entries)}"
         "</section>"
     )
 

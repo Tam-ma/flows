@@ -662,6 +662,11 @@ class DryRuns(unittest.TestCase):
         self.assertFalse("secret-flow" in page, "text from an edited trace reached the page")
 
 
+def _shown(svg: str) -> str:
+    """What the diagram shows, not the hover titles."""
+    return " ".join((t.find("title").tail or "").strip() for t in ElementTree.fromstring(svg).iter("text"))
+
+
 class Paths(unittest.TestCase):
     """A page shows where each stage goes: every answer, choice and loop, not only the list of stages."""
 
@@ -745,10 +750,52 @@ class Paths(unittest.TestCase):
             self.assertIn(f">{n}. {sid}</text>", svg)
         # Down the middle: draft, check, accept and the last to the end. Back: check and the gate to draft.
         self.assertEqual(svg.count('marker-end="url(#arrow)"'), 6)
-        self.assertIn("no (max 2) → draft", svg)
+        self.assertIn("no (max 2) · no after 2, retry → draft", svg)
         self.assertIn("Send back → draft", svg)
         self.assertIn("failed: asks (abort)", svg)
         self.assertNotIn("<store>", svg)
+
+    def test_a_jump_inside_an_ask_or_after_a_limit_is_drawn_and_named(self) -> None:
+        stages = [{"stage_id": "work", "result": ["ok"], "routes": {
+                      "ok": "next",
+                      "failed": {"ask": {"choices": {"retry": {"goto": "work"}, "undo": {"goto": "restore"},
+                                                     "skip": {"goto": "report"}}}}}},
+                  {"stage_id": "check"},
+                  {"stage_id": "restore"},
+                  {"stage_id": "report"}]
+        svg = FRP.flow_svg(stages, {})
+        texts = _shown(svg)
+        # Named in the box, with where each choice goes; a retry of the step itself has no target.
+        self.assertIn("failed: asks (retry · undo→restore ·", texts)
+        self.assertIn("skip→report)", texts)
+        # The jump to a step of the work is an arrow too; the jumps to the report are only named.
+        self.assertIn("failed, undo → restore", svg)
+        self.assertNotIn("skip → report", svg)
+        limit = [{"stage_id": "a"}, {"stage_id": "b", "result": ["no"], "routes": {"no": {
+            "goto": "a", "loop": "r", "else": {"ask": {"choices": {"drop": {"goto": "d"}}}}}}},
+            {"stage_id": "c"}, {"stage_id": "d"}]
+        svg = FRP.flow_svg(limit, {"r": {"max": 2}})
+        texts = _shown(svg)
+        self.assertIn("no after 2: asks (drop→d)", texts)
+        self.assertIn("no after 2, drop → d", svg)
+
+    def test_the_diagram_marks_undo_steps_and_steps_no_arrow_enters(self) -> None:
+        stages = [{"stage_id": "a", "routes": {"pass": "next", "denied": {"ask": {"choices": {"stop": {"goto": "report_not"}}}}}},
+                  {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "b", "routes": {"pass": "halt"}},
+                  {"stage_id": "report_not"}]
+        svg = FRP.flow_svg(stages, {})
+        self.assertIn("undo step: only after a failure", svg)
+        self.assertIn("reached from the asks that name it", svg)
+
+    def test_no_label_loses_its_target_and_the_page_draws_the_diagram_across_it(self) -> None:
+        answers = {f"a_rather_long_answer_{n}": {"goto": "the_target_stage"} for n in range(6)}
+        stages = [{"stage_id": "x", "result": list(answers), "routes": answers}, {"stage_id": "y"}, {"stage_id": "the_target_stage"}]
+        self.assertRegex(FRP.flow_svg(stages, {}), r">[^<]*… → the_target_stage</text>")
+        job = {"job_id": "y", "title": "Y", "area": "code_and_test", "implemented_tiers": ["full"],
+               "full_id": "flow-y", "pool": "Both", "reach": ["O"]}
+        entry = FRP.build_full_entry_from_catalog_spec(job, _catalog_brain_doc(), ["desktop"], "abc1234", {})
+        self.assertNotIn("<svg", FRP._render_tier_column(entry, {}))
+        self.assertIn("<svg", FRP._render_diagrams([entry]))
 
     def test_the_diagram_takes_the_same_way_on_as_the_table(self) -> None:
         stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "report"}]
