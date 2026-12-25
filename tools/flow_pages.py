@@ -208,7 +208,7 @@ def build(fid,d):
     io=''
     if sub: io='<h2 id="inputs">What a flow gives it and gets back</h2><dl>'+''.join(f'<dt>{E(cap(hum(z["name"])))}{"" if z["required"] else " (optional)"}</dt><dd>{md(z["meaning"])}</dd>' for z in sub['inputs'])+'<dt>Gives back</dt><dd>'+md(sub['outputs'][0]['meaning'])+'</dd></dl>'
     rules='<p>Every step passes on its open questions and what it could not find out, so nothing is dropped before the report. Each step below says what happens when it fails, is blocked or an action is refused, and who is asked.</p>'
-    body=f'''<header><p class="eye">{"Shared flow, used as a step by others" if sub else "Flow"}</p><h1 id="top">{E(LEAD[fid]["name"])}</h1><p class="lead">{E(LEAD[fid]["lead"])}</p></header>
+    body=f'''{correction(fid)}<header><p class="eye">{"Shared flow, used as a step by others" if sub else "Flow"}</p><h1 id="top">{E(LEAD[fid]["name"])}</h1><p class="lead">{E(LEAD[fid]["lead"])}</p></header>
 <dl class="facts">{fh}</dl>
 <details class="more"><summary>The full description stored with the flow</summary><p>{md(ds)}</p></details>
 <h2 id="map">The steps in order</h2>{diagram(s)}<details><summary>The steps as a list (tap one to read it)</summary>{leg}{maph}</details>
@@ -232,6 +232,12 @@ def orchestrator_may(spec: dict) -> dict:
     return {x["stage_id"]: {key: [c for c, yes in routes.orchestrator_options(spec, x["stage_id"], key).items() if yes]
                             for key in (x.get("routes") or {})}
             for x in spec["stages"]}
+
+
+def correction(fid: str) -> str:
+    """One line at the top of a page the owner may have read before it was corrected (review/flow-pages.json)."""
+    note = LEAD[fid].get("note")
+    return f"<p><b>{E(note)}</b></p>" if note else ""
 
 
 def decision(name: str) -> dict:
