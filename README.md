@@ -465,27 +465,9 @@ index target, and each maps the id a person starts to `true` or `false`:
   the new id it publishes: the Brain flow it is named for, or a new workflow in the Lite pack it is named for.
 - **A flag that moves** is listed by the check (`opens` or `closes`). Any change to `enabled.json` runs every
   product check, so a Full flow that opens goes through the Brain checks.
-- **A Brain or Lite flag that opens** (set `true`, or its line removed), and a new flow id that isn't `false`, need
-  an entry in [`review/status.yaml`](review/status.yaml), with `reviewed: true`, for each version that becomes
-  active: the newest Full version the pinned tamma can run, or the workflow's own `version` in every Lite pack
-  deploy makes active. When all its versions are held, the newest one. Flags that are already on are not touched;
-  if a pin move changes the version one runs and that version has no entry, the check gives a note.
-
-`review/status.yaml` records which flow versions were reviewed, and nothing else:
-
-```yaml
-schema: tamma.flow-reviews.v1
-reviews:
-  - flow: brain/research       # <tier>/<id>; for Lite, the workflow id
-    version: 1.1.0
-    reviewed: true
-    reviewer: gpt-6.3-astra    # the reviewing model's id
-    date: 2026-12-22
-```
-
-(The file itself has no comments.) Each entry has exactly these five keys; the flow version must be in the repo,
-the date real, and there is one entry per flow and version. Entries are only added at the end: a change that
-edits, removes, reorders or inserts one fails. A `flow/*` branch can't change the file. Grades, findings and notes don't go in it.
+- **No version is switched on without a review of its exact content.** Each version that a change makes active needs an
+  entry in [`review/status.yaml`](review/status.yaml) with `reviewed: true` and the `sha256` of that version's content,
+  or the check fails. See "The review record" below.
 
 The flows off today are those that need what the released app or cell lacks. Full: a tool the released Desktop's
 Brain executor doesn't take, a bookkeeping step (`tracker_action`), a step `skill`, git action keys Desktop blocks,
@@ -501,6 +483,60 @@ versions are published.
 
 The Brain dry runs refuse every call type that the released gateway's or Desktop's protocol file doesn't list
 (`known_calls` in `tools/brain_scenarios.py`). A flow that sends one fails the check unless it is off.
+
+### The review record
+
+`review/status.yaml` records which flow versions were reviewed, and nothing else:
+
+```yaml
+schema: tamma.flow-reviews.v1
+reviews:
+  - flow: brain/research       # <tier>/<id>; for Lite, the workflow id
+    version: 1.1.0
+    reviewed: true
+    reviewer: gpt-6.3-astra    # the reviewing model's id
+    date: 2026-12-22
+    sha256: 0a1b...            # of the exact content reviewed
+```
+
+(The file itself has no comments, and a `sha256` is all 64 digits.) `python3 tools/review_status.py brain/research 1.2.0`
+prints the hash to record:
+
+- **Full, shared and Local:** the sha256 of the version's file, the same one the signed index has.
+- **Lite:** the sha256 of the playbook alone: its object in the pack, as JSON with sorted keys and no spaces. A pack is
+  published whole, so with the pack file's hash one changed playbook would ask for a new review of every other. The
+  pack's shared `orc` (which providers each role uses) is outside the hash.
+
+Each entry has exactly these keys; the flow version must be in the repo, the date real, and there is one entry per
+flow, version and `sha256`. The entries from before `sha256` have none. They stay as history, but don't let a version be
+switched on: a later entry for the same flow and version, with its hash, does. Entries are only added at the end: a
+change that edits, removes, reorders or inserts one fails. Grades, findings and notes don't go in it.
+
+**When the check asks for an entry.** It builds the index deploy would build, before and after the change, and compares
+the versions that run of each flow that is on. One that runs only after the change, or with other content, needs its
+entry, whatever made it active:
+
+- a flag set to `true` or its line removed (also for the callers that waited for that flow), or a new flow that isn't
+  `false`. When all versions of such a flow are held, its newest one needs the entry;
+- a new version of a flow that is on. While the version is held, the check gives a note instead, and the change that
+  releases it fails without the entry;
+- a pin or a feature in `engine-features.json` that lets a held version in. `research` 1.2.0, for example, is on and
+  waits for `routes`: the change that marks `routes` as in the pinned Desktop fails without a review of 1.2.0;
+- anything that makes an older version active again, such as a pin that moves back or a flow closed that the newer version starts.
+
+For shared and Local flows, the version the pinned Desktop picks counts as well as the index's `active`. So does the
+exact version of a flow that an active version's `sub_flow` stage pins. What already ran, unchanged, asks for nothing.
+
+**A change after the review.** A version can change until it is published. An entry is only for the content it was
+written for, so after a change the check fails until a review of the new content is recorded (change the entry the pull
+request itself adds: only those on `main` are fixed).
+
+**`flow/*` branches** can't change the file. So one can publish a version of a flow that is off, or a version that is
+still held, but not a version that would be active at once: that version goes through another branch, with its entry in
+the same pull request. There is no exception for the flow editor.
+
+**What it does not check:** that the reviewer is another model than the author (nothing here records who wrote a
+version), and the prompts a version names, which can change after its review.
 
 ### Switching on: the keys a flow makes Desktop run
 
