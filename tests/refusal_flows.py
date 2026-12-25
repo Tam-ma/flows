@@ -12,17 +12,41 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import features as ft  # noqa: E402
 import routes  # noqa: E402, F401  (test_tool_availability.py uses it)
+from layout import semver  # noqa: E402
 
 NOT_SHOWN = "missing_stage_output"  # what the client reports, not an answer: it could not show the question
 
 
-def load(flow):
-    doc = json.loads((ROOT / "brain" / flow / "1.0.0.json").read_text("utf-8"))
+def newest(flow):
+    """The version a cell starts for a refusal."""
+    return max((p.stem for p in (ROOT / "brain" / flow).glob("*.json")), key=semver)
+
+
+def load(flow, version=None):
+    version = version or newest(flow)
+    doc = json.loads((ROOT / "brain" / flow / f"{version}.json").read_text("utf-8"))
     return doc, doc["customProperties"]["tamma:catalogSpec"]
 
 
-def cases(flow):
-    return json.loads((ROOT / "expected/brain" / flow / "cases.json").read_text("utf-8"))
+def cases(flow, version=None):
+    """The flow's cases, which hold for every version of it, and those only this version (its newest) can take: they set
+    reply fields an older one does not declare, so they are in fixtures/<flow>-<version>-cases.json. They cannot be in
+    expected/brain/<flow>/cases/: the runner records nothing for a flow only others start, so the check refuses a file there."""
+    found = json.loads((ROOT / "expected/brain" / flow / "cases.json").read_text("utf-8"))
+    own = ROOT / "tests/fixtures" / f"{flow}-{version or newest(flow)}-cases.json"
+    more = json.loads(own.read_text("utf-8")) if own.exists() else {}
+    assert not found.keys() & more.keys(), "a case is in both files"
+    return {**found, **more}
+
+
+def ruled(output, report):
+    """The result after `output.rules`, as tamma's JudgeOutput takes it: the first rule that holds. A bool the stub leaves
+    out is true, as in the runner's normal reply. Only the two kinds of rule these flows use."""
+    for rule in output.get("rules", []):
+        (op, (field, value)), = rule["if"].items()
+        if report.get(field, True) is value if op == "is" else report.get(field) in value:
+            return rule["result"]
+    return report.get(output["result_from"])
 
 
 def follow(spec, stubs, taken_routes=None):
@@ -85,7 +109,7 @@ def follow(spec, stubs, taken_routes=None):
         elif status != "succeeded":
             key = status
         else:
-            key = receipt.get("report", {}).get(s["output"]["result_from"], s["result"][0])
+            key = ruled(s["output"], receipt.get("report", {})) or s["result"][0]
         # The cell tries again by itself first, but gives a stage those tries only once: after a choice it gets one.
         if key == "failed" and tries.get(at, 0) < s["max_retries"]:
             tries[at] = tries.get(at, 0) + 1
