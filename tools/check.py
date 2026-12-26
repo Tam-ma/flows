@@ -332,23 +332,22 @@ def large_maps(base: Tree, head: Tree) -> list[str]:
     for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
         try:
             steps = _steps(json.loads(head[path]))
-        except ValueError:
-            continue  # problems() says so
+        except (ValueError, TypeError, AttributeError, RecursionError):
+            continue  # not a definition: problems() says so
         if steps > LARGE_MAP:
-            out.append(f"{path}: {steps} steps on one map. Above about 12 to {LARGE_MAP}, split it into sub-flows by "
-                       "purpose; leave a simple straight flow whole")
+            out.append(f"{path}: {steps} steps on one map. Consider splitting it into sub-flows by purpose; "
+                       "a simple straight flow can stay whole")
     return out
 
 
-def _steps(node) -> int:
-    """The steps of the largest map in a definition: the stages of a catalogue spec, or a flowchart's activities.
-    What a sub-flow holds is on its own map."""
-    if isinstance(node, list):
-        return max(map(_steps, node), default=0)
-    if not isinstance(node, dict):
-        return 0
-    own = [len(node[key]) for key in ("stages", "activities") if isinstance(node.get(key), list)]
-    return max([*own, *map(_steps, node.values())], default=0)
+def _steps(doc: dict) -> int:
+    """The steps of the largest map in a definition: the stages of a catalogue spec, or a flowchart's activities
+    without its start and end. What a sub-flow holds is on its own map."""
+    maps = [spec["stages"] for spec in features.catalog_specs(doc) if isinstance(spec.get("stages"), list)]
+    for o in features._walk(doc.get("root")):
+        if o.get("type") == "Elsa.Flowchart" and isinstance(o.get("activities"), list):
+            maps.append([a for a in o["activities"] if not (isinstance(a, dict) and a.get("type") in MAP_ENDS)])
+    return max(map(len, maps), default=0)
 
 
 def activation_problems(base: Tree, head: Tree, messages: str) -> list[str]:
@@ -953,6 +952,7 @@ def desktop_offer(clone: Path) -> dict[str, str]:
     return {"engine": str(json.loads(out)["engineApiVersion"])}
 
 
+MAP_ENDS = ("Elsa.Start", "Elsa.End", "Elsa.Finish")  # markers on a map, not steps
 LARGE_MAP = 15  # steps; a guide for new flows (large_maps), not a limit
 CHECKS = {"brain": check_brain, "lite": check_lite, "shared": check_desktop, "local": check_desktop}
 

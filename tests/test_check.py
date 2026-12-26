@@ -657,21 +657,39 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual(commit, released)
 
 class LargeMaps(unittest.TestCase):
+    PATH = "brain/sample/1.0.0.json"
+
+    @staticmethod
+    def flow(stages=0, activities=0, inside=0, ends=(), text=False):
+        chart = lambda n, more=(): {"type": "Elsa.Flowchart", "activities": [{"id": str(i)} for i in range(n)] + [*more]}
+        spec = {"stages": [{"kind": "work"}] * stages}
+        return json.dumps({"customProperties": {"tamma:catalogSpec": json.dumps(spec) if text else spec},
+                           "root": chart(activities, [chart(inside)] * bool(inside) + [{"type": t} for t in ends])}).encode()
+
     def test_a_new_large_flow_is_a_warning(self):
-        def flow(stages=0, activities=0, inside=0):
-            child = {"type": "Elsa.Flowchart", "activities": [{"id": str(i)} for i in range(inside)]}
-            return json.dumps({"customProperties": {"tamma:catalogSpec": {"stages": [{"kind": "prompt"}] * stages}},
-                               "root": {"activities": [{"id": str(i)} for i in range(activities)] + [child] * bool(inside)}}).encode()
-        path = "brain/sample/1.0.0.json"
-        for doc, steps in ((flow(stages=15), 0), (flow(stages=16), 16), (flow(activities=16), 16), (flow(activities=7, inside=17), 17),
-                           (flow(stages=9, activities=8), 0), (b"[]", 0), (b"{", 0)):
-            with self.subTest(steps=steps):
-                found = cr.large_maps({}, {path: doc})
-                self.assertEqual(len(found), 1 if steps else 0, found)
-                if steps:
-                    self.assertIn(f"{path}: {steps} steps on one map", found[0])
-        self.assertEqual(cr.large_maps({path: flow(stages=16)}, {path: flow(stages=16)}), [], "a published version stays")
-        self.assertEqual(cr.large_maps({}, {"lite/sample/1.0.0/flow.json": flow(stages=16)}), [], "Full only")
+        for steps, doc in {"15 stages": (0, self.flow(stages=15)), "16 stages": (16, self.flow(stages=16)),
+                           "the spec as a JSON string": (16, self.flow(stages=16, text=True)),
+                           "16 activities": (16, self.flow(activities=16)),
+                           "start and end are not steps": (0, self.flow(activities=15, ends=("Elsa.Start", "Elsa.Finish"))),
+                           "a map inside": (17, self.flow(activities=7, inside=17)),
+                           "two maps are not added up": (0, self.flow(stages=9, activities=8)),
+                           "other lists": (0, json.dumps({"stages": [1] * 20, "root": {"notes": {"activities": [1] * 20}}}).encode()),
+                           "not a definition": (0, b"[]"), "not JSON": (0, b"{"), "too deep": (0, b"[" * 200_000)}.items():
+            with self.subTest(steps):
+                count, doc = doc
+                found = cr.large_maps({}, {self.PATH: doc})
+                self.assertEqual(len(found), 1 if count else 0, found)
+                if count:
+                    self.assertIn(f"{self.PATH}: {count} steps on one map", found[0])
+
+    def test_only_new_full_versions(self):
+        large = self.flow(stages=16)
+        self.assertEqual(cr.large_maps({self.PATH: large}, {self.PATH: large}), [], "a published version stays")
+        for path in ("lite/sample/1.0.0.json", "local/sample/1.0.0.json"):
+            self.assertEqual(cr.large_maps({}, {path: large}), [], path)
+
+    def test_it_never_fails_the_check(self):
+        self.assertEqual([p for p in cr.problems({}, {self.PATH: self.flow(stages=16)}) if "one map" in p], [])
 
 
 class BrainShards(unittest.TestCase):
