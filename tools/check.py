@@ -1236,7 +1236,7 @@ def main(argv: list[str] | None = None) -> int:
     found = problems(base, head, tiers) + beyond_a_publish(a.branch, base, head, changed_modes(ROOT, a.base))
     found += enabled.problems(head) + action_keys.pin_problems(head)
     found += activation_problems(base, head, git(ROOT, "log", "--format=%B", f"{a.base}..HEAD").decode("utf-8", "replace"))
-    failed, review_notes = review_status.review(base, head)
+    failed, review_notes = review_status.review(base, head, review_status.history(ROOT, a.base))
     found += failed
     for n in review_notes:
         print(f"note  {n}", file=sys.stderr)
