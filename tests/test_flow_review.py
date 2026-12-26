@@ -257,15 +257,17 @@ class WithoutDesktop(unittest.TestCase):
         self.assertEqual(tuple(FRP.AREA_META), FRP.AREA_ORDER)
 
     def test_pages_are_published_as_drafts_that_ask_nothing_unless_in_review(self) -> None:
-        def publish(tmp: str, *flags: str) -> list[list[str]]:
+        def publish(tmp: str, *flags: str) -> list[tuple]:
             sent = []
 
             def client(cmd, **_):
-                sent.append(cmd)
+                asked = json.loads(Path(cmd[cmd.index("--decisions") + 1]).read_text(encoding="utf-8"))
+                sent.append((cmd[cmd.index("--slug") + 1], cmd[cmd.index("--status") + 1], asked))
                 return subprocess.CompletedProcess(cmd, 0, "{}", "")
             out = Path(tmp) / "out"
             out.mkdir(exist_ok=True)
             (out / "index.html").write_text("x", encoding="utf-8")
+            (out / "decisions.json").write_text('[{"key": "job-x"}]', encoding="utf-8")
             (Path(tmp) / "bundle.json").write_text('{"catalog_counts": {}}', encoding="utf-8")
             area = {"dir": str(out), "slug": "a", "title": "A", "decisions_count": 1}
             with mock.patch.multiple(FRP, load_catalog=mock.DEFAULT, load_action_matrix=mock.DEFAULT,
@@ -276,10 +278,11 @@ class WithoutDesktop(unittest.TestCase):
                                            "--out", str(out), "--publish", "--publish-by-area", *flags]), 0)
             return sent
         with tempfile.TemporaryDirectory() as tmp:
-            for flags, status, asking in (((), "draft", 0), (("--in-review",), "in_review", 2)):
-                sent = publish(tmp, *flags)
-                self.assertEqual([c[c.index("--status") + 1] for c in sent], [status] * 3)
-                self.assertEqual(sum("--decisions" in c for c in sent), asking)
+            single, area, hub = "flow-catalog-review", "a", "flow-catalog-review"
+            self.assertEqual(publish(tmp), [(slug, "draft", []) for slug in (single, area, hub)])
+            asked = [{"key": "job-x"}]
+            self.assertEqual(publish(tmp, "--in-review"),
+                             [(single, "in_review", asked), (area, "in_review", asked), (hub, "draft", [])])
 
     def test_a_trace_that_says_it_was_not_captured_stays_so(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

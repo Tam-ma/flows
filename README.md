@@ -871,6 +871,7 @@ are not committed. No real runs exist yet, and a dry run never counts as one.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
 decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and
-`--publish-by-area` publish the pages with the Lawh CLI, as drafts; `--in-review` asks the owner the questions.
+`--publish-by-area` publish the pages with the Lawh CLI, as drafts, and withdraw their open
+questions. `--in-review` asks the owner the questions; the hub page of `--publish-by-area` asks none and stays a draft.
 
 Its tests need the Desktop clone in `TAMMA_DESKTOP_DIR`; without it they skip, and in CI they fail.
