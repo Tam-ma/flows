@@ -54,6 +54,8 @@ week CI runs everything with --all.
    its pin, and each prompt it covers matches it (contracts/tamma/).
 11. Client rules (tools/client_rules.py): on a gate that names a human_approval_action only a yes routes next, and a
    step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too.
+12. Time limits (person_timeout_problems): a new Brain version writes none on a person's question, neither in
+   its spec nor in an activity. A limit on a machine's step stays allowed.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main, and at Brain's next for the versions checked there. Review
@@ -322,6 +324,69 @@ def route_problems(base: Tree, head: Tree) -> list[str]:
         if isinstance(doc, dict):
             out += [f"{path}: {f}" for f in routes.findings(doc)]
     return out
+
+
+WAIT_LIMITS = {"timeoutSeconds", "waitTimeoutSeconds", "defaultHumanWaitTimeoutSeconds"}
+
+
+def person_timeout_problems(base: Tree, head: Tree) -> list[str]:
+    """Each time limit that a new Brain version writes on a person's question. A Full run waits for its person."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # problems() says so
+        out += [f"{path}: {where} has a time limit ({limit}). A person's question waits until it is answered: "
+                'write "timeout": "none" in the spec, -1 in an activity' for where, limit in _person_timeouts(doc)]
+    return out
+
+
+def _person_timeouts(doc) -> list[tuple[str, object]]:
+    found, variables, waits = [], {}, []
+
+    def spec(node, where: str) -> None:
+        if isinstance(node, list):
+            for n, item in enumerate(node, 1):
+                spec(item, f"{where} {n}")
+        elif isinstance(node, dict):
+            if node.get("timeout", "none") != "none":
+                found.append((f"{where}: timeout", node["timeout"]))
+            asks = node.get("kind") == "gate" or node.get("human_approval_action") or node.get("human_approval_question")
+            if asks and node.get("timeout_seconds") is not None:
+                found.append((f"{where}: timeout_seconds", node["timeout_seconds"]))
+            for key, value in node.items():
+                spec(value, f"{where}.{key}")
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            for v in node.get("variables") if isinstance(node.get("variables"), list) else ():
+                if isinstance(v, dict) and isinstance(v.get("id"), str):
+                    variables[v["id"]] = v.get("value")
+            waits.extend((f"{node.get('id')}: {key}", node[key]) for key in sorted(WAIT_LIMITS & node.keys()))
+            for key, value in node.items():
+                if key == "tamma:catalogSpec":
+                    spec(value.get("stages") if isinstance(value, dict) else None, "stage")
+                else:
+                    walk(value)
+
+    walk(doc)
+    for where, value in waits:
+        given = value.get("expression") if isinstance(value, dict) else value
+        if isinstance(given, dict):
+            given, kind = given.get("value"), given.get("type")
+            if kind == "Variable" and isinstance(given, dict):
+                given = given["value"] if given.get("value") is not None else variables.get(given.get("id"))
+        try:
+            limited = given is not None and float(given) >= 0
+        except (TypeError, ValueError):
+            limited = True  # a script: what it gives can't be told here
+        if limited:
+            found.append((where, given))
+    return found
 
 
 def activation_problems(base: Tree, head: Tree, messages: str) -> list[str]:
@@ -1265,6 +1330,7 @@ def main(argv: list[str] | None = None) -> int:
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
+    found += person_timeout_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:

@@ -1163,6 +1163,45 @@ class CheckRunsItOnNewBrainVersions(Base):
         self.assertTrue(found[0].startswith("brain/sample/1.0.0.json: routes: stage 1: routes.pass: not a route word"), found)
 
 
+class APersonsQuestionHasNoTimeLimit(unittest.TestCase):
+    def found(self, stage=None, variables=(), **wait):
+        import check
+        doc = {"customProperties": {"tamma:catalogSpec": {"stages": [{"kind": "gate", **(stage or {})}]}},
+               "root": {"variables": list(variables),
+                        "activities": [{"type": "Tamma.BrainCell.WaitForHumanResponseActivity", "id": "Wait", **wait}]}}
+        path = "brain/sample/1.0.0.json"
+        data = json.dumps(doc).encode()
+        self.assertEqual(check.person_timeout_problems({path: data}, {path: data}), [], "a published version stays")
+        return check.person_timeout_problems({}, {path: data})
+
+    def test_a_time_limit_is_refused(self):
+        literal = {"typeName": "Int32", "expression": {"type": "Literal", "value": 3600}}
+        variable = {"expression": {"type": "Variable", "value": {"id": "v", "value": "60"}}}
+        for args in ({"stage": {"timeout": "1h"}}, {"stage": {"timeout_seconds": 60}},
+                     {"stage": {"kind": "prompt", "human_approval_action": "a", "timeout_seconds": 60}},
+                     {"stage": {"routes": {"failed": {"ask": {"choices": {}, "timeout": 30}}}}},
+                     {"timeoutSeconds": literal}, {"timeoutSeconds": variable}, {"waitTimeoutSeconds": literal},
+                     {"timeoutSeconds": {"expression": {"type": "JavaScript", "value": "3600"}}},
+                     {"defaultHumanWaitTimeoutSeconds": literal},
+                     {"variables": [{"id": "v", "value": "60"}],
+                      "timeoutSeconds": {"expression": {"type": "Variable", "value": {"id": "v"}}}}):
+            with self.subTest(args):
+                found = self.found(**args)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("brain/sample/1.0.0.json: ", found[0])
+                self.assertIn("time limit", found[0])
+
+    def test_no_limit_and_other_limits_are_fine(self):
+        for args in ({}, {"stage": {"timeout": "none"}}, {"stage": {"timeout_seconds": None}},
+                     {"stage": {"kind": "prompt", "timeout_seconds": 60}},
+                     {"stage": {"routes": {"failed": {"ask": {"choices": {}, "timeout": "none"}}}}},
+                     {"timeoutSeconds": {"expression": {"type": "Literal", "value": -1}}},
+                     {"timeoutSeconds": {"expression": {"type": "Variable", "value": {"id": "waitTimeoutSeconds"}}}},
+                     {"waitTimeoutSeconds": {"typeName": "Int32", "memoryReference": {"id": "v"}}}):
+            with self.subTest(args):
+                self.assertEqual(self.found(**args), [])
+
+
 class TheEngineFeatureTooling(Base):
     """tools/features.py (engine-feature activation) with versions that use routes."""
 
