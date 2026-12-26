@@ -39,7 +39,8 @@ week CI runs everything with --all.
 6. Shared sub-flows (tools/subflows.py): every call is pinned to a version
    here that fits, with the inputs its sub-flow declares; subflows/lock.json
    pins each caller exactly; a new Lite pack is assembled. Steps that copy a
-   shared sub-flow instead of calling it are listed as warnings.
+   shared sub-flow instead of calling it are listed as warnings, and so is a
+   new Brain version with more than 15 steps on one map (large_maps).
 7. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
    to put those fields at the engine routes.py expects. An ask a new version for engine 22 or later
@@ -53,7 +54,10 @@ week CI runs everything with --all.
 10. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
    its pin, and each prompt it covers matches it (contracts/tamma/).
 11. Client rules (tools/client_rules.py): on a gate that names a human_approval_action only a yes routes next, and a
-   step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too.
+   step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too. A new
+    version's reviewer step also declares a review or a report (Desktop 0.1.75 reads which).
+12. Time limits (person_timeout_problems): a new Brain version writes none on a person's question, neither in
+   its spec nor in an activity. A limit on a machine's step stays allowed.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main, and at Brain's next for the versions checked there. Review
@@ -196,7 +200,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
             + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
-            + procedure_steps.problems(base, head) + cases.problems(head) + client_rules.problems(head))
+            + procedure_steps.problems(base, head) + cases.problems(head) + client_rules.problems(head)
+            + client_rules.undeclared(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -322,6 +327,104 @@ def route_problems(base: Tree, head: Tree) -> list[str]:
         if isinstance(doc, dict):
             out += [f"{path}: {f}" for f in routes.findings(doc)]
     return out
+
+
+def large_maps(base: Tree, head: Tree) -> list[str]:
+    """Each new Brain version with more steps on one map than a reader can follow. A guide, never a failure:
+    a straight flow is not cut in two for the number."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            steps = _steps(json.loads(head[path]))
+        except (ValueError, TypeError, AttributeError, RecursionError):
+            continue  # not a definition: problems() says so
+        if steps > LARGE_MAP:
+            out.append(f"{path}: {steps} steps on one map. Consider splitting it into sub-flows by purpose; "
+                       "a simple straight flow can stay whole")
+    return out
+
+
+def _steps(doc: dict) -> int:
+    """The steps of the largest map in a definition: the stages of a catalogue spec, or a flowchart's activities
+    without its start and end. What a sub-flow holds is on its own map."""
+    maps = [spec["stages"] for spec in features.catalog_specs(doc) if isinstance(spec.get("stages"), list)]
+    for o in features._walk(doc.get("root")):
+        if o.get("type") == "Elsa.Flowchart" and isinstance(o.get("activities"), list):
+            maps.append([a for a in o["activities"] if not (isinstance(a, dict) and a.get("type") in MAP_ENDS)])
+    return max(map(len, maps), default=0)
+
+
+WAIT_LIMITS = {"timeoutSeconds", "waitTimeoutSeconds", "defaultHumanWaitTimeoutSeconds"}
+
+
+def person_timeout_problems(base: Tree, head: Tree) -> list[str]:
+    """Each time limit that a new Brain version writes on a person's question. A Full run waits for its person."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # problems() says so
+        out += [f"{path}: {where} has a time limit ({limit}). A person's question waits until it is answered: "
+                'write "timeout": "none" in the spec, -1 in an activity' for where, limit in _person_timeouts(doc)]
+    return out
+
+
+def _limits(given) -> bool:
+    try:
+        return given is not None and float(given) >= 0
+    except (TypeError, ValueError):
+        return True  # a script: what it gives can't be told here
+
+
+def _person_timeouts(doc) -> list[tuple[str, object]]:
+    found, variables, waits = [], {}, []
+
+    def spec(stages) -> None:
+        for n, stage in enumerate(stages if isinstance(stages, list) else (), 1):
+            if not isinstance(stage, dict):
+                continue
+            if stage.get("timeout", "none") != "none":
+                found.append((f"stage {n}: timeout", stage["timeout"]))
+            asks = stage.get("kind") == "gate" or stage.get("human_approval_action") or stage.get("human_approval_question")
+            if asks and stage.get("timeout_seconds") is not None:
+                found.append((f"stage {n}: timeout_seconds", stage["timeout_seconds"]))
+            for held in ("routes", "choices"):
+                ways = stage.get(held)
+                for key, way in ways.items() if isinstance(ways, dict) else ():
+                    for route in routes._within(way):
+                        ask = route.get("ask")
+                        if isinstance(ask, dict) and ask.get("timeout", "none") != "none":
+                            found.append((f"stage {n}: {held}.{key}: an ask's timeout", ask["timeout"]))
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            for v in node.get("variables") if isinstance(node.get("variables"), list) else ():
+                if isinstance(v, dict) and isinstance(v.get("id"), str):
+                    variables[v["id"]] = v.get("value")
+            waits.extend((f"{node.get('id')}: {key}", node[key]) for key in sorted(WAIT_LIMITS & node.keys()))
+            for key, value in node.items():
+                if key == "tamma:catalogSpec":
+                    spec(value.get("stages") if isinstance(value, dict) else None)
+                else:
+                    walk(value)
+
+    walk(doc)
+    for where, value in waits:
+        given = value.get("expression") if isinstance(value, dict) else value
+        if isinstance(given, dict):
+            given, kind = given.get("value"), given.get("type")
+            if kind == "Variable" and isinstance(given, dict):  # its value here, and the one it is declared with
+                limits = [given.get("value"), variables.get(given.get("id"))]
+            else:
+                limits = [given]
+        else:
+            limits = [given]
+        found += [(where, limit) for limit in limits if _limits(limit)][:1]
+    return found
 
 
 def activation_problems(base: Tree, head: Tree, messages: str) -> list[str]:
@@ -926,6 +1029,8 @@ def desktop_offer(clone: Path) -> dict[str, str]:
     return {"engine": str(json.loads(out)["engineApiVersion"])}
 
 
+MAP_ENDS = ("Elsa.Start", "Elsa.End", "Elsa.Finish")  # markers on a map, not steps
+LARGE_MAP = 15  # steps; a guide for new flows (large_maps), not a limit
 CHECKS = {"brain": check_brain, "lite": check_lite, "shared": check_desktop, "local": check_desktop}
 
 
@@ -1256,6 +1361,11 @@ def main(argv: list[str] | None = None) -> int:
     if copies and os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
               + "%0A".join(copies), file=sys.stderr)
+    large = large_maps(base, head)
+    for w in large:
+        print(f"warn  {w}", file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Large map::{w}", file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     failed, notes = desktop_rules(base, head, desktop)
     found += failed
@@ -1266,6 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
+    found += person_timeout_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:
@@ -1343,7 +1454,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
         print(json.dumps({"report_version": 1, "ok": ok, "only_results_differ": only_results, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
-                          "problems": found, "step_output_notes": step_notes, "copies": copies, "product_checks": checks}, indent=2))
+                          "problems": found, "step_output_notes": step_notes, "copies": copies, "large_maps": large, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 
 

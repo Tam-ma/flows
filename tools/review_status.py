@@ -79,7 +79,7 @@ import enabled
 import features
 import prompts
 import subflows
-from layout import FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, clean_env, git, semver, sha256, work_tree
+from layout import FLOW_PATH, ID, ROOT, SOURCES, VERSION, Tree, clean_env, git, offered, semver, sha256, work_tree
 
 FILE = "review/status.yaml"
 SCHEMA = "tamma.flow-reviews.v1"
@@ -242,8 +242,8 @@ def picks(target: str, entry: dict, reg: dict, could: bool) -> set[str]:
     With `could`, also what any other Desktop from the floor up would pick (deploy.choose):
 
     - Desktop's own flows: at every release where the choice can change, a later one than the pin too, as publishing a
-      version is all it needs to run there. Which engine such a release has is not known, so each one that is and one
-      that has everything are tried.
+      version is all it needs to run there. Which engine such a release has is not known, so each one that is and each
+      one that some version asks for are tried.
     - Brain: an older Desktop lacks features, so it is given an older version. The cells and Lite's gateway are one
       deployment each, at the pin, so no older engine is tried for them."""
     found, pin = {entry["active"]}, reg["targets"].get("desktop")
@@ -257,7 +257,8 @@ def picks(target: str, entry: dict, reg: dict, could: bool) -> set[str]:
         releases |= {pin["floor"], *(r for f in reg["features"].values() if (r := features.since(f, target)))}
         if own:
             releases |= {v["min_desktop"] for v in entry["versions"].values() if "min_desktop" in v}
-            engines += [pin["floor_engine"], "999999999"]
+            needed = {n["engine"].removeprefix(">=") for v in entry["versions"].values() if "engine" in (n := v["requires"])}
+            engines += [pin["floor_engine"], *(e for e in sorted(needed) if offered(e) > offered(pin["floor_engine"]))]
         releases = {r for r in releases if semver(r) >= low and (own or semver(r) <= semver(pin["release"]))}
     for r in releases:
         for engine in engines:
