@@ -54,7 +54,8 @@ week CI runs everything with --all.
 10. Reply fields (tools/reply_fields.py): tamma's vendored list of what its server reads from each reply matches
    its pin, and each prompt it covers matches it (contracts/tamma/).
 11. Client rules (tools/client_rules.py): on a gate that names a human_approval_action only a yes routes next, and a
-   step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too.
+   step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too. A new
+    version's reviewer step also declares a review or a report (Desktop 0.1.75 reads which).
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main, and at Brain's next for the versions checked there. Review
@@ -197,7 +198,8 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
     return (out + features.problems(base, head, parts) + prompts.problems(base, head)
             + reply_fields.problems(head) + bump.problems(base, head) + action_keys.problems(base, head)
             + steps.problems(head) + brain_tools.problems(base, head) + stage_fields.problems(base, head)
-            + procedure_steps.problems(base, head) + cases.problems(head) + client_rules.problems(head))
+            + procedure_steps.problems(base, head) + cases.problems(head) + client_rules.problems(head)
+            + client_rules.undeclared(base, head))
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
