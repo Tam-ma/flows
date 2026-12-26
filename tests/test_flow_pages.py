@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import re
 import sys
@@ -29,15 +31,33 @@ class FlowPagesTest(unittest.TestCase):
                 self.assertEqual(page.count('<section class="step '),
                                  len(flow_pages.FL[fid]["customProperties"]["tamma:catalogSpec"]["stages"]), fid)
                 made = json.loads((Path(out) / f"flow-{fid}" / "decisions.json").read_text(encoding="utf-8"))
-                self.assertEqual(made, [flow_pages.decision(flow_pages.FL[fid]["name"])])
+                self.assertEqual(made, [])
 
     def test_a_named_version_is_the_one_shown(self):
         with tempfile.TemporaryDirectory() as out:
-            flow_pages.main(["--out", out, "--version", "plan=1.0.0"])
+            flow_pages.main(["--out", out, "--version", "plan=1.0.0", "--ask", "plan"])
             page = (Path(out) / "flow-plan" / "up" / "index.html").read_text(encoding="utf-8")
             self.assertIn("<dt>Version</dt><dd>1.0.0</dd>", page)
             made = json.loads((Path(out) / "flow-plan" / "decisions.json").read_text(encoding="utf-8"))
             self.assertEqual(made[0]["question"], f"Is the {flow_pages.LEAD['plan']['name']} flow right?")
+
+    def test_only_a_page_named_with_ask_is_in_review_and_asks_the_owner(self):
+        drawn = next(iter(flow_pages.DRAWN_LEAD))
+        with tempfile.TemporaryDirectory() as out:
+            flow_pages.main(["--out", out, "--ask", "plan", "--ask", drawn])
+            for fid in [*flow_pages.LEAD, *flow_pages.DRAWN_LEAD]:
+                with self.subTest(fid):
+                    made = [json.loads((Path(out) / f"flow-{fid}" / f).read_text(encoding="utf-8"))
+                            for f in ("meta.json", "decisions.json")]
+                    name = {**flow_pages.LEAD, **flow_pages.DRAWN_LEAD}[fid]["name"]
+                    asked = fid in ("plan", drawn)
+                    self.assertEqual(made[0]["status"], "in_review" if asked else "draft")
+                    self.assertEqual(made[1], [flow_pages.decision(name)] if asked else [])
+
+    def test_a_page_to_ask_about_must_exist(self):
+        with tempfile.TemporaryDirectory() as out, self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(io.StringIO()):
+            flow_pages.main(["--out", out, "--ask", "no-such-flow"])
 
     def test_a_page_says_only_what_its_flow_file_says(self):
         with tempfile.TemporaryDirectory() as out:
@@ -71,14 +91,15 @@ class DrawnPagesTest(unittest.TestCase):
         cls.pages = {fid: (Path(cls.out.name) / f"flow-{fid}" / "up" / "index.html").read_text(encoding="utf-8")
                      for fid in cls.drawn}
 
-    def test_a_page_has_the_same_decision_and_summary_as_the_others(self):
+    def test_a_page_is_a_draft_with_the_same_summary_as_the_others(self):
         for fid in self.drawn:
             with self.subTest(fid):
                 name = flow_pages.DRAWN_LEAD[fid]["name"]
                 folder = Path(self.out.name) / f"flow-{fid}"
-                self.assertEqual(json.loads((folder / "decisions.json").read_text(encoding="utf-8")), [flow_pages.decision(name)])
+                self.assertEqual(json.loads((folder / "decisions.json").read_text(encoding="utf-8")), [])
                 self.assertEqual(json.loads((folder / "meta.json").read_text(encoding="utf-8")),
-                                 {"title": "Flow: " + name, "summary": flow_pages.DRAWN_LEAD[fid]["lead"]})
+                                 {"title": "Flow: " + name, "summary": flow_pages.DRAWN_LEAD[fid]["lead"],
+                                  "status": "draft"})
 
     def test_no_flow_has_two_pages(self):
         self.assertFalse(set(flow_pages.LEAD) & set(flow_pages.DRAWN_LEAD))

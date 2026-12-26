@@ -2983,7 +2983,7 @@ def publish_to_lawh(
     title: str,
     summary: str,
     decisions_path: Path | None,
-    status: str = "in_review",
+    status: str = "draft",
     lawh_cli: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     cli = lawh_cli or default_lawh_cli()
@@ -3048,6 +3048,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--split-by-area", action="store_true", help="Also emit 6 area sub-bundles (<=50 decisions each)")
     parser.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
     parser.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
+    parser.add_argument("--in-review", action="store_true", help="Publish for the owner to answer: status in_review, with the decisions. Without it a page is a draft and its questions stay as they are")
     parser.add_argument("--project", default="tamma", help="Lawh project slug (default: tamma)")
     parser.add_argument("--slug", default="flow-catalog-review", help="Lawh page slug (default: flow-catalog-review)")
     parser.add_argument("--lawh-cli", type=Path, default=None, help="Path to lawh.mjs CLI")
@@ -3105,6 +3106,7 @@ def main(argv: list[str] | None = None) -> int:
             lawh_base_url=f"https://lawh.hamzalabs.dev/p/{args.project}",
         )
         print(json.dumps(summary))
+        status = "in_review" if args.in_review else "draft"
 
         if args.publish:
             res = publish_to_lawh(
@@ -3113,7 +3115,8 @@ def main(argv: list[str] | None = None) -> int:
                 slug=args.slug,
                 title="Epic D15 Wave 7: Flow Catalog Review (120 Jobs)",
                 summary="Owner one-by-one review across 120 jobs (17 Local, 40 Lite, 120 Full = 177 tier definitions; dry runs with a stubbed client, real runs pending).",
-                decisions_path=args.out / "decisions.json",
+                decisions_path=args.out / "decisions.json" if args.in_review else None,
+                status=status,
                 lawh_cli=args.lawh_cli,
             )
             if res.returncode != 0:
@@ -3132,7 +3135,8 @@ def main(argv: list[str] | None = None) -> int:
                     slug=area_info["slug"],
                     title=area_info["title"],
                     summary=f"Epic D15 Wave 7 area review slice ({area_info['decisions_count']} jobs, 1 decision per job; dry runs with a stubbed client, real runs pending).",
-                    decisions_path=adir / "decisions.json",
+                    decisions_path=adir / "decisions.json" if args.in_review else None,
+                    status=status,
                     lawh_cli=args.lawh_cli,
                 )
                 if res.returncode != 0:
@@ -3153,6 +3157,7 @@ def main(argv: list[str] | None = None) -> int:
                     "dry runs with a stubbed client, labelled as dry runs; real runs pending) linking all 6 area decision pages."
                 ),
                 decisions_path=None,
+                status=status,
                 lawh_cli=args.lawh_cli,
             )
             if hub_res.returncode != 0:

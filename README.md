@@ -841,7 +841,9 @@ See [docs/STORE.md](docs/STORE.md) for the store contract, the reader rules and 
 
 `tools/flow_pages.py --out <folder>` builds the owner's review page of each flow listed in
 `review/flow-pages.json`: a diagram of every step and path, and each step in words. It publishes nothing; publish
-each `flow-<id>/up` folder with the Lawh client and its `decisions.json`. The decision's wording must not change.
+each `flow-<id>/up` folder with the Lawh client, its `decisions.json` and the `status` in its `meta.json`. A page is a
+draft with an empty list of decisions, which also withdraws a question asked before. Only `--ask <flow>`, for a page the
+owner should judge now, makes it `in_review` with the question. The decision's wording must not change.
 
 A Full flow whose order is in engine code has no step list to build from. It is drawn by hand from that code in
 `review/drawn/<flow>/<version>.json`, and gets a page too, with every drawn version on it. Its name and first sentence
@@ -869,6 +871,6 @@ are not committed. No real runs exist yet, and a dry run never counts as one.
 
 The Lawh project `tamma`, the page slugs `flow-catalog-review` and `flow-catalog-review-<area>`, and the
 decision keys `job-<job id>` must not change: the answers in Lawh are keyed by them. `--publish` and
-`--publish-by-area` publish the pages with the Lawh CLI.
+`--publish-by-area` publish the pages with the Lawh CLI, as drafts; `--in-review` asks the owner the questions.
 
 Its tests need the Desktop clone in `TAMMA_DESKTOP_DIR`; without it they skip, and in CI they fail.
