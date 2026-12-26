@@ -1,0 +1,198 @@
+{
+  "flow": "desktop-subtask",
+  "version": "1.0.0",
+  "live": true,
+  "drawn_from": {
+    "repo": "Tam-ma/tamma",
+    "commit": "bf98df12b493211a82e3fe437d4501e81a611873",
+    "path": "apps/tamma-elsa/src/Tamma.ElsaServer/BrainCell"
+  },
+  "notes": [
+    "The same engine code as desktop-issue-cycle, started as a child.",
+    "'restarts' on a path names the counts that start again there. It is the form's 'reset', under another name because the diagram writes a 'reset' out in full in every box.",
+    "Cancel: the seat that owns a run can cancel it at any step or question; the run and its child runs end halted (BrainCellBridgeService.cs:1523, BrainCellBridgeService.cs:1698). Drawn on every stage as 'not finished in time, or cancelled'.",
+    "Resume: a run whose app went away gets the same step again, with nothing counted (BrainCellBridgeService.cs:1117). A step the app reports as expired ends the run halted, but not while a question below it is open (BrainCellBridgeService.cs:1072, BrainCellBridgeService.cs:1084). A run nobody comes back to at a step is closed the same way; one that waits for a person is not (BrainCellBridgeService.cs:1866, BrainCellBridgeService.cs:1880), and while it waits without a deadline it is never cleaned up (BrainCellBridgeService.cs:232, BrainCellBridgeService.cs:236). The route form has no word for 'the same step again, not counted'."
+  ],
+  "loops": {
+    "implement": {
+      "max": 3
+    },
+    "verify": {
+      "max": 3
+    }
+  },
+  "stages": [
+    {
+      "stage_id": "implement",
+      "kind": "step",
+      "role": "implementer",
+      "result": [
+        "done",
+        "failed"
+      ],
+      "routes": {
+        "done": {
+          "goto": "verify",
+          "source": "DesktopCyclePolicy.cs:1362"
+        },
+        "failed": {
+          "goto": "implement",
+          "loop": "implement",
+          "else": {
+            "end": "escalated",
+            "source": "DesktopCyclePolicy.cs:1122",
+            "reason": "step_failed or retries_exhausted"
+          },
+          "source": "DesktopCyclePolicy.cs:896"
+        },
+        "blocked": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:829",
+          "reason": "blocked"
+        },
+        "needs approval": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:797",
+          "reason": "needs_approval_in_child"
+        },
+        "denied": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:1386",
+          "reason": "action_denied_in_child"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopCyclePolicy.cs:690",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopCyclePolicy.cs:690"
+            },
+            {
+              "when": "the owner cancelled the run or its parent",
+              "source": "BrainCellBridgeService.cs:1523, BrainCellBridgeService.cs:1698"
+            }
+          ]
+        }
+      },
+      "notes": [
+        "One part of a non-code task that desktop-issue-cycle splits (DesktopCyclePolicy.cs:442). It never asks: it ends and the issue cycle asks.",
+        "A run of an app on protocol 1 is not drawn. It asks no question: needs approval ends it escalated with action_approval_required (DesktopCyclePolicy.cs:790), blocked with blocked (DesktopCyclePolicy.cs:828), out of attempts with the reason of the failure (DesktopCyclePolicy.cs:1121). More than 40 steps end it halted with step_budget_exhausted (DesktopCyclePolicy.cs:687). Protocol 2 has no step limit."
+      ]
+    },
+    {
+      "stage_id": "verify",
+      "kind": "step",
+      "role": "tester",
+      "result": [
+        "passed",
+        "failed"
+      ],
+      "routes": {
+        "build, tests and lint pass": "complete",
+        "failed": {
+          "goto": "repair",
+          "loop": "verify",
+          "else": {
+            "end": "escalated",
+            "source": "DesktopCyclePolicy.cs:1122",
+            "reason": "step_failed or retries_exhausted"
+          },
+          "source": "DesktopCyclePolicy.cs:892"
+        },
+        "blocked": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:829",
+          "reason": "blocked"
+        },
+        "needs approval": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:797",
+          "reason": "needs_approval_in_child"
+        },
+        "denied": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:1386",
+          "reason": "action_denied_in_child"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopCyclePolicy.cs:690",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopCyclePolicy.cs:690"
+            },
+            {
+              "when": "the owner cancelled the run or its parent",
+              "source": "BrainCellBridgeService.cs:1523, BrainCellBridgeService.cs:1698"
+            }
+          ]
+        }
+      },
+      "sources": {
+        "build, tests and lint pass": "DesktopCyclePolicy.cs:1364"
+      },
+      "notes": [
+        "verify and repair are one count of 3 (DesktopCyclePolicy.cs:1510)."
+      ]
+    },
+    {
+      "stage_id": "repair",
+      "kind": "step",
+      "role": "repairer",
+      "result": [
+        "done",
+        "failed"
+      ],
+      "routes": {
+        "repaired": {
+          "goto": "verify",
+          "source": "DesktopCyclePolicy.cs:1363"
+        },
+        "failed": {
+          "goto": "repair",
+          "loop": "verify",
+          "else": {
+            "end": "escalated",
+            "source": "DesktopCyclePolicy.cs:1122",
+            "reason": "step_failed or retries_exhausted"
+          },
+          "source": "DesktopCyclePolicy.cs:896"
+        },
+        "blocked": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:829",
+          "reason": "blocked"
+        },
+        "needs approval": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:797",
+          "reason": "needs_approval_in_child"
+        },
+        "denied": {
+          "end": "escalated",
+          "source": "DesktopCyclePolicy.cs:1386",
+          "reason": "action_denied_in_child"
+        },
+        "not finished in time, or cancelled": {
+          "end": "halted",
+          "source": "DesktopCyclePolicy.cs:690",
+          "reason": "wait_expired",
+          "cases": [
+            {
+              "when": "the step was not finished in time",
+              "source": "DesktopCyclePolicy.cs:690"
+            },
+            {
+              "when": "the owner cancelled the run or its parent",
+              "source": "BrainCellBridgeService.cs:1523, BrainCellBridgeService.cs:1698"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
