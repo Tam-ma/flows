@@ -279,6 +279,14 @@ class Opening(unittest.TestCase):
         # 1.2.0 is never picked: every Desktop that could take it takes 1.3.0.
         self.assertEqual(self.asked(base, head), [("shared/project.x", "1.1.0"), ("shared/project.x", "1.3.0")])
 
+    def test_each_version_some_desktop_engine_picks(self):
+        """Each version needs a newer engine. A Desktop between two of them starts the one its engine can run."""
+        base = self.desktop(versions=["1.0.0"])
+        body = lambda v, engine: json.dumps({"id": "project.x", "version": v, "requires": {"engine": engine}}).encode()
+        head = {**self.desktop(versions=["1.0.0"], needs={"1.1.0": "1.1.0", "1.2.0": "1.1.0"}),
+                "shared/project.x/1.1.0.json": body("1.1.0", ">=3"), "shared/project.x/1.2.0.json": body("1.2.0", ">=4")}
+        self.assertEqual(self.asked(base, head), [("shared/project.x", "1.1.0"), ("shared/project.x", "1.2.0")])
+
     def test_what_only_a_later_desktop_picks_was_not_live(self):
         base = {**self.desktop(versions=["1.0.0", "1.1.0"], needs={"1.1.0": "9.0.0"}), "enabled.json": b"{}"}
         body = lambda v: json.dumps({"id": "project.x", "version": v, "title": "New"}).encode()
