@@ -48,6 +48,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -2982,10 +2983,10 @@ def publish_to_lawh(
     slug: str,
     title: str,
     summary: str,
-    decisions_path: Path | None,
-    status: str = "in_review",
+    decisions_path: Path | None = None,
     lawh_cli: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    """Publish one page: in_review with the decisions of decisions_path, else a draft that asks nothing."""
     cli = lawh_cli or default_lawh_cli()
     env = clean_env()
     env.setdefault("LAWH_AGENT", "antigravity")
@@ -3003,12 +3004,16 @@ def publish_to_lawh(
         "--summary",
         summary,
         "--status",
-        status,
+        "draft" if decisions_path is None else "in_review",
         "--json",
+        "--decisions",
     ]
     if decisions_path is not None:
-        cmd.extend(["--decisions", str(decisions_path)])
-    return subprocess.run(cmd, env=env, text=True, capture_output=True)
+        return subprocess.run([*cmd, str(decisions_path)], env=env, text=True, capture_output=True)
+    with tempfile.TemporaryDirectory() as tmp:  # Lawh withdraws open questions only for an empty list, not for none
+        none = Path(tmp) / "decisions.json"
+        none.write_text("[]", encoding="utf-8")
+        return subprocess.run([*cmd, str(none)], env=env, text=True, capture_output=True)
 
 
 # ---------------------------------------------------------------------------
@@ -3046,8 +3051,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help="Output directory for self-contained Lawh HTML + decisions.json")
     parser.add_argument("--area", default=None, help="Optional single area to render")
     parser.add_argument("--split-by-area", action="store_true", help="Also emit 6 area sub-bundles (<=50 decisions each)")
-    parser.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
-    parser.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
+    modes = parser.add_mutually_exclusive_group()  # both write the page of --slug
+    modes.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
+    modes.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
+    parser.add_argument("--in-review", action="store_true", help="Publish for the owner to answer: status in_review, with the decisions; the hub page asks nothing and stays a draft. Without it every page is a draft and its open questions are withdrawn")
     parser.add_argument("--project", default="tamma", help="Lawh project slug (default: tamma)")
     parser.add_argument("--slug", default="flow-catalog-review", help="Lawh page slug (default: flow-catalog-review)")
     parser.add_argument("--lawh-cli", type=Path, default=None, help="Path to lawh.mjs CLI")
@@ -3113,7 +3120,7 @@ def main(argv: list[str] | None = None) -> int:
                 slug=args.slug,
                 title="Epic D15 Wave 7: Flow Catalog Review (120 Jobs)",
                 summary="Owner one-by-one review across 120 jobs (17 Local, 40 Lite, 120 Full = 177 tier definitions; dry runs with a stubbed client, real runs pending).",
-                decisions_path=args.out / "decisions.json",
+                decisions_path=args.out / "decisions.json" if args.in_review else None,
                 lawh_cli=args.lawh_cli,
             )
             if res.returncode != 0:
@@ -3123,6 +3130,8 @@ def main(argv: list[str] | None = None) -> int:
             print(res.stdout.strip())
 
         if args.publish_by_area:
+            if args.slug in {area_info["slug"] for area_info in summary["areas"]}:
+                raise SystemExit(f"--slug {args.slug} is an area's own page; the hub would replace it and withdraw its questions")
             published = []
             for area_info in summary["areas"]:
                 adir = Path(area_info["dir"])
@@ -3132,7 +3141,7 @@ def main(argv: list[str] | None = None) -> int:
                     slug=area_info["slug"],
                     title=area_info["title"],
                     summary=f"Epic D15 Wave 7 area review slice ({area_info['decisions_count']} jobs, 1 decision per job; dry runs with a stubbed client, real runs pending).",
-                    decisions_path=adir / "decisions.json",
+                    decisions_path=adir / "decisions.json" if args.in_review else None,
                     lawh_cli=args.lawh_cli,
                 )
                 if res.returncode != 0:
@@ -3152,7 +3161,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"Complete 120-job side-by-side review hub (17 Local / 40 Lite / 120 Full; {bundle['catalog_counts'].get('dry_run_traces', 0)} "
                     "dry runs with a stubbed client, labelled as dry runs; real runs pending) linking all 6 area decision pages."
                 ),
-                decisions_path=None,
+                decisions_path=None,  # the hub only links the area pages
                 lawh_cli=args.lawh_cli,
             )
             if hub_res.returncode != 0:

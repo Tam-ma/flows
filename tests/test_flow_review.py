@@ -21,9 +21,11 @@ Verifies:
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import importlib.util
+import io
 import json
 import os
 import re
@@ -31,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from xml.etree import ElementTree
 from pathlib import Path
 
@@ -252,6 +255,39 @@ class WithoutDesktop(unittest.TestCase):
         self.assertEqual([o["id"] for o in dec["options"]], ["approve", "approve-move-tier", "request-changes"])
         self.assertEqual({a: f"flow-catalog-review-{m['slug']}" for a, m in FRP.AREA_META.items()}, AREA_SLUGS)
         self.assertEqual(tuple(FRP.AREA_META), FRP.AREA_ORDER)
+
+    def test_pages_are_published_as_drafts_that_ask_nothing_unless_in_review(self) -> None:
+        def publish(tmp: str, *flags: str) -> list[tuple]:
+            sent = []
+
+            def client(cmd, **_):
+                asked = json.loads(Path(cmd[cmd.index("--decisions") + 1]).read_text(encoding="utf-8"))
+                sent.append((cmd[cmd.index("--slug") + 1], cmd[cmd.index("--status") + 1], asked))
+                return subprocess.CompletedProcess(cmd, 0, "{}", "")
+            out = Path(tmp) / "out"
+            out.mkdir(exist_ok=True)
+            (out / "index.html").write_text("x", encoding="utf-8")
+            (out / "decisions.json").write_text('[{"key": "job-x"}]', encoding="utf-8")
+            (Path(tmp) / "bundle.json").write_text('{"catalog_counts": {}}', encoding="utf-8")
+            area = {"dir": str(out), "slug": "a", "title": "A", "decisions_count": 1}
+            with mock.patch.multiple(FRP, load_catalog=mock.DEFAULT, load_action_matrix=mock.DEFAULT,
+                                     check_trace_bundle=mock.DEFAULT, DESKTOP_FILES=(),
+                                     generate_review_package=lambda *a, **k: {"areas": [area]}), \
+                    mock.patch.object(FRP.subprocess, "run", client), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(FRP.main(["--desktop", tmp, "--trace-bundle", str(Path(tmp) / "bundle.json"),
+                                           "--out", str(out), *flags]), 0)
+            return sent
+        with tempfile.TemporaryDirectory() as tmp:
+            page, area, asked = "flow-catalog-review", "a", [{"key": "job-x"}]
+            self.assertEqual(publish(tmp, "--publish"), [(page, "draft", [])])
+            self.assertEqual(publish(tmp, "--publish", "--in-review"), [(page, "in_review", asked)])
+            self.assertEqual(publish(tmp, "--publish-by-area"), [(area, "draft", []), (page, "draft", [])])
+            self.assertEqual(publish(tmp, "--publish-by-area", "--in-review"),
+                             [(area, "in_review", asked), (page, "draft", [])])
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                publish(tmp, "--publish", "--publish-by-area")  # the hub would withdraw the questions just asked
+            with self.assertRaises(SystemExit):
+                publish(tmp, "--publish-by-area", "--in-review", "--slug", area)  # so would a hub under an area's address
 
     def test_a_trace_that_says_it_was_not_captured_stays_so(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

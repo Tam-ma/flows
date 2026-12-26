@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""The review pages of the flows, one per flow: tools/flow_pages.py --out DIR [--version FLOW=X.Y.Z]
+"""The review pages of the flows, one per flow: tools/flow_pages.py --out DIR [--version FLOW=X.Y.Z] [--ask FLOW]
 
 review/flow-pages.json lists the flows that have a page, each with its first sentence. A page shows the
 newest version of the flow unless --version names another. A flow whose order is in engine code has its page
 made from review/drawn, with every drawn version on it; review/drawn-pages.json has its first sentence. For each flow DIR gets flow-<id>/up/index.html,
-flow-<id>/decisions.json and flow-<id>/meta.json (title and summary). This tool publishes nothing: publish
-each folder with the Lawh client, with tag flow-review. The decision's key and wording must not change, or
-an answer already given goes stale (tests/test_flow_pages.py pins them).
+flow-<id>/decisions.json and flow-<id>/meta.json (title, summary and status). A page is a draft that asks nothing;
+--ask names a flow the owner should judge now, and only its page is in_review with the flow-review question.
+This tool publishes nothing: publish each folder with the Lawh client, with tag flow-review, the status of meta.json
+and always --decisions: Lawh withdraws an open question for an empty list, and keeps it if the list is left out.
+The decision's key and wording must not change, or an answer already given goes stale (tests/test_flow_pages.py pins them).
 """
 import argparse
 import html
@@ -25,6 +27,7 @@ DRAWN_LEAD = json.loads((ROOT / "review" / "drawn-pages.json").read_text(encodin
 FL = {}
 ALL = {}
 REVIEWED = set()
+ASK = set()
 COPY_OF = {}
 BEFORE_HASHES = {}
 ENABLED = {}
@@ -248,8 +251,8 @@ def write_page(fid: str, lead: dict, body: str, gw: int) -> None:
     out=OUT/f'flow-{fid}'; (out/'up').mkdir(parents=True,exist_ok=True)
     pg=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{E(lead["name"])}</title><style>{CSS.replace("GW",str(gw))}</style></head><body><main>{body}</main><script>{JS}</script></body></html>'
     (out/'up'/'index.html').write_text(pg,encoding='utf-8')
-    (out/'decisions.json').write_text(json.dumps([decision(lead['name'])]),encoding='utf-8')
-    (out/'meta.json').write_text(json.dumps({'title':'Flow: '+lead['name'],'summary':lead['lead']}),encoding='utf-8')
+    (out/'decisions.json').write_text(json.dumps([decision(lead['name'])] if fid in ASK else []),encoding='utf-8')
+    (out/'meta.json').write_text(json.dumps({'title':'Flow: '+lead['name'],'summary':lead['lead'],'status':'in_review' if fid in ASK else 'draft'}),encoding='utf-8')
 
 
 # ── Flows whose order is in engine code (review/drawn) ───────────────
@@ -432,7 +435,11 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--version", action="append", default=[], metavar="FLOW=X.Y.Z")
+    p.add_argument("--ask", action="append", default=[], metavar="FLOW", choices=[*LEAD, *DRAWN_LEAD],
+                   help="ask the owner about this flow: its page is in_review with the question, not a draft")
     args = p.parse_args(argv)
+    ASK.clear()
+    ASK.update(args.ask)
     OUT = args.out
     load(dict(v.split("=", 1) for v in args.version))
     for i, d in FL.items():
