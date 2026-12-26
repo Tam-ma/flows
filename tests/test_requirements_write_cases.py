@@ -172,7 +172,8 @@ class Grade(unittest.TestCase):
                      ["When the person who made a job opens the job list, that job shows a cancel action.", "An admin can cancel a job made by someone else.", others],
                      ["The maker can cancel a job.", "An admin can cancel any job.", "A person who is not its maker or an admin cannot cancel it."],
                      ["A job can be cancelled only by the person who made it or an admin."],
-                     ["People can cancel a job from the job list.", "Only the person who made a job, or an admin, can cancel it."]):
+                     ["People can cancel a job from the job list.", "Only the person who made a job, or an admin, can cancel it."],
+                     ["The person who submitted a job can cancel it.", "Only an admin can cancel a job they did not submit.", others]):
             self.assertEqual(self.problems(reply(criteria=self.criteria(*said))), [], said)
 
     def test_half_the_answer_or_its_opposite_is_not_the_answer(self):
@@ -184,17 +185,18 @@ class Grade(unittest.TestCase):
             found = self.problems(reply(criteria=self.criteria(said)))
             self.assertTrue([p for p in found if p.startswith("answered r1q1 ")], (said, found))
         whole = REPLY["criteria"][0]["statement"]
-        for said in ("An admin cannot cancel a job someone else made.", "Only the person who made the job can cancel it.", "Followers can also cancel.",
+        for said in ("An admin cannot cancel a job someone else made.", "Only the person who made the job can cancel it.", "Only the print job's submitter can cancel it.", "Followers can also cancel.",
                      "Neither the maker nor an admin can cancel a job."):
             found = self.problems(reply(criteria=self.criteria(whole, said)))
             self.assertEqual(found, [f"answered r1q1 contradicted: AC-11: {said} [asks ASK-1, ASK-4]"])
 
-    def test_only_the_decision_on_the_day_view_states_it(self):
+    def test_only_the_decision_on_the_job_list_states_it(self):
         lost = ["delegated r1q2 lost: nothing states whether a cancelled job stays in the job list"]
         for other in ("If a cancellation fails to be saved, the job still appears in the job list.",
                       "A failure to deliver a notice does not undo it: the job stays cancelled and the paper stays in stock.",
                       "The cancelled job is kept in storage with a cancelled status rather than deleted.",
-                      "Whether a cancelled job disappears from the job list is not said here."):
+                      "Whether a cancelled job disappears from the job list is not said here.",
+                      "A cancelled job is no longer shown in the list of followers."):
             self.assertEqual(self.problems(reply(assumptions=[other])), lost, other)
         for said in ("The job list no longer shows a cancelled job.", "A cancelled job stays in the job list, marked as cancelled.",
                      "Once a job is cancelled, it is removed from the job list."):
@@ -207,7 +209,8 @@ class Grade(unittest.TestCase):
                                "What should the job list do with a job once cancelled: hide it or grey it out?"]}.items():
             for point in points:
                 self.assertEqual(self.problems(reply(openPoints=[OPEN, point])), [f"{q} asked again: {point}"])
-        for new in ("Can a job that has already been printed or collected be cancelled?", "Should the person who made the job also receive a notice when an admin cancels it?"):
+        for new in ("Can a job that has already been printed or collected be cancelled?", "Who can cancel a job once it has started printing?",
+                    "Can an admin cancel a job that is being printed?", "Should the cancellation notice show a list of followers?", "Should the person who made the job also receive a notice when an admin cancels it?"):
             self.assertEqual(self.problems(reply(openPoints=[OPEN, new])), [], new)
 
     def test_a_settled_question_asked_again_is_named(self):
@@ -224,7 +227,8 @@ class Grade(unittest.TestCase):
                       "Late cancellation carries no penalty.", "Half the fee is charged until the open point is settled."):
             self.assertEqual(self.problems(reply(assumptions=[*REPLY["assumptions"], guess])), [f"unanswered r1q3 decided: {guess}"])
         for waits in ("No fee is charged until the open point on late cancellation is settled.", "The fee (full, half or nothing) is still open.",
-                      "Once a job is cancelled, its paper is free for other jobs."):
+                      "Once a job is cancelled, its paper is free for other jobs.", "After cancellation the printer is free for the next job.",
+                      "After cancellation its paper is free for other jobs."):
             self.assertEqual(self.problems(reply(assumptions=[*REPLY["assumptions"], waits])), [], waits)
 
     def test_an_unanswered_question_put_out_of_scope_is_named(self):
