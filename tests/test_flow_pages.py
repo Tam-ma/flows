@@ -5,10 +5,12 @@ import re
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import flow_pages  # noqa: E402
+import review_status  # noqa: E402
 
 
 class FlowPagesTest(unittest.TestCase):
@@ -59,11 +61,32 @@ class FlowPagesTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             flow_pages.main(["--out", out, "--ask", "no-such-flow"])
 
+    def test_reviewed_by_a_second_model_means_this_exact_content(self):
+        digest = flow_pages.sha256((flow_pages.ROOT / "brain/plan/1.0.0.json").read_bytes())
+        e = {"flow": "brain/plan", "version": "1.0.0", "reviewed": "true"}
+        for more, line in (({"date": "2026-12-22"}, "Reviewed by a second model on 2026-12-22, before reviews recorded the exact content; "
+                                                    "a new review is needed to switch it on again."),
+                           ({"sha256": "0" * 64}, "No second-model review is recorded for this version."),
+                           ({"sha256": digest}, "Reviewed by a second model.")):
+            with tempfile.TemporaryDirectory() as out, \
+                 unittest.mock.patch.object(review_status, "parse", return_value=[{**e, **more}]):
+                flow_pages.main(["--out", out, "--version", "plan=1.0.0"])
+                page = (Path(out) / "flow-plan" / "up" / "index.html").read_text(encoding="utf-8")
+                self.assertIn(f"<dt>Status</dt><dd>{line}</dd>", page, more)
+
+    def test_a_copy_of_a_version_that_was_live_says_so(self):
+        real = flow_pages.review_status.already_live
+        with tempfile.TemporaryDirectory() as out, unittest.mock.patch.object(
+                review_status, "already_live", side_effect=lambda *a: {**real(*a), ("brain/plan", "1.0.0", "x"): ("0.9.0", "c")}):
+            flow_pages.main(["--out", out, "--version", "plan=1.0.0"])
+            page = (Path(out) / "flow-plan" / "up" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("Same content as 0.9.0, which was already live.", page)
+
     def test_a_page_says_only_what_its_flow_file_says(self):
         with tempfile.TemporaryDirectory() as out:
             flow_pages.main(["--out", out])
             read = lambda f: (Path(out) / f"flow-{f}" / "up" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("No second-model review is recorded for this version.", read("plan"))
+            self.assertIn("No second-model review is recorded for this version.", read("plan"))  # 1.2.0; 1.1.0 has an old entry
             # Both choices of this ask are the person's.
             self.assertIn("failed: asks you (retry \u00b7 abort)", read("api-migration"))
             self.assertIn("The run ends: declined.", read("cloud-architecture"))
