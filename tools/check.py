@@ -55,6 +55,8 @@ week CI runs everything with --all.
 11. Client rules (tools/client_rules.py): on a gate that names a human_approval_action only a yes routes next, and a
    step's output fields are ones Desktop takes (names, caps, 64 KiB together). Every Brain version, published ones too. A new
     version's reviewer step also declares a review or a report (Desktop 0.1.75 reads which).
+12. Time limits (person_timeout_problems): a new Brain version writes none on a person's question, neither in
+   its spec nor in an activity. A limit on a machine's step stays allowed.
 
 --record rewrites the expected results of the Brain flows (expected/brain/) from
 runs at tamma's main, and at Brain's next for the versions checked there. Review
@@ -324,6 +326,79 @@ def route_problems(base: Tree, head: Tree) -> list[str]:
         if isinstance(doc, dict):
             out += [f"{path}: {f}" for f in routes.findings(doc)]
     return out
+
+
+WAIT_LIMITS = {"timeoutSeconds", "waitTimeoutSeconds", "defaultHumanWaitTimeoutSeconds"}
+
+
+def person_timeout_problems(base: Tree, head: Tree) -> list[str]:
+    """Each time limit that a new Brain version writes on a person's question. A Full run waits for its person."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            doc = json.loads(head[path])
+        except ValueError:
+            continue  # problems() says so
+        out += [f"{path}: {where} has a time limit ({limit}). A person's question waits until it is answered: "
+                'write "timeout": "none" in the spec, -1 in an activity' for where, limit in _person_timeouts(doc)]
+    return out
+
+
+def _limits(given) -> bool:
+    try:
+        return given is not None and float(given) >= 0
+    except (TypeError, ValueError):
+        return True  # a script: what it gives can't be told here
+
+
+def _person_timeouts(doc) -> list[tuple[str, object]]:
+    found, variables, waits = [], {}, []
+
+    def spec(stages) -> None:
+        for n, stage in enumerate(stages if isinstance(stages, list) else (), 1):
+            if not isinstance(stage, dict):
+                continue
+            if stage.get("timeout", "none") != "none":
+                found.append((f"stage {n}: timeout", stage["timeout"]))
+            asks = stage.get("kind") == "gate" or stage.get("human_approval_action") or stage.get("human_approval_question")
+            if asks and stage.get("timeout_seconds") is not None:
+                found.append((f"stage {n}: timeout_seconds", stage["timeout_seconds"]))
+            for held in ("routes", "choices"):
+                ways = stage.get(held)
+                for key, way in ways.items() if isinstance(ways, dict) else ():
+                    for route in routes._within(way):
+                        ask = route.get("ask")
+                        if isinstance(ask, dict) and ask.get("timeout", "none") != "none":
+                            found.append((f"stage {n}: {held}.{key}: an ask's timeout", ask["timeout"]))
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            for v in node.get("variables") if isinstance(node.get("variables"), list) else ():
+                if isinstance(v, dict) and isinstance(v.get("id"), str):
+                    variables[v["id"]] = v.get("value")
+            waits.extend((f"{node.get('id')}: {key}", node[key]) for key in sorted(WAIT_LIMITS & node.keys()))
+            for key, value in node.items():
+                if key == "tamma:catalogSpec":
+                    spec(value.get("stages") if isinstance(value, dict) else None)
+                else:
+                    walk(value)
+
+    walk(doc)
+    for where, value in waits:
+        given = value.get("expression") if isinstance(value, dict) else value
+        if isinstance(given, dict):
+            given, kind = given.get("value"), given.get("type")
+            if kind == "Variable" and isinstance(given, dict):  # its value here, and the one it is declared with
+                limits = [given.get("value"), variables.get(given.get("id"))]
+            else:
+                limits = [given]
+        else:
+            limits = [given]
+        found += [(where, limit) for limit in limits if _limits(limit)][:1]
+    return found
 
 
 def activation_problems(base: Tree, head: Tree, messages: str) -> list[str]:
@@ -1267,6 +1342,7 @@ def main(argv: list[str] | None = None) -> int:
     for n in notes:
         print(f"note  {n}", file=sys.stderr)
     found += route_problems(base, head)
+    found += person_timeout_problems(base, head)
     failed, step_notes = step_output_problems(base, head, step_outputs.load_readings())
     found += failed
     for n in step_notes:
