@@ -39,7 +39,8 @@ week CI runs everything with --all.
 6. Shared sub-flows (tools/subflows.py): every call is pinned to a version
    here that fits, with the inputs its sub-flow declares; subflows/lock.json
    pins each caller exactly; a new Lite pack is assembled. Steps that copy a
-   shared sub-flow instead of calling it are listed as warnings.
+   shared sub-flow instead of calling it are listed as warnings, and so is a
+   new Brain version with more than 15 steps on one map (large_maps).
 7. Routes (tools/routes.py): a new Brain version that uses Full's routing fields (engine 5) has to pass
    tamma's routing rules, and declare the engine they need. At the product check, tamma's catalog has
    to put those fields at the engine routes.py expects. An ask a new version for engine 22 or later
@@ -322,6 +323,32 @@ def route_problems(base: Tree, head: Tree) -> list[str]:
         if isinstance(doc, dict):
             out += [f"{path}: {f}" for f in routes.findings(doc)]
     return out
+
+
+def large_maps(base: Tree, head: Tree) -> list[str]:
+    """Each new Brain version with more steps on one map than a reader can follow. A guide, never a failure:
+    a straight flow is not cut in two for the number."""
+    out = []
+    for path in sorted(p for p in head if p not in base and parts(p) and parts(p)[0] == "brain"):
+        try:
+            steps = _steps(json.loads(head[path]))
+        except ValueError:
+            continue  # problems() says so
+        if steps > LARGE_MAP:
+            out.append(f"{path}: {steps} steps on one map. Above about 12 to {LARGE_MAP}, split it into sub-flows by "
+                       "purpose; leave a simple straight flow whole")
+    return out
+
+
+def _steps(node) -> int:
+    """The steps of the largest map in a definition: the stages of a catalogue spec, or a flowchart's activities.
+    What a sub-flow holds is on its own map."""
+    if isinstance(node, list):
+        return max(map(_steps, node), default=0)
+    if not isinstance(node, dict):
+        return 0
+    own = [len(node[key]) for key in ("stages", "activities") if isinstance(node.get(key), list)]
+    return max([*own, *map(_steps, node.values())], default=0)
 
 
 def activation_problems(base: Tree, head: Tree, messages: str) -> list[str]:
@@ -926,6 +953,7 @@ def desktop_offer(clone: Path) -> dict[str, str]:
     return {"engine": str(json.loads(out)["engineApiVersion"])}
 
 
+LARGE_MAP = 15  # steps; a guide for new flows (large_maps), not a limit
 CHECKS = {"brain": check_brain, "lite": check_lite, "shared": check_desktop, "local": check_desktop}
 
 
@@ -1255,6 +1283,11 @@ def main(argv: list[str] | None = None) -> int:
     if copies and os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::warning title=Steps that copy a shared sub-flow::{len(copies)} steps copy a shared sub-flow instead of calling it: "
               + "%0A".join(copies), file=sys.stderr)
+    large = large_maps(base, head)
+    for w in large:
+        print(f"warn  {w}", file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=Large map::{w}", file=sys.stderr)
     desktop = a.desktop or next((tooling[t] for t in DESKTOP if t in tooling and (Path(tooling[t]) / approvals.MATRIX).exists()), "")
     failed, notes = desktop_rules(base, head, desktop)
     found += failed
@@ -1342,7 +1375,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{sum(f['state'] == 'new' for f in flows)} new", file=sys.stderr)
     if a.json:
         print(json.dumps({"report_version": 1, "ok": ok, "only_results_differ": only_results, "partial": bool(a.only or a.structure_only), "base": a.base, "flows": flows,
-                          "problems": found, "step_output_notes": step_notes, "copies": copies, "product_checks": checks}, indent=2))
+                          "problems": found, "step_output_notes": step_notes, "copies": copies, "large_maps": large, "product_checks": checks}, indent=2))
     return 0 if ok else 1
 
 

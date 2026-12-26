@@ -656,6 +656,24 @@ class CheckRepo(unittest.TestCase):
             self.assertEqual((tier, is_released), ("local", False))
             self.assertEqual(commit, released)
 
+class LargeMaps(unittest.TestCase):
+    def test_a_new_large_flow_is_a_warning(self):
+        def flow(stages=0, activities=0, inside=0):
+            child = {"type": "Elsa.Flowchart", "activities": [{"id": str(i)} for i in range(inside)]}
+            return json.dumps({"customProperties": {"tamma:catalogSpec": {"stages": [{"kind": "prompt"}] * stages}},
+                               "root": {"activities": [{"id": str(i)} for i in range(activities)] + [child] * bool(inside)}}).encode()
+        path = "brain/sample/1.0.0.json"
+        for doc, steps in ((flow(stages=15), 0), (flow(stages=16), 16), (flow(activities=16), 16), (flow(activities=7, inside=17), 17),
+                           (flow(stages=9, activities=8), 0), (b"[]", 0), (b"{", 0)):
+            with self.subTest(steps=steps):
+                found = cr.large_maps({}, {path: doc})
+                self.assertEqual(len(found), 1 if steps else 0, found)
+                if steps:
+                    self.assertIn(f"{path}: {steps} steps on one map", found[0])
+        self.assertEqual(cr.large_maps({path: flow(stages=16)}, {path: flow(stages=16)}), [], "a published version stays")
+        self.assertEqual(cr.large_maps({}, {"lite/sample/1.0.0/flow.json": flow(stages=16)}), [], "Full only")
+
+
 class BrainShards(unittest.TestCase):
     """CI splits Brain's check into its tests and shards of its versions. Together they are the one check."""
 
