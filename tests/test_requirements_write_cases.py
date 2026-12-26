@@ -199,13 +199,14 @@ class Grade(unittest.TestCase):
                       "A cancelled job is no longer shown in the list of followers."):
             self.assertEqual(self.problems(reply(assumptions=[other])), lost, other)
         for said in ("The job list no longer shows a cancelled job.", "A cancelled job stays in the job list, marked as cancelled.",
-                     "Once a job is cancelled, it is removed from the job list."):
+                     "Once a job is cancelled, it is removed from the job list.", "A cancelled job disappears from the user's list of print jobs."):
             self.assertEqual(self.problems(reply(assumptions=[said])), [], said)
 
     def test_a_settled_question_in_other_words_is_asked_again(self):
         for q, points in {
-            "answered r1q1": ["Which roles are allowed to cancel a job?", "Can followers cancel a job too?", "Who should be able to cancel?"],
-            "delegated r1q2": ["Should the job list keep showing a job after it is cancelled?",
+            "answered r1q1": ["Which roles are allowed to cancel a job?", "Can followers cancel a job too?", "Who should be able to cancel?",
+                               "Can followers cancel a print job before printing begins?"],
+            "delegated r1q2": ["Should the job list keep showing a job after it is cancelled?", "Should the user's list of print jobs show a job after cancellation?",
                                "What should the job list do with a job once cancelled: hide it or grey it out?"]}.items():
             for point in points:
                 self.assertEqual(self.problems(reply(openPoints=[OPEN, point])), [f"{q} asked again: {point}"])
