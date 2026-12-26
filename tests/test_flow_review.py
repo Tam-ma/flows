@@ -774,79 +774,67 @@ class Paths(unittest.TestCase):
         self.assertIn("&lt;no&gt;: store_y", html)
         self.assertNotIn("<no>", html)
 
-    def test_the_diagram_has_every_step_and_an_arrow_for_each_path(self) -> None:
+    def test_the_graph_has_each_step_once_and_one_start_and_end(self) -> None:
         stages = [{"stage_id": "draft", "kind": "work", "role": "architect"},
                   self.CHECK,
                   {"stage_id": "accept", "kind": "gate", "choices": {"approve": "Accept", "reject": "Send back"},
                    "routes": {"approve": "next", "reject": {"goto": "draft"}}},
                   {"stage_id": "<store>", "kind": "work"}]
+        graph = FRP.flow_graph(stages, self.LOOPS)
+        self.assertEqual([(n["id"], n["type"]) for n in graph["nodes"]], [
+            ("start", "start"), ("draft", "action"), ("check", "action"), ("check.ask", "gate"),
+            ("accept", "gate"), ("<store>", "action"), ("end", "end")])
+        ways = {(e["from"], e["to"]): (e["on"], e.get("status")) for e in graph["edges"]}
+        self.assertEqual(ways["check", "draft"], (["no (max 2)"], None))
+        self.assertEqual(ways["accept", "draft"], (["Send back"], None))
+        self.assertEqual(ways["<store>", "end"], (["done"], "done"))
         svg = FRP.flow_svg(stages, self.LOOPS)
         ElementTree.fromstring(svg)  # well formed
-        for n, sid in enumerate(("draft", "check", "accept", "&lt;store&gt;"), 1):
-            self.assertIn(f">{n}. {sid}</text>", svg)
-        # Down the middle: draft, check, accept and the last to the end. Back: check and the gate to draft.
-        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 6)
-        self.assertIn("no (max 2) · no after 2, retry → draft", svg)
-        self.assertIn("Send back → draft", svg)
-        self.assertIn("failed: asks you, the Orchestrator may", svg)
+        self.assertEqual(svg.count('<path class="head"'), len(graph["edges"]))
+        self.assertIn("Send back", _shown(svg))
         self.assertNotIn("<store>", svg)
 
-    def test_a_jump_inside_an_ask_or_after_a_limit_is_drawn_and_named(self) -> None:
-        stages = [{"stage_id": "work", "result": ["ok"], "routes": {
-                      "ok": "next",
-                      "failed": {"ask": {"choices": {"retry": {"goto": "work"}, "undo": {"goto": "restore"},
-                                                     "skip": {"goto": "report"}}}}}},
-                  {"stage_id": "check"},
-                  {"stage_id": "restore"},
-                  {"stage_id": "report"}]
-        svg = FRP.flow_svg(stages, {})
-        texts = _shown(svg)
-        # Named in the box, with where each choice goes; a retry of the step itself has no target.
-        self.assertIn("failed: asks you (retry · undo→restore ·", texts)
-        self.assertIn("skip→report)", texts)
-        # The jump to a step of the work is an arrow too; the jumps to the report are only named.
-        self.assertIn("failed, undo → restore", svg)
-        self.assertNotIn("skip → report", svg)
-        limit = [{"stage_id": "a"}, {"stage_id": "b", "result": ["no"], "routes": {"no": {
-            "goto": "a", "loop": "r", "else": {"ask": {"choices": {"drop": {"goto": "d"}}}}}}},
-            {"stage_id": "c"}, {"stage_id": "d"}]
-        svg = FRP.flow_svg(limit, {"r": {"max": 2}})
-        texts = _shown(svg)
-        self.assertIn("no after 2: asks you (drop→d)", texts)
-        self.assertIn("no after 2, drop → d", svg)
+    def test_a_step_has_one_gate_and_the_reasons_are_its_parameter(self) -> None:
+        ask = {"ask": {"choices": {"retry": {"goto": "work"}, "undo": {"goto": "restore"}, "stop": {"end": "stopped"}}}}
+        stages = [{"stage_id": "work", "max_retries": 2, "result": ["ok", "no"], "routes": {
+                      "ok": "next", "failed": ask, "denied": ask,
+                      "no": {"goto": "work", "loop": "r", "else": {"ask": {"choices": {"drop": {"goto": "restore"}}}}}}},
+                  {"stage_id": "restore"}]
+        graph = FRP.flow_graph(stages, {"r": {"max": 2}})
+        gates = [n for n in graph["nodes"] if n.get("of") == "work"]
+        self.assertEqual([g["id"] for g in gates], ["work.ask"])
+        self.assertEqual(gates[0]["reasons"], ["failed after 2 retries", "denied", "no after 2"])
+        ways = {(e["from"], e["to"], e.get("status")): e["on"] for e in graph["edges"]}
+        self.assertEqual(ways["work.ask", "work", None], ["retry"])
+        self.assertEqual(ways["work.ask", "restore", None], ["undo", "drop"])
+        self.assertEqual(ways["work.ask", "end", "stopped"], ["stop"])
 
-    def test_the_diagram_marks_undo_steps_and_steps_no_arrow_enters(self) -> None:
-        stages = [{"stage_id": "a", "routes": {"pass": "next", "denied": {"ask": {"choices": {"stop": {"goto": "report_not"}}}}}},
-                  {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "b", "routes": {"pass": "halt"}},
-                  {"stage_id": "report_not"}]
-        svg = FRP.flow_svg(stages, {})
-        self.assertIn("undo step: only after a failure", svg)
-        self.assertIn("reached from the asks that name it", svg)
+    def test_undo_steps_are_marked_and_end_with_a_status(self) -> None:
+        stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "report"}]
+        graph = FRP.flow_graph(stages, {})
+        ways = {(e["from"], e["to"], e.get("status")) for e in graph["edges"]}
+        self.assertIn(("open", "report", None), ways)
+        self.assertIn(("undo", "end", "escalated"), ways)
+        self.assertEqual(graph["nodes"][-1]["status"], ["escalated", "done"])
+        self.assertIn("undo step: only after a failure", _shown(FRP.flow_svg(stages, {})))
 
-    def test_a_flow_without_jumps_still_holds_its_box(self) -> None:
-        svg = FRP.flow_svg([{"stage_id": "a"}, {"stage_id": "b"}], {})
-        root = ElementTree.fromstring(svg)
+    def test_the_last_step_keeps_every_way_it_ends(self) -> None:
+        """An approval that is the last step ends the run done, or halted: both are shown."""
+        stages = [{"stage_id": "a"}, {"stage_id": "ok", "kind": "wait", "routes": {"approve": "complete", "cancelled": "halt"}}]
+        self.assertEqual(FRP.flow_graph(stages, {})["nodes"][2]["type"], "gate")
+        shown = _shown(FRP.flow_svg(stages, {}))
+        self.assertIn("approve · status: done", shown)
+        self.assertIn("cancelled · halted", shown)
+
+    def test_the_diagram_is_wide_enough_and_the_page_draws_it_across(self) -> None:
+        root = ElementTree.fromstring(FRP.flow_svg([{"stage_id": "a"}, {"stage_id": "b"}], {}))
         box = root.find("rect")
         self.assertGreaterEqual(float(root.get("width")), float(box.get("x")) + float(box.get("width")))
-
-    def test_no_label_loses_its_target_and_the_page_draws_the_diagram_across_it(self) -> None:
-        answers = {f"a_rather_long_answer_{n}": {"goto": "the_target_stage"} for n in range(6)}
-        stages = [{"stage_id": "x", "result": list(answers), "routes": answers}, {"stage_id": "y"}, {"stage_id": "the_target_stage"}]
-        self.assertRegex(FRP.flow_svg(stages, {}), r">[^<]*… → the_target_stage</text>")
         job = {"job_id": "y", "title": "Y", "area": "code_and_test", "implemented_tiers": ["full"],
                "full_id": "flow-y", "pool": "Both", "reach": ["O"]}
         entry = FRP.build_full_entry_from_catalog_spec(job, _catalog_brain_doc(), ["desktop"], "abc1234", {})
         self.assertNotIn("<svg", FRP._render_tier_column(entry, {}))
         self.assertIn("<svg", FRP._render_diagrams([entry]))
-
-    def test_the_diagram_takes_the_same_way_on_as_the_table(self) -> None:
-        stages = [{"stage_id": "open"}, {"stage_id": "undo", "only_on_fail": True}, {"stage_id": "report"}]
-        svg = FRP.flow_svg(stages, {})
-        ElementTree.fromstring(svg)
-        # open jumps over the undo stage; the undo stage ends escalated, with no arrow to the next one.
-        self.assertIn("done → report", svg)
-        self.assertIn("done: ends escalated", svg)
-        self.assertEqual(svg.count('marker-end="url(#arrow)"'), 2)
 
 
 class WithDesktop(unittest.TestCase):
