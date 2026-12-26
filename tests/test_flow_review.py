@@ -275,14 +275,17 @@ class WithoutDesktop(unittest.TestCase):
                                      generate_review_package=lambda *a, **k: {"areas": [area]}), \
                     mock.patch.object(FRP.subprocess, "run", client), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(FRP.main(["--desktop", tmp, "--trace-bundle", str(Path(tmp) / "bundle.json"),
-                                           "--out", str(out), "--publish", "--publish-by-area", *flags]), 0)
+                                           "--out", str(out), *flags]), 0)
             return sent
         with tempfile.TemporaryDirectory() as tmp:
-            single, area, hub = "flow-catalog-review", "a", "flow-catalog-review"
-            self.assertEqual(publish(tmp), [(slug, "draft", []) for slug in (single, area, hub)])
-            asked = [{"key": "job-x"}]
-            self.assertEqual(publish(tmp, "--in-review"),
-                             [(single, "in_review", asked), (area, "in_review", asked), (hub, "draft", [])])
+            page, area, asked = "flow-catalog-review", "a", [{"key": "job-x"}]
+            self.assertEqual(publish(tmp, "--publish"), [(page, "draft", [])])
+            self.assertEqual(publish(tmp, "--publish", "--in-review"), [(page, "in_review", asked)])
+            self.assertEqual(publish(tmp, "--publish-by-area"), [(area, "draft", []), (page, "draft", [])])
+            self.assertEqual(publish(tmp, "--publish-by-area", "--in-review"),
+                             [(area, "in_review", asked), (page, "draft", [])])
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                publish(tmp, "--publish", "--publish-by-area")  # the hub would withdraw the questions just asked
 
     def test_a_trace_that_says_it_was_not_captured_stays_so(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

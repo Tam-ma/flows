@@ -3051,8 +3051,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help="Output directory for self-contained Lawh HTML + decisions.json")
     parser.add_argument("--area", default=None, help="Optional single area to render")
     parser.add_argument("--split-by-area", action="store_true", help="Also emit 6 area sub-bundles (<=50 decisions each)")
-    parser.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
-    parser.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
+    modes = parser.add_mutually_exclusive_group()  # both write the page of --slug
+    modes.add_argument("--publish", action="store_true", help="Publish single 120-decision page to Lawh")
+    modes.add_argument("--publish-by-area", action="store_true", help="Publish 6 area pages (120 decisions total) + master hub page to Lawh")
     parser.add_argument("--in-review", action="store_true", help="Publish for the owner to answer: status in_review, with the decisions; the hub page asks nothing and stays a draft. Without it every page is a draft and its open questions are withdrawn")
     parser.add_argument("--project", default="tamma", help="Lawh project slug (default: tamma)")
     parser.add_argument("--slug", default="flow-catalog-review", help="Lawh page slug (default: flow-catalog-review)")
