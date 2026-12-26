@@ -485,6 +485,7 @@ releases. Lite: every playbook that released Desktop runs standalone (all but is
 parallel-feature), where a step edits files, runs commands, or needs an earlier step's output. desktop-coding,
 desktop-issue-cycle and desktop-debug stay on: only their `file_issue` path breaks, and it's being fixed.
 desktop-triage is switched off until the app can name the issue a run is about.
+research is switched off until its next version is ready.
 
 The Brain flows `git-commit-push` and `repo-hygiene` stay off for good: Desktop's local flows of the same names
 replace them, and Brain will call those by id once a call for running a shared local flow exists. Neither gets a
