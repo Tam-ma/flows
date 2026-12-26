@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SYSTEM = ROOT / "prompts/product_owner/_system.md"
-CASES = ("bookings", "loans")
+CASES = ("print_jobs", "loans")
 RELEASES = ("0.1.69", "0.1.70", "0.1.71")
 # Desktop has no default model for a role: the person ranks accounts (tamma-providers/src/roles.rs, NEEDS_RANKING). This
 # is the first model its Roles page suggests for the role this step routes as (planner, so architect:
@@ -312,8 +312,8 @@ def left_out_clauses(text: str) -> list[str]:
 
 def contradictions(quotes: dict, document: str, out_of_scope: list[str]) -> dict:
     """asked.rs contradictions (0.1.69 and 0.1.70:1367): each asked item the document seems to leave out, with the clause
-    that says so. It compares words, so "Restoring a cancelled booking" out of scope counts against "When a booking is
-    cancelled, the room is free"."""
+    that says so. It compares words, so "Restoring a cancelled job" out of scope counts against "When a job is
+    cancelled, its paper goes back into stock"."""
     out = {}
     for clause in left_out_clauses(document) + out_of_scope:
         scores = {i: s for i, q in quotes.items() if (s := about(clause, i, q))}
