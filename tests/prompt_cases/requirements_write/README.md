@@ -13,9 +13,9 @@ what the person would lose.
 
 There are two cases:
 
-- **`bookings`**: cancelling a meeting-room booking. It has a known false alarm. Desktop compares words to find an asked
-  item that a document leaves out, so an out-of-scope line such as "Restoring a cancelled booking" reads as dropping "When
-  a booking is cancelled, the room is free". The release then sends a good reply back. That says nothing about the
+- **`print_jobs`**: cancelling a print job. It has a known false alarm. Desktop compares words to find an asked item that
+  a document leaves out, so an out-of-scope line such as "Restoring a cancelled job" reads as dropping "When a job is
+  cancelled, its paper goes back into stock". The release then sends a good reply back. That says nothing about the
   prompt, so do not compare two versions on "taken first time" here.
 - **`loans`**: a mail that warns a borrower before a loan ends. It asks the same three kinds of question without that
   clash, so "taken first time" means more here.

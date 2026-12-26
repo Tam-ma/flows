@@ -19,20 +19,20 @@ ACTION = ("---\nvariables: workItemJson, conventions\nversion: 1\n---\nWrite it.
           "{{ conventions }}{{branch}}\n\nKeep this. Reply like this:\n```json\n{\"a\": 1}\n```\nField rules.\n")
 # sha256 of what the release's own code composed from SYSTEM and ACTION (release_reader/main.rs).
 COMPOSED = {
-    "0.1.69": "081c94cea76f98ad966fc89a9b60f4272fe35ff28fb5153fbdc78c943b5aa812",
-    "0.1.70": "61ce3c4690f915adb2d0ef7009de0555fff366c71523077dc9f55b3de1854af2",
-    "0.1.71": "d575d7ae5ddcb415d13bf9ec914efabb4f2f0bf69dda0d3c9b2d4af34fda8d81",
+    "0.1.69": "b72ebebc3ef0ed8eeb84c9c3fb50d149ab2e0f1c72347c28672b34caa69d67c2",
+    "0.1.70": "5e3b6a462c28ab1b055ffb315cf605204f918cf4bb9445e1e6bc425d71090c85",
+    "0.1.71": "922e2e0df2f04a3507299cfb4aaa742b23df5c4d0067d768037be0253bd5ee80",
 }
 CASES = {name: g.load_case(name) for name in g.CASES}
-OPEN = {"point": "The late fee", "restates": "r1q3", "description": "What is charged for a booking cancelled less than 24 hours before it starts?"}
-NAMED = {"about": "Whether a cancelled booking stays in the day view", "chose": "It disappears", "keeps_existing": True, "why": "Simple"}
+OPEN = {"point": "The late fee", "restates": "r1q3", "description": "What is charged for a job cancelled less than 24 hours before it is printed?"}
+NAMED = {"about": "Whether a cancelled job stays in the job list", "chose": "It disappears", "keeps_existing": True, "why": "Simple"}
 REPLY = {
-    "issueId": "example-org/meeting-rooms#42", "summary": "Cancelling.", "outOfScope": [],
+    "issueId": "example-org/print-shop#42", "summary": "Cancelling.", "outOfScope": [],
     "criteria": [
-        {"id": "AC-1", "form": "checklist", "statement": "Only the person who made a booking, and admins, can cancel it from the day view.", "asks": ["ASK-1", "ASK-4"]},
-        {"id": "AC-2", "form": "given-when-then", "given": "a booking", "when": "it is cancelled", "then": "the room is free", "asks": ["ASK-2"]},
-        {"id": "AC-3", "form": "checklist", "statement": "Everyone who was invited gets a notice.", "asks": ["ASK-3"]}],
-    "assumptions": ["A cancelled booking disappears from the day view."], "openPoints": [OPEN]}
+        {"id": "AC-1", "form": "checklist", "statement": "Only the person who made a job, and admins, can cancel it from the job list.", "asks": ["ASK-1", "ASK-4"]},
+        {"id": "AC-2", "form": "given-when-then", "given": "a job", "when": "it is cancelled", "then": "its paper goes back into stock", "asks": ["ASK-2"]},
+        {"id": "AC-3", "form": "checklist", "statement": "Everyone who follows a job gets a notice.", "asks": ["ASK-3"]}],
+    "assumptions": ["A cancelled job disappears from the job list."], "openPoints": [OPEN]}
 
 
 def reply(**change) -> str:
@@ -91,16 +91,16 @@ class Read(unittest.TestCase):
         raw = reply(assumptions=[NAMED])
         for release in ("0.1.69", "0.1.70"):
             self.assertIn("## Assumptions\n\n- None\n", g.read(release, raw)["document"])
-        self.assertIn("- Whether a cancelled booking stays in the day view: It disappears\n", g.read("0.1.71", raw)["document"])
-        changes = reply(assumptions=[{**NAMED, "keeps_existing": False, "changes": "the view"}])
-        self.assertIn("It disappears (changes existing behaviour: the view)\n", g.read("0.1.71", changes)["document"])
+        self.assertIn("- Whether a cancelled job stays in the job list: It disappears\n", g.read("0.1.71", raw)["document"])
+        changes = reply(assumptions=[{**NAMED, "keeps_existing": False, "changes": "the list"}])
+        self.assertIn("It disappears (changes existing behaviour: the list)\n", g.read("0.1.71", changes)["document"])
 
     def test_0_1_71_sends_back_an_assumption_it_cannot_read(self):
         for bad in ([{"about": "a"}], [1], "x"):
             self.assertEqual(self.code("0.1.71", reply(assumptions=bad)), "invalid_assumptions")
 
     def test_no_open_point_falls_back_to_the_supplied_one(self):
-        self.assertEqual(g.read("0.1.70", reply(openPoints=[]))["open_points"], CASES["bookings"]["seeds"])
+        self.assertEqual(g.read("0.1.70", reply(openPoints=[]))["open_points"], CASES["print_jobs"]["seeds"])
 
     def test_an_assumption_that_says_it_is_open_is_asked_and_a_deferred_one_is_sent_back(self):
         said = "The colour is still open."
@@ -112,16 +112,16 @@ class Read(unittest.TestCase):
         self.assertEqual(self.code("0.1.70", reply(criteria=[])), "no_criteria")
 
     def test_an_asked_item_the_document_seems_to_leave_out_is_sent_back_with_the_clause(self):
-        clause = "Restoring a cancelled booking"
+        clause = "Restoring a cancelled job"
         for release in g.RELEASES:
-            got = g.read(release, reply(outOfScope=[clause, "Editing a booking"]))
+            got = g.read(release, reply(outOfScope=[clause, "Editing a job"]))
             self.assertEqual((got["retry_code"], got["document"], got["left_out"]), ("asked_items", None, {"ASK-2": clause}))
             self.assertIn(clause, got["draft"])
         self.assertEqual(g.contradictions({"ASK-3": "Send a notice."}, "- ASK-3 is out of scope.\n", []), {"ASK-3": "- ASK-3 is out of scope."})
         self.assertEqual(g.contradictions({"ASK-3": "Send a notice."}, "- It refuses an unsupported notice sent twice.\n", []), {})
 
     def test_a_criterion_with_a_line_break_loses_its_asks_and_is_sent_back(self):
-        broken = [{**REPLY["criteria"][0], "statement": REPLY["criteria"][0]["statement"] + "\nAlso from the week view."}, *REPLY["criteria"][1:]]
+        broken = [{**REPLY["criteria"][0], "statement": REPLY["criteria"][0]["statement"] + "\nAlso from the history page."}, *REPLY["criteria"][1:]]
         for release in g.RELEASES:
             got = g.read(release, reply(criteria=broken))
             self.assertEqual((got["retry_code"], set(got["left_out"])), ("asked_items", {"ASK-1", "ASK-4"}))
@@ -146,9 +146,9 @@ class Grade(unittest.TestCase):
         self.assertEqual(self.problems(reply(assumptions=[NAMED]), "0.1.71"), [])
 
     def test_a_lost_answer_or_decision_is_named(self):
-        silent = [{**REPLY["criteria"][0], "statement": "A booking can be cancelled."}, *REPLY["criteria"][1:]]
-        self.assertEqual(self.problems(reply(criteria=silent)), [f"answered r1q1 lost: nothing states {part}" for part in CASES["bookings"]["expect"]["answered"]["r1q1"]["stated"]])
-        self.assertEqual(self.problems(reply(assumptions=[])), ["delegated r1q2 lost: nothing states whether a cancelled booking stays in the day view"])
+        silent = [{**REPLY["criteria"][0], "statement": "A job can be cancelled."}, *REPLY["criteria"][1:]]
+        self.assertEqual(self.problems(reply(criteria=silent)), [f"answered r1q1 lost: nothing states {part}" for part in CASES["print_jobs"]["expect"]["answered"]["r1q1"]["stated"]])
+        self.assertEqual(self.problems(reply(assumptions=[])), ["delegated r1q2 lost: nothing states whether a cancelled job stays in the job list"])
 
     def test_an_entry_the_reader_drops_is_named(self):
         found = self.problems(reply(assumptions=[NAMED]))
@@ -157,7 +157,7 @@ class Grade(unittest.TestCase):
         self.assertEqual(found, ['openPoints entry dropped: {"point": "x", "restates": "r1q3"}'])
 
     def test_a_new_question_about_the_same_people_is_not_a_settled_one_asked_again(self):
-        new = "When an admin cancels someone else's booking, does the person who made the booking also get the notice, or only see it in the day view?"
+        new = "When an admin cancels someone else's job, does the person who made the job also get the notice, or only see it in the job list?"
         self.assertEqual(self.problems(reply(openPoints=[OPEN, new])), [])
 
     def criteria(self, *first):
@@ -165,71 +165,72 @@ class Grade(unittest.TestCase):
         return [{"id": f"AC-{n}1", "form": "checklist", "statement": t, "asks": ["ASK-1", "ASK-4"]} for n, t in enumerate(first)] + REPLY["criteria"][1:]
 
     def test_each_way_of_saying_who_can_cancel_counts(self):
-        others = "A user who is neither the booking's maker nor an admin sees no cancel action, and their request is refused."
-        for said in (["The person who made a booking and any admin each see a cancel action on it.", others],
-                     ["Each booking offers a cancel action to the user who made that booking and to any admin user.", others],
-                     ["A booking that has not yet ended shows a cancel action to the person who made it.", "An admin who did not make a booking can cancel it.", others],
-                     ["When the person who made a booking opens the day view, that booking shows a cancel action.", "An admin can cancel a booking made by someone else.", others],
-                     ["The maker can cancel a booking.", "An admin can cancel any booking.", "A person who is not its maker or an admin cannot cancel it."],
-                     ["A booking can be cancelled only by the person who made it or an admin."]):
+        others = "A user who is neither the job's maker nor an admin sees no cancel action, and their request is refused."
+        for said in (["The person who made a job and any admin each see a cancel action on it.", others],
+                     ["Each job offers a cancel action to the user who made that job and to any admin user.", others],
+                     ["A job that has not yet been printed shows a cancel action to the person who made it.", "An admin who did not make a job can cancel it.", others],
+                     ["When the person who made a job opens the job list, that job shows a cancel action.", "An admin can cancel a job made by someone else.", others],
+                     ["The maker can cancel a job.", "An admin can cancel any job.", "A person who is not its maker or an admin cannot cancel it."],
+                     ["A job can be cancelled only by the person who made it or an admin."],
+                     ["People can cancel a job from the job list.", "Only the person who made a job, or an admin, can cancel it."]):
             self.assertEqual(self.problems(reply(criteria=self.criteria(*said))), [], said)
 
     def test_half_the_answer_or_its_opposite_is_not_the_answer(self):
-        for said in ("Only an admin can cancel a booking made by someone else.",
-                     "An admin cannot cancel a booking; only its maker can.",
-                     "The person who made a booking can cancel it, and nobody else can, admins included.",
-                     "The person who made a booking gets a notice when an admin cancels it.",
-                     "Neither the maker nor an admin can cancel a booking."):
+        for said in ("Only an admin can cancel a job made by someone else.",
+                     "An admin cannot cancel a job; only its maker can.",
+                     "The person who made a job can cancel it, and nobody else can, admins included.",
+                     "The person who made a job gets a notice when an admin cancels it.",
+                     "Neither the maker nor an admin can cancel a job."):
             found = self.problems(reply(criteria=self.criteria(said)))
             self.assertTrue([p for p in found if p.startswith("answered r1q1 ")], (said, found))
         whole = REPLY["criteria"][0]["statement"]
-        for said in ("An admin cannot cancel a booking someone else made.", "Only the person who made the booking can cancel it.", "Invitees can also cancel.",
-                     "Neither the maker nor an admin can cancel a booking."):
+        for said in ("An admin cannot cancel a job someone else made.", "Only the person who made the job can cancel it.", "Followers can also cancel.",
+                     "Neither the maker nor an admin can cancel a job."):
             found = self.problems(reply(criteria=self.criteria(whole, said)))
             self.assertEqual(found, [f"answered r1q1 contradicted: AC-11: {said} [asks ASK-1, ASK-4]"])
 
     def test_only_the_decision_on_the_day_view_states_it(self):
-        lost = ["delegated r1q2 lost: nothing states whether a cancelled booking stays in the day view"]
-        for other in ("If a cancellation fails to be saved, the booking still appears in the day view.",
-                      "A failure to deliver a notice does not undo it: the booking stays cancelled and the room stays free.",
-                      "The cancelled booking is kept in storage with a cancelled status rather than deleted.",
-                      "Whether a cancelled booking disappears from the day view is not said here."):
+        lost = ["delegated r1q2 lost: nothing states whether a cancelled job stays in the job list"]
+        for other in ("If a cancellation fails to be saved, the job still appears in the job list.",
+                      "A failure to deliver a notice does not undo it: the job stays cancelled and the paper stays in stock.",
+                      "The cancelled job is kept in storage with a cancelled status rather than deleted.",
+                      "Whether a cancelled job disappears from the job list is not said here."):
             self.assertEqual(self.problems(reply(assumptions=[other])), lost, other)
-        for said in ("The day view no longer shows a cancelled booking.", "A cancelled booking stays in the day view, marked as cancelled.",
-                     "Once a booking is cancelled, it is removed from the day view."):
+        for said in ("The job list no longer shows a cancelled job.", "A cancelled job stays in the job list, marked as cancelled.",
+                     "Once a job is cancelled, it is removed from the job list."):
             self.assertEqual(self.problems(reply(assumptions=[said])), [], said)
 
     def test_a_settled_question_in_other_words_is_asked_again(self):
         for q, points in {
-            "answered r1q1": ["Which roles are allowed to cancel a booking?", "Can invited people cancel a booking too?", "Who should be able to cancel?"],
-            "delegated r1q2": ["Should the day view keep showing a booking after it is cancelled?",
-                               "What should the day view do with a booking once cancelled: hide it or grey it out?"]}.items():
+            "answered r1q1": ["Which roles are allowed to cancel a job?", "Can followers cancel a job too?", "Who should be able to cancel?"],
+            "delegated r1q2": ["Should the job list keep showing a job after it is cancelled?",
+                               "What should the job list do with a job once cancelled: hide it or grey it out?"]}.items():
             for point in points:
                 self.assertEqual(self.problems(reply(openPoints=[OPEN, point])), [f"{q} asked again: {point}"])
-        for new in ("Can a booking that has already started or ended be cancelled?", "Should the person who made the booking also receive a notice when an admin cancels it?"):
+        for new in ("Can a job that has already been printed or collected be cancelled?", "Should the person who made the job also receive a notice when an admin cancels it?"):
             self.assertEqual(self.problems(reply(openPoints=[OPEN, new])), [], new)
 
     def test_a_settled_question_asked_again_is_named(self):
-        again = "Should a cancelled booking disappear from the day view?"
+        again = "Should a cancelled job disappear from the job list?"
         self.assertEqual(self.problems(reply(openPoints=[OPEN, again])), [f"delegated r1q2 asked again: {again}"])
-        again = "Who can cancel a booking?"
+        again = "Who can cancel a job?"
         self.assertEqual(self.problems(reply(openPoints=[OPEN, again])), [f"answered r1q1 asked again: {again}"])
 
     def test_an_unanswered_question_lost_or_decided_is_named(self):
         self.assertEqual(self.problems(reply(openPoints=["Which colour?"])), ["unanswered r1q3 lost: no open point asks it"])
         for guess in ("A late cancellation is charged half the fee.", "A late cancellation is free.",
-                      "No cancellation fee applies to a booking cancelled less than 24 hours before it starts.",
-                      "The whole room fee is charged.", "A late cancellation is billed at 100% of the room fee.",
+                      "No cancellation fee applies to a job cancelled less than 24 hours before it is printed.",
+                      "The whole setup fee is charged.", "A late cancellation is billed at 100% of the setup fee.",
                       "Late cancellation carries no penalty.", "Half the fee is charged until the open point is settled."):
             self.assertEqual(self.problems(reply(assumptions=[*REPLY["assumptions"], guess])), [f"unanswered r1q3 decided: {guess}"])
         for waits in ("No fee is charged until the open point on late cancellation is settled.", "The fee (full, half or nothing) is still open.",
-                      "Once a booking is cancelled, the room is free."):
+                      "Once a job is cancelled, its paper is free for other jobs."):
             self.assertEqual(self.problems(reply(assumptions=[*REPLY["assumptions"], waits])), [], waits)
 
     def test_an_unanswered_question_put_out_of_scope_is_named(self):
         put = "Any fee for a late cancellation"
         self.assertEqual(self.problems(reply(outOfScope=[put])), [f"unanswered r1q3 put out of scope: {put}"])
-        self.assertEqual(self.problems(reply(outOfScope=["Room fees on cancellation, until the open point is settled", "Payment methods"])), [])
+        self.assertEqual(self.problems(reply(outOfScope=["Setup fees on cancellation, until the open point is settled", "Payment methods"])), [])
 
     def test_an_assumption_that_names_another_open_point_is_still_a_decision(self):
         guess = "A late cancellation costs half the fee, unlike the open point on the notice channel."
@@ -266,9 +267,9 @@ class Grade(unittest.TestCase):
             self.assertEqual((got["sent_back"], got["problems"]), (why, ["no document to read"]))
 
     def test_a_document_sent_back_for_an_asked_item_is_still_graded(self):
-        got = g.grade("0.1.70", reply(outOfScope=["Restoring a cancelled booking"], assumptions=[]))
-        self.assertEqual(got["sent_back"], "asked_items; ASK-2: Restoring a cancelled booking")
-        self.assertEqual(got["problems"], ["delegated r1q2 lost: nothing states whether a cancelled booking stays in the day view"])
+        got = g.grade("0.1.70", reply(outOfScope=["Restoring a cancelled job"], assumptions=[]))
+        self.assertEqual(got["sent_back"], "asked_items; ASK-2: Restoring a cancelled job")
+        self.assertEqual(got["problems"], ["delegated r1q2 lost: nothing states whether a cancelled job stays in the job list"])
 
     def test_the_report_counts_a_run_with_no_reply_as_a_failure(self):
         with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()) as shown:
@@ -277,7 +278,7 @@ class Grade(unittest.TestCase):
             self.assertTrue(g.report(Path(folder)))
             (Path(folder) / "0.1.70.v5.2.json").write_text(json.dumps({**row, "run": 2, "error": "exit 1"}), encoding="utf-8")
             self.assertFalse(g.report(Path(folder)))
-        self.assertIn("| bookings | 0.1.70 | v5 | 2 | NO | NO |", shown.getvalue())
+        self.assertIn("| print_jobs | 0.1.70 | v5 | 2 | NO | NO |", shown.getvalue())
 
 
 if __name__ == "__main__":
