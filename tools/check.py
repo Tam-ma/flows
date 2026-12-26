@@ -342,21 +342,32 @@ def person_timeout_problems(base: Tree, head: Tree) -> list[str]:
     return out
 
 
+def _limits(given) -> bool:
+    try:
+        return given is not None and float(given) >= 0
+    except (TypeError, ValueError):
+        return True  # a script: what it gives can't be told here
+
+
 def _person_timeouts(doc) -> list[tuple[str, object]]:
     found, variables, waits = [], {}, []
 
-    def spec(node, where: str) -> None:
-        if isinstance(node, list):
-            for n, item in enumerate(node, 1):
-                spec(item, f"{where} {n}")
-        elif isinstance(node, dict):
-            if node.get("timeout", "none") != "none":
-                found.append((f"{where}: timeout", node["timeout"]))
-            asks = node.get("kind") == "gate" or node.get("human_approval_action") or node.get("human_approval_question")
-            if asks and node.get("timeout_seconds") is not None:
-                found.append((f"{where}: timeout_seconds", node["timeout_seconds"]))
-            for key, value in node.items():
-                spec(value, f"{where}.{key}")
+    def spec(stages) -> None:
+        for n, stage in enumerate(stages if isinstance(stages, list) else (), 1):
+            if not isinstance(stage, dict):
+                continue
+            if stage.get("timeout", "none") != "none":
+                found.append((f"stage {n}: timeout", stage["timeout"]))
+            asks = stage.get("kind") == "gate" or stage.get("human_approval_action") or stage.get("human_approval_question")
+            if asks and stage.get("timeout_seconds") is not None:
+                found.append((f"stage {n}: timeout_seconds", stage["timeout_seconds"]))
+            for held in ("routes", "choices"):
+                ways = stage.get(held)
+                for key, way in ways.items() if isinstance(ways, dict) else ():
+                    for route in routes._within(way):
+                        ask = route.get("ask")
+                        if isinstance(ask, dict) and ask.get("timeout", "none") != "none":
+                            found.append((f"stage {n}: {held}.{key}: an ask's timeout", ask["timeout"]))
 
     def walk(node) -> None:
         if isinstance(node, list):
@@ -369,7 +380,7 @@ def _person_timeouts(doc) -> list[tuple[str, object]]:
             waits.extend((f"{node.get('id')}: {key}", node[key]) for key in sorted(WAIT_LIMITS & node.keys()))
             for key, value in node.items():
                 if key == "tamma:catalogSpec":
-                    spec(value.get("stages") if isinstance(value, dict) else None, "stage")
+                    spec(value.get("stages") if isinstance(value, dict) else None)
                 else:
                     walk(value)
 
@@ -378,14 +389,13 @@ def _person_timeouts(doc) -> list[tuple[str, object]]:
         given = value.get("expression") if isinstance(value, dict) else value
         if isinstance(given, dict):
             given, kind = given.get("value"), given.get("type")
-            if kind == "Variable" and isinstance(given, dict):
-                given = given["value"] if given.get("value") is not None else variables.get(given.get("id"))
-        try:
-            limited = given is not None and float(given) >= 0
-        except (TypeError, ValueError):
-            limited = True  # a script: what it gives can't be told here
-        if limited:
-            found.append((where, given))
+            if kind == "Variable" and isinstance(given, dict):  # its value here, and the one it is declared with
+                limits = [given.get("value"), variables.get(given.get("id"))]
+            else:
+                limits = [given]
+        else:
+            limits = [given]
+        found += [(where, limit) for limit in limits if _limits(limit)][:1]
     return found
 
 

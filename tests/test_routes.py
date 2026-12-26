@@ -1184,7 +1184,10 @@ class APersonsQuestionHasNoTimeLimit(unittest.TestCase):
                      {"timeoutSeconds": {"expression": {"type": "JavaScript", "value": "3600"}}},
                      {"defaultHumanWaitTimeoutSeconds": literal},
                      {"variables": [{"id": "v", "value": "60"}],
-                      "timeoutSeconds": {"expression": {"type": "Variable", "value": {"id": "v"}}}}):
+                      "timeoutSeconds": {"expression": {"type": "Variable", "value": {"id": "v"}}}},
+                     {"variables": [{"id": "v", "value": "60"}],
+                      "timeoutSeconds": {"expression": {"type": "Variable", "value": {"id": "v", "value": "-1"}}}},
+                     {"stage": {"routes": {"failed": {"ask": {"choices": {"again": {"ask": {"choices": {}, "timeout": 5}}}}}}}}):
             with self.subTest(args):
                 found = self.found(**args)
                 self.assertEqual(len(found), 1, found)
@@ -1195,6 +1198,8 @@ class APersonsQuestionHasNoTimeLimit(unittest.TestCase):
         for args in ({}, {"stage": {"timeout": "none"}}, {"stage": {"timeout_seconds": None}},
                      {"stage": {"kind": "prompt", "timeout_seconds": 60}},
                      {"stage": {"routes": {"failed": {"ask": {"choices": {}, "timeout": "none"}}}}},
+                     {"stage": {"routes": {"failed": {"ask": {"choices": {"timeout": {"goto": "report"}}, "timeout": "none"}}}}},
+                     {"stage": {"routes": {"timeout": "next"}, "choices": {"timeout": "next"}}},
                      {"timeoutSeconds": {"expression": {"type": "Literal", "value": -1}}},
                      {"timeoutSeconds": {"expression": {"type": "Variable", "value": {"id": "waitTimeoutSeconds"}}}},
                      {"waitTimeoutSeconds": {"typeName": "Int32", "memoryReference": {"id": "v"}}}):
