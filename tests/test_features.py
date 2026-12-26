@@ -198,21 +198,21 @@ class Activation(unittest.TestCase):
         self.assertEqual(ft.held("desktop", "shared", "a.b", "1.0.0", json.loads(shared(prompt={"role": "r", "action": "a"})), r, side),
                          {"waiting_for": ["stage-prompts"], "requires": {}})
 
-    def test_lite_engine_6(self):
-        """tamma-brain e4a2f4a is Lite engine 6 (stage prompts), gateway 0.6.0. Its catalog says a stage's prompt needs
-        engine 6; a Lite pack holds no Desktop feature, so it waits on nothing else."""
+    def test_lite_engine_7(self):
+        """tamma-brain 6125029 is Lite engine 7 (a deliver stage's on_revise), gateway 0.7.0. Its catalog says a
+        stage's prompt still needs engine 6."""
         tree = layout.work_tree(ROOT)
         r = json.loads(tree[ft.REGISTRY])
-        self.assertEqual(r["targets"]["lite"], {"engine": "6", "gateway": "0.6.0"})
-        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "e4a2f4a51d04c65a8d073d4f460b71a2c82be836")
-        catalog = {"engine": {"current": 6, "features": {"field:StageDef.prompt": 6, "field:StageDef.reads_stages": 5}}}
+        self.assertEqual(r["targets"]["lite"], {"engine": "7", "gateway": "0.7.0"})
+        self.assertEqual(layout.load_layout()["sources"]["lite"]["tooling"]["released"], "61250298ccf8ce811dd3302c12018ea9ddb9eddc")
+        catalog = {"engine": {"current": 7, "features": {"field:StageDef.prompt": 6, "field:StageDef.reads_stages": 5}}}
         named = lite(engine="5", prompt={"role": "r", "action": "a"})
         self.assertEqual([p.split(": ", 1)[1] for p in ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": named})],
                          ["playbook 1 uses field:StageDef.prompt, from engine 6; its requires.engine is lower"])
         self.assertEqual(ft.catalog_problems("lite", catalog, {"lite/pack/1.0.0.json": lite(engine="6", prompt={"role": "r", "action": "a"})}), [])
-        # Nothing activates differently than at engine 5 and gateway 0.5.1: no Lite version needs more.
-        at_5 = {**r, "targets": {**r["targets"], "lite": {"engine": "5", "gateway": "0.5.1"}}}
-        before = dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_5).encode()}, ("lite",), "lite")
+        # Nothing activates differently than at engine 6 and gateway 0.6.0: no Lite version needs more.
+        at_6 = {**r, "targets": {**r["targets"], "lite": {"engine": "6", "gateway": "0.6.0"}}}
+        before = dp.build_flows({**tree, ft.REGISTRY: json.dumps(at_6).encode()}, ("lite",), "lite")
         now = dp.build_flows(tree, ("lite",), "lite")
         self.assertEqual(({f: e["active"] for f, e in before[0].items()}, before[2]), ({f: e["active"] for f, e in now[0].items()}, now[2]))
         self.assertEqual(now[2], [])
