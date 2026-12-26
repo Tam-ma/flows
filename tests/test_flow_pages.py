@@ -154,7 +154,8 @@ class DrawnPagesTest(unittest.TestCase):
     def test_a_page_says_which_version_is_live(self):
         for fid, versions in self.drawn.items():
             with self.subTest(fid):
-                live = [v for v, d in versions.items() if d["live"]]
+                on = flow_pages.ENABLED.get(fid, True)  # the switch today: a flow can be switched off after it was drawn
+                live = [v for v, d in versions.items() if d["live"] and on]
                 self.assertIn(f"<dt>Live version</dt><dd>{live[0]}" if live else "<dt>Live version</dt><dd>None: the flow’s switch is off", self.pages[fid])
 
     def test_a_flow_switched_off_since_it_was_drawn_is_not_called_live(self):
