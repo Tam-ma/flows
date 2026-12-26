@@ -286,6 +286,8 @@ class WithoutDesktop(unittest.TestCase):
                              [(area, "in_review", asked), (page, "draft", [])])
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 publish(tmp, "--publish", "--publish-by-area")  # the hub would withdraw the questions just asked
+            with self.assertRaises(SystemExit):
+                publish(tmp, "--publish-by-area", "--in-review", "--slug", area)  # so would a hub under an area's address
 
     def test_a_trace_that_says_it_was_not_captured_stays_so(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -3130,6 +3130,8 @@ def main(argv: list[str] | None = None) -> int:
             print(res.stdout.strip())
 
         if args.publish_by_area:
+            if args.slug in {area_info["slug"] for area_info in summary["areas"]}:
+                raise SystemExit(f"--slug {args.slug} is an area's own page; the hub would replace it and withdraw its questions")
             published = []
             for area_info in summary["areas"]:
                 adir = Path(area_info["dir"])
