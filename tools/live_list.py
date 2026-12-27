@@ -39,7 +39,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 HASH = re.compile(r"[0-9a-f]{64}")
 # Read by the deploy or by this check, and not a module of tools/.
 GUARDED = {"flows.json", "keys.json", "engine-features.json"}
-START = ("deploy", "live_list")
+START = ("deploy", "live_list", "record_deploys", "public_address", "lite_live")  # what the two workflows run
 
 
 class Refused(Exception):
@@ -179,8 +179,8 @@ def imported(source: bytes) -> set[str]:
 
 
 def guarded_files(tree: Tree) -> dict[str, str]:
-    """{path: sha256} of all that builds, compares or deploys the list: the two tools and every module of tools/ they
-    import at any depth, also one that takes the place of a library's; the scripts they run; the workflows."""
+    """{path: sha256} of all that builds, compares or deploys the list: the tools the two workflows run and every module
+    of tools/ they import at any depth; all in tools/ that is no plain module, like a folder; the workflows."""
     seen: set[str] = set()
     todo = list(START)
     out: dict[str, str] = {}
@@ -190,18 +190,19 @@ def guarded_files(tree: Tree) -> dict[str, str]:
             continue
         seen.add(name)
         for path, data in tree.items():
-            if path.startswith(f"tools/{name}/") or path.startswith(f"tools/{name}.") and path.count("/") == 1:
+            if path == f"tools/{name}.py":
                 out[path] = sha256(data)
-                if path.endswith(".py"):
-                    todo += imported(data)
+                todo += imported(data)
     for path, data in tree.items():
-        if path in GUARDED or path.startswith(".github/") or re.fullmatch(r"tools/[^/]+\.(mjs|js|json|txt|sh)", path):
+        if path in GUARDED or path.startswith(".github/") or path.startswith("tools") and not re.fullmatch(r"tools/\w+\.py", path):
             out[path] = sha256(data)
     return out
 
 
 def file_differences(base: Tree, head: Tree) -> list[dict]:
+    """A new file in tools/ is one as well: Python looks there first, so it can take the place of any library's module."""
     a, b = guarded_files(base), guarded_files(head)
+    b |= {p: sha256(d) for p, d in head.items() if p.startswith("tools/") and p not in base}
     return [{"name": p, "before": a.get(p), "after": b.get(p)} for p in sorted(a.keys() | b.keys()) if a.get(p) != b.get(p)]
 
 

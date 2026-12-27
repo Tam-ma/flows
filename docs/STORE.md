@@ -189,7 +189,8 @@ older list is refused as well when that makes something startable. A flow with `
 the active one is allowed and named. `tools/live_list.py` says how it compares.
 
 - **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs from `main` and only reads the
-  pull request. It also refuses a change of what compares, builds or deploys the list.
+  pull request. It also refuses a change of what compares, builds or deploys the list,
+  and a new file in `tools/`, where Python looks before its own library.
 - **A deploy:** `tools/deploy.py` reads the live index of all three stores and compares before its first write. When one
   can't be read, or something new could be started, nothing is written and every store stays as it is. It stops before
   production when the live index changed in between.

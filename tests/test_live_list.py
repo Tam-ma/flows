@@ -253,7 +253,8 @@ class Repo(unittest.TestCase):
 
     def test_a_change_of_what_compares_builds_or_deploys_is_refused(self):
         for path, data in (("tools/live_list.py", b"def main():\n    return 0\n"), ("tools/deploy.py", b"x = 1\n"),
-                           ("tools/enabled.py", None), ("tools/json.py", b""), ("tools/json/__init__.py", b""), ("tools/sign.mjs", b""),
+                           ("tools/enabled.py", None), ("tools/json.py", b""), ("tools/json/__init__.py", b""), ("tools/enum.py", b""), ("tools/record_deploys.py", b"x = 1\n"),
+                           ("tools/__pycache__/layout.cpython-312.pyc", b"x"), ("tools/sign.mjs", b""),
                            (".github/workflows/deploy.yml", b"name: Other\n"), (".github/workflows/new.yml", b"name: Startable flows\n"),
                            ("flows.json", (ROOT / "flows.json").read_bytes() + b"\n"), ("keys.json", b"{}")):
             with self.subTest(path):
