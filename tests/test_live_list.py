@@ -131,6 +131,18 @@ class Compared(unittest.TestCase):
         self.assertEqual(self.found(lambda f: f["look"].update(enabled=True)), ["look"])
         self.assertEqual(self.found(lambda f: f.pop("look")), ["look"])
 
+    def test_the_child_version_of_the_list_counts_and_not_the_range_in_the_file(self):
+        """The file says `>=1.0.0`, a list names one version: two lists are compared, never a list with a file."""
+        self.assertIn(b'"look": ">=1.0.0"', self.tree["brain/ask/1.1.0.json"])
+        self.add("look", "1.1.0", brain("look", "1.1.0"), self.flows)
+        self.flows["look"]["active"] = "1.1.0"
+        self.flows["ask"]["versions"]["1.1.0"]["calls"] = {"look": "1.0.0"}
+        self.assertEqual(self.found(), [])
+        for pin in ("1.1.0", ">=1.0.0"):
+            with self.subTest(pin):
+                self.assertEqual(self.found(lambda f: f["ask"]["versions"]["1.1.0"].update(calls={"look": pin})), ["ask@1.1.0"])
+        self.assertEqual(self.found(lambda f: f["ask"]["versions"]["1.1.0"].pop("calls")), ["ask@1.1.0"])
+
     def test_a_missing_child_and_a_flow_that_starts_itself(self):
         self.flows.pop("look")
         self.assertEqual(self.found(), [])

@@ -199,6 +199,13 @@ the active one is allowed and named. `tools/live_list.py` says how it compares.
   as it is for every target. After that each target is written on its own, and only over the index that was compared.
   So a small gap remains between the targets. When a target's index changes there, the deploy stops when it reaches that
   target, and writes none after it. Those it wrote before stay, also when they came after the change.
+- **What the hash of a list covers:** the signed list names the size and SHA-256 hash of every flow file and every
+  prompt, and a cell only uses a file that matches, so the hash of the list also covers the prompts. Two lists are
+  compared with each other, never a list with a flow file: a file can name a range where the list names one version.
+- **What a server loads** was compared with the Brain list of commit `70cde46b` once, and nothing differed. That doesn't
+  prove everything: it was an own build with a test key and not the published image, so not the real signature check;
+  the list was built from this repository and not read from the store; it was one cell for each pool; and no run was
+  started.
 - **What it doesn't protect against:** somebody who can write to the stores and signs a list on purpose with our key.
 - **A deploy that breaks off** writes nothing more, and says for each target what its production has now: `new`, `old`,
   `unchanged` or `unknown` (`production` in the report). The next deploy compares with what is live then; one that lets
