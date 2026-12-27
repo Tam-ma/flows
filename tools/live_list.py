@@ -14,7 +14,8 @@ The code that compares, builds the list and deploys it may not change either (gu
 read, as git objects: this file, and all it imports, is the one on main.
 
 One case can be let through with a record: an annotated tag live-list/<commit>, whose message is the JSON `record`
-describes. It fits one commit, one difference and one live list, so it is never good a second time.
+describes. It fits one commit, one difference and one live list. The deploy that uses it leaves a mark in every store
+before anything else, so it is never good a second time.
 docs/STORE.md, "What can be started".
 """
 from __future__ import annotations
@@ -208,10 +209,10 @@ def file_differences(base: Tree, head: Tree) -> list[dict]:
 
 # --- a record for one case ----------------------------------------------------------
 
-def record(root: Path, commit: str) -> dict | None:
+def record(root: Path, commit: str, targets) -> dict | None:
     """The record for `commit`, or None. {"commit", "lists", "files", "live", "by"}: the commit; the fingerprints of the
-    two kinds of difference, null for none; per target the number and sha256 of the live index it was given for; and
-    where the yes was said. One that is not exactly this is a no."""
+    two kinds of difference, null for none; for each of `targets` the number and sha256 of the live index it was given
+    for; and where the yes was said. One that is not exactly this is a no."""
     if not SHA.fullmatch(commit):
         return None
     r = run_git(root, "cat-file", "tag", f"refs/tags/{TAG}{commit}", capture_output=True)
@@ -226,6 +227,7 @@ def record(root: Path, commit: str) -> dict | None:
           and f"object {commit}" in head.split("\n") and got["commit"] == commit
           and all(got[k] is None or isinstance(got[k], str) and HASH.fullmatch(got[k]) for k in ("lists", "files"))
           and isinstance(got["by"], str) and got["by"].strip() and isinstance(got["live"], dict)
+          and set(got["live"]) == set(targets)
           and all(isinstance(v, dict) and set(v) == {"seq", "sha256"} and type(v["seq"]) is int
                   and isinstance(v["sha256"], str) and HASH.fullmatch(v["sha256"]) for v in got["live"].values()))
     return got if ok else None
@@ -268,7 +270,7 @@ def check(root: Path, base: str, head: str) -> dict:
     found = pull_request(root, base, head)
     lists, files = fingerprint(found["lists"]), fingerprint(found["files"])
     if lists or files:
-        yes = record(root, head)
+        yes = record(root, head, load_layout(root)["targets"])
         if not yes or (yes["lists"], yes["files"]) != (lists, files):
             raise Refused(names_of(found["lists"]) + [d["name"] for d in found["files"]], lists, files)
     return found
@@ -276,9 +278,11 @@ def check(root: Path, base: str, head: str) -> dict:
 
 # --- a deploy -----------------------------------------------------------------------
 
-def deploy_allowed(root: Path, commit: str, live: dict[str, tuple[bytes, dict]], new: dict[str, tuple[dict, dict]], tree: Tree) -> None:
+def deploy_allowed(root: Path, commit: str, live: dict[str, tuple[bytes, dict]], new: dict[str, tuple[dict, dict]], tree: Tree) -> str | None:
     """Before a deploy writes anything. `live`: per target the bytes of the index in the store and what they say; `new`:
-    per target the flows and prompts of the index to write. Raises Refused unless each may take the other's place."""
+    per target the flows and prompts of the index to write. Raises Refused unless each may take the other's place.
+    Returns the commit whose record allows it, for the deploy to use up; None when it needs none. Only the record of the
+    deployed commit counts, or of the one it merges: not of any before."""
     if live.keys() != new.keys():
         raise Refused(sorted(live.keys() ^ new.keys()))
     found = []
@@ -288,13 +292,14 @@ def deploy_allowed(root: Path, commit: str, live: dict[str, tuple[bytes, dict]],
                              startable(target, flows, index_prompts, tree))
     lists = fingerprint(found)
     if not lists:
-        return
+        return None
     now = {t: {"seq": index["seq"], "sha256": sha256(data)} for t, (data, index) in live.items()}
-    r = run_git(root, "for-each-ref", "--format=%(refname:strip=2)", "--merged", commit, f"refs/tags/{TAG}", capture_output=True)
-    for tag in r.stdout.decode().split() if not r.returncode else []:
-        yes = record(root, tag.removeprefix(TAG))
+    r = run_git(root, "rev-list", "--parents", "-n", "1", commit, capture_output=True)
+    itself_and_parents = r.stdout.decode().split() if not r.returncode else []
+    for c in itself_and_parents[:1] + (itself_and_parents[2:] if len(itself_and_parents) == 3 else []):
+        yes = record(root, c, live)
         if yes and yes["lists"] == lists and yes["live"] == now:
-            return
+            return c
     raise Refused(names_of(found), lists)
 
 

@@ -294,8 +294,20 @@ class Repo(unittest.TestCase):
 
     # --- a record
 
+    TARGETS = ("desktop", "lite", "brain")
+
+    def test_a_record_names_the_live_index_of_every_target_and_no_other(self):
+        e = self.refused(self.ON)
+        head = self.git("rev-parse", "pr")
+        one = {"seq": 1, "sha256": "0" * 64}
+        for live in ({}, {"desktop": one, "lite": one}, {"desktop": one, "lite": one, "brain": one, "nobody": one}, {"desktop": one, "lite": one, "brian": one}):
+            self.allow(head, e.lists, live=live)
+            with self.assertRaises(ll.Refused):
+                ll.check(self.repo, self.base, head)
+
     def allow(self, commit, lists=None, files=None, live=None, **more):
-        text = json.dumps({"commit": commit, "lists": lists, "files": files, "live": live or {}, "by": "message 1", **more})
+        some = {t: {"seq": 1, "sha256": "0" * 64} for t in load_layout(self.repo)["targets"]}
+        text = json.dumps({"commit": commit, "lists": lists, "files": files, "live": some if live is None else live, "by": "message 1", **more})
         self.git("tag", "-f", "-a", f"live-list/{commit}", commit, "-m", text)
 
     def test_a_record_lets_exactly_one_commit_and_difference_through(self):
@@ -315,17 +327,20 @@ class Repo(unittest.TestCase):
         e = self.refused(self.ON)
         head = self.git("rev-parse", "pr")
         self.allow(head, e.lists, by=" ")
-        self.assertIsNone(ll.record(self.repo, head))
+        self.assertIsNone(ll.record(self.repo, head, self.TARGETS))
         self.allow(head, e.lists, extra=1)
-        self.assertIsNone(ll.record(self.repo, head))
+        self.assertIsNone(ll.record(self.repo, head, self.TARGETS))
         self.allow(self.base, e.lists)
         self.git("tag", "-f", f"live-list/{head}", head)  # a tag with no message
-        self.assertIsNone(ll.record(self.repo, head))
+        self.assertIsNone(ll.record(self.repo, head, self.TARGETS))
         text = self.git("cat-file", "tag", f"live-list/{self.base}").partition("\n\n")[2].replace(self.base, head)
         self.git("tag", "-f", "-a", f"live-list/{head}", self.base, "-m", text)  # it points to another commit
-        self.assertIsNone(ll.record(self.repo, head))
+        self.assertIsNone(ll.record(self.repo, head, self.TARGETS))
 
     # --- a deploy
+
+    HELD = json.dumps({"pack_id": "reference", "version": "1.0.1", "requires": {"engine": ">=99"},
+                       "workflows": [{"workflow_id": "x", "stages": [], "requires": {"engine": ">=99"}}]}).encode()
 
     def deploy(self, seq=1):
         out = self.dir / "report.json"
@@ -391,7 +406,7 @@ class Repo(unittest.TestCase):
             code, report = self.deploy()
         self.assertEqual(code, 1)
         self.assertEqual([r["reason"] for r in report["targets"] if (r["target"], r["channel"]) == ("brain", "production")],
-                         ["the live index changed since it was compared"])
+                         ["the live index of brain changed since it was compared"])
 
     def live(self):
         out = {}
@@ -415,6 +430,151 @@ class Repo(unittest.TestCase):
         self.write(self.ON)
         self.commit()
         self.assertEqual(self.deploy()[0], 1)  # the same difference, and the record is used up
+
+    def approved(self):
+        """Merged with a record for the live list as it is; returns the approved commit."""
+        self.deploy()
+        lists = self.refused(self.ON).lists
+        head = self.git("rev-parse", "pr")
+        self.allow(head, lists, live=self.live())
+        self.git("merge", "-q", "--no-ff", "-m", "m", "pr")
+        return head
+
+    def used(self, head):
+        return [f for f in self.stores() if f.endswith(f"/production/live-list/{head}.json")]
+
+    def test_a_record_does_not_count_for_a_later_commit(self):
+        self.approved()
+        self.write({"docs/later.md": b"x"})
+        self.commit()
+        before = self.stores()
+        self.assertEqual((self.deploy()[0], self.stores()), (1, before))
+
+    def test_a_record_is_used_up_also_when_the_old_list_is_put_back(self):
+        self.deploy()
+        old = {p: p.read_bytes() for p in (self.dir / "s").rglob("index.json")}
+        head = self.approved()
+        self.assertEqual(self.deploy()[0], 0)
+        self.assertEqual(len(self.used(head)), 3)
+        for p, data in old.items():
+            p.write_bytes(data)
+        before = self.stores()
+        code, report = self.deploy()
+        self.assertEqual((code, self.stores()), (1, before))
+        self.assertTrue(all("was used" in r["reason"] for r in report["targets"] if r["channel"] == "staging"))
+
+    def test_a_deploy_that_needs_no_record_leaves_no_mark(self):
+        self.deploy()
+        self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        self.assertEqual(self.deploy()[0], 0)
+        self.assertFalse([f for f in self.stores() if "live-list" in f])
+
+    def test_a_mark_that_cannot_be_written_or_read_back_stops_everything(self):
+        head = self.approved()
+        real_create, real_get = dp.FolderStore.create, dp.FolderStore.get
+        indexes = {p: d for p, d in self.stores().items() if "live-list" not in p}
+
+        def no_create(store, key, data):
+            if "live-list" in key and store.root.name == "tamma-flows-lite":
+                raise dp.Failed("cannot write")
+            return real_create(store, key, data)
+
+        def no_get(store, key):
+            return None if "live-list" in key and store.root.name == "tamma-flows-brain" else real_get(store, key)
+        for name, broken in (("create", no_create), ("get", no_get)):
+            with self.subTest(name), unittest.mock.patch.object(dp.FolderStore, name, broken):
+                self.assertEqual(self.deploy()[0], 1)
+            self.assertEqual({p: d for p, d in self.stores().items() if "live-list" not in p}, indexes)
+            for p in (self.dir / "s").rglob(f"live-list/{head}.json"):
+                p.unlink()
+
+    def test_two_deploys_at_once_with_one_record_let_one_out(self):
+        self.approved()
+        real, inside = dp.use_up, []
+
+        def second_one_first(*args):  # both have compared, then the other one is quicker
+            if not inside:
+                inside.append(None)
+                inside[0] = self.deploy()[0]
+            return real(*args)
+        with unittest.mock.patch.object(dp, "use_up", second_one_first):
+            code, _ = self.deploy()
+        self.assertEqual((inside[0], code), (0, 1))
+
+    def test_one_changed_live_list_stops_production_of_every_target(self):
+        self.deploy()
+        index = self.dir / "s/tamma-flows-brain/production/index.json"
+        real = dp.allow
+
+        def meanwhile(*args):
+            got = real(*args)
+            index.write_bytes(index.read_bytes() + b"\n")
+            return got
+        self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0"), "lite/reference/1.0.1.json": self.HELD})
+        self.commit()
+        before = {p: d for p, d in self.stores().items() if "/production/" in p}
+        with unittest.mock.patch.object(dp, "allow", meanwhile):
+            self.assertEqual(self.deploy()[0], 1)
+        after = {p: d for p, d in self.stores().items() if "/production/" in p}
+        self.assertEqual({p for p in after if after[p] != before.get(p)}, {"s/tamma-flows-brain/production/index.json"})
+
+    def test_a_deploy_that_breaks_off_says_what_each_target_has_and_can_be_finished(self):
+        self.deploy()
+        self.write({"lite/reference/1.0.1.json": self.HELD, "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        real = dp.FolderStore.replace
+
+        def broken(store, key, data, tag):
+            if key == "production/index.json" and store.root.name == "tamma-flows-brain":
+                raise dp.Failed("cannot write")
+            return real(store, key, data, tag)
+        with unittest.mock.patch.object(dp.FolderStore, "replace", broken):
+            code, report = self.deploy()
+        self.assertEqual(code, 1)
+        self.assertEqual(report["production"], {"desktop": "unchanged", "lite": "new", "brain": "old"})
+        self.assertEqual(self.deploy()[0], 0)
+
+    def test_nothing_more_goes_out_after_a_target_failed(self):
+        self.deploy()
+        self.write({"lite/reference/1.0.1.json": self.HELD, "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        real = dp.FolderStore.replace
+        with unittest.mock.patch.object(dp.FolderStore, "replace", lambda s, k, d, t: k != "production/index.json" and real(s, k, d, t)):
+            _, report = self.deploy()
+        self.assertEqual(report["production"], {"desktop": "unchanged", "lite": "old", "brain": "old"})
+        self.assertEqual([r["status"] for r in report["targets"] if r["channel"] == "production"], ["unchanged", "failed", "skipped"])
+
+    def test_a_signed_live_list_with_a_part_missing_or_mistyped_stops_everything(self):
+        self.deploy()
+        path = self.dir / "s/tamma-flows-brain/production/index.json"
+        good = dp.open_index(path.read_bytes(), KEYS)
+        self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+
+        def without(*keys):
+            doc = json.loads(json.dumps(good))
+            at = doc
+            for k in keys[:-1]:
+                at = at[k]
+            del at[keys[-1]]
+            return doc
+
+        def put(value, *keys):
+            doc = json.loads(json.dumps(good))
+            at = doc
+            for k in keys[:-1]:
+                at = at[k]
+            at[keys[-1]] = value
+            return doc
+        version = ("flows", "ask", "versions", "1.0.0")
+        bad = [without(k) for k in ("seq", "commit", "flows", "prompts")] + [
+            without("flows", "ask", k) for k in ("active", "versions", "enabled")] + [without(*version, k) for k in ("path", "sha256", "size", "requires")] + [
+            put("1", "seq"), put(True, "seq"), put([], "flows"), put("9.9.9", "flows", "ask", "active"), put("no", "flows", "ask", "enabled"), put("x", *version, "sha256")]
+        for doc in bad:
+            path.write_bytes(dp.seal(doc))
+            before = self.stores()
+            self.assertEqual((self.deploy()[0], self.stores()), (1, before))
 
     def test_a_record_of_a_commit_that_is_not_in_main_does_not_count(self):
         self.deploy()

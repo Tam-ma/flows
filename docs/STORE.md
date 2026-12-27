@@ -3,15 +3,14 @@
 After a merge to `main`, CI sends every flow to its target's R2 bucket, and every prompt to all three. A product
 that reads its store does so at run time. Nothing else writes to a store.
 
-**Published is not always live.** Lite's gateway reads its store, and so does Desktop from v0.1.69 (see
-"Who reads the index"). Brain's servers run a pinned image: a new Brain version reaches the store, not the running
-servers. `read_by_product` in [`flows.json`](../flows.json) says this per target.
+**Published is not always live.** Lite's gateway reads its store, and so does Desktop from v0.1.69 and Brain's
+cells too (see "Who reads the index"). `read_by_product` in [`flows.json`](../flows.json) says this per target.
 
 | Target | Bucket | Holds | Made for |
 |---|---|---|---|
 | `desktop` | `tamma-flows-desktop` | `shared/`, `local/` and `prompts/` | the Desktop app, at a public read-only address with no listing |
 | `lite` | `tamma-flows-lite` | `lite/` and `prompts/` | Tamma's Lite gateway, through a bucket binding |
-| `brain` | `tamma-flows-brain` | `brain/` and `prompts/` | Brain cells, with a read-only credential. They don't read it today |
+| `brain` | `tamma-flows-brain` | `brain/` and `prompts/` | Brain cells, with a read-only credential |
 
 ## Objects
 
@@ -190,18 +189,26 @@ the active one is allowed and named. `tools/live_list.py` says how it compares.
 
 - **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs from `main` and only reads the
   pull request. It also refuses a change of what compares, builds or deploys the list,
-  and a new file in `tools/`, where Python looks before its own library.
+  and a new file in `tools/`, because Python looks there before its own library: such a file could take the place of a
+  library's module. An edit of a tool that none of them uses passes.
 - **A deploy:** `tools/deploy.py` reads the live index of all three stores and compares before its first write. When one
-  can't be read, or something new could be started, nothing is written and every store stays as it is. It stops before
-  production when the live index changed in between.
+  can't be read, isn't whole, or something new could be started, nothing is written and every store stays as it is.
+  Right before the first production write it reads all three again; when one isn't the one it compared, production stays
+  as it is for every target. After that each target is written on its own, and only over the index that was compared.
+  So a small gap remains between the targets: a change made there stops the ones not yet written, not one already out.
+- **A deploy that breaks off** writes nothing more, and says for each target what its production has now: `new`, `old`,
+  `unchanged` or `unknown` (`production` in the report). The next deploy compares with what is live then; one that lets
+  nothing new start needs no record, so an ordinary deploy can be finished.
 
 A refusal says "Nothing new can be switched on right now" and names what changed.
 
 **One case** can be let through with a record: an annotated tag `live-list/<commit>` on the pull request's last commit.
 Its message is `{"commit", "lists", "files", "live", "by"}`. `lists` and `files` are what
 `tools/live_list.py --base main --head <commit> --show` prints; `live` has `{"seq", "sha256"}` of each target's live
-index; `by` says where the yes was given. It counts for that commit, that difference and that live list, so it can't be
-used twice. It is a note of a decision, not a proof of who made it.
+index; `by` says where the yes was given. It counts for that commit, or the merge of exactly it, for that difference
+and that live list. Before it writes anything else, the deploy that uses it creates `production/live-list/<commit>.json`
+in each store and reads it back. When it can't, or when one is there, nothing goes out. So a record is good once, and a
+deploy that breaks off after that needs a new one. No product reads these files: a reader asks for `index.json` and the paths it names, and never lists a store. It is a note of a decision, not a proof of who made it.
 
 ## What a reader does
 

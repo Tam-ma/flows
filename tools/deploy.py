@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -728,25 +729,85 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
     return results
 
 
-def allow(stores: dict, layout: dict, tree: Tree, commit: str, keys: Path) -> dict[str, bytes]:
+def whole(target: str, index: dict) -> bool:
+    """Whether a signed production index has every field a deploy writes, each of its kind."""
+    def is_(value, kind) -> bool:
+        return type(value) is kind
+
+    def file(v) -> bool:
+        return (is_(v, dict) and is_(v.get("path"), str) and is_(v.get("sha256"), str) and bool(SHA256.fullmatch(v["sha256"]))
+                and is_(v.get("size"), int) and v["size"] >= 0)
+
+    def flow(e) -> bool:
+        if not (is_(e, dict) and is_(e.get("source"), str) and is_(e.get("versions"), dict) and is_(e.get("active"), str)
+                and e["active"] in e["versions"]):
+            return False
+        flags = [e.get("enabled")] if target != "lite" else (
+            [w.get("enabled") if is_(w, dict) else None for w in e["workflows"].values()] if is_(e.get("workflows"), dict) else [None])
+        return all(is_(x, bool) for x in flags) and all(
+            VERSION_TEXT.fullmatch(name) and file(v) and is_(v.get("requires"), dict) and is_(v.get("calls", {}), dict)
+            for name, v in e["versions"].items())
+    return (index.get("schema") == "tamma.flow-index.v1" and index.get("target") == target and index.get("channel") == CHANNELS[-1]
+            and is_(index.get("seq"), int) and index["seq"] > 0 and is_(index.get("commit"), str)
+            and bool(re.fullmatch(r"[0-9a-f]{40}", index["commit"]))
+            and is_(index.get("flows"), dict) and all(map(flow, index["flows"].values()))
+            and is_(index.get("prompts"), dict) and all(map(file, index["prompts"].values())) and not store_problems(target, index))
+
+
+def allow(stores: dict, layout: dict, tree: Tree, commit: str, keys: Path) -> tuple[dict[str, bytes], str | None]:
     """Compares what can be started now, read from every store's production index, with what this commit would let start
-    (tools/live_list.py). Returns the bytes of the indexes it compared; raises Failed when one cannot be read or when
-    something new could be started. Runs before anything is written."""
+    (tools/live_list.py). Returns the bytes of the indexes it compared, and the commit whose record allows the difference,
+    if it takes one. Raises Failed when one cannot be read whole or when something new could be started. Runs before
+    anything is written."""
     live, new = {}, {}
     for target, t in layout["targets"].items():
         got = stores[target].get(f"{CHANNELS[-1]}/index.json")
         if not got:
             raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read")
         index = open_index(got[0], keys)
-        if (index["schema"], index["target"], index["channel"]) != ("tamma.flow-index.v1", target, CHANNELS[-1]):
-            raise Failed(f"{live_list.REFUSED}: the live index of {target} is another one")
+        if not whole(target, index):
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} is another one or not whole")
         flows, _, _ = build_flows(tree, t["sources"], target)
         live[target], new[target] = (got[0], index), (flows, target_prompts(target, tree)[0])
     try:
-        live_list.deploy_allowed(ROOT, commit, live, new, tree)
+        used = live_list.deploy_allowed(ROOT, commit, live, new, tree)
     except live_list.Refused as e:
         raise Failed(str(e)) from None
-    return {target: data for target, (data, _) in live.items()}
+    return {target: data for target, (data, _) in live.items()}, used
+
+
+def use_up(stores: dict, commit: str) -> None:
+    """Marks the record for `commit` as used in every store, before anything else is written, and reads the marks back.
+    Each is only ever created, so of two deploys one gets them. Whatever goes wrong after this, the record is spent."""
+    key = f"{CHANNELS[-1]}/live-list/{commit}.json"
+    mine = (json.dumps({"schema": "tamma.live-list-used.v1", "commit": commit, "deploy": secrets.token_hex(16)}) + "\n").encode()
+    for store in stores.values():
+        store.create(key, mine)  # False for one that is there; or for a retried write that had gone through
+        if (store.get(key) or (None,))[0] != mine:
+            raise Failed(f"{live_list.REFUSED}: the record for {commit[:12]} was used, or cannot be marked as used")
+
+
+def still(stores: dict, compared: dict[str, bytes]) -> str | None:
+    """Why production must not be written: a live index that is no longer the one compared. All are read again together,
+    right before the first write; between that and each target's own write a small gap remains (docs/STORE.md)."""
+    for target, data in compared.items():
+        try:
+            if (stores[target].get(f"{CHANNELS[-1]}/index.json") or (None,))[0] != data:
+                return f"the live index of {target} changed since it was compared"
+        except Exception as e:
+            return f"the live index of {target} cannot be read again ({type(e).__name__})"
+    return None
+
+
+def left(store, before: bytes | None, commit: str, keys: Path) -> str:
+    """What a target's production has after a deploy that failed: "new" (this commit's), "old" (as before) or "unknown"."""
+    try:
+        got = store.get(f"{CHANNELS[-1]}/index.json")
+        if (got[0] if got else None) == before:
+            return "old"
+        return "new" if got and open_index(got[0], keys)["commit"] == commit else "unknown"
+    except Exception:
+        return "unknown"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -768,14 +829,18 @@ def main(argv: list[str] | None = None) -> int:
             access = r2_env()
         except Failed as e:
             problem = str(e)
-    results, stores, compared = [], {}, {}
+    results, stores, compared, read, was = [], {}, {}, {}, {}
     # What can be started, before anything is written. Only a new folder has no live index to compare with.
     if not problem:
         try:
             read = {target: FolderStore(a.folder / t["bucket"]) if a.folder else R2Store(t["bucket"], *access)
                     for target, t in layout["targets"].items()}
-            if not a.folder or any(s.get(f"{CHANNELS[-1]}/index.json") for s in read.values()):
-                compared = allow(read, layout, tree, commit, a.keys)
+            was = {target: (s.get(f"{CHANNELS[-1]}/index.json") or (None,))[0] for target, s in read.items()}
+            if not a.folder or any(was.values()):
+                compared, used = allow(read, layout, tree, commit, a.keys)
+                was = dict(compared)
+                if used:
+                    use_up(read, used)
         except Exception as e:  # its text could hold content
             why = str(e) if isinstance(e, Failed) else f"it cannot be compared ({type(e).__name__})"
             problem = why if why.startswith(live_list.REFUSED) else f"{live_list.REFUSED}: {why}"
@@ -799,9 +864,9 @@ def main(argv: list[str] | None = None) -> int:
     # Production only once every staging store took this commit: a deploy that stops halfway leaves production as it was.
     staged = {r["target"]: r for r in results}
     failed = sorted(target for target, r in staged.items() if r["status"] == "failed")
+    halt = f"staging failed for {', '.join(failed)}" if failed else still(stores, compared)
     for target, t in layout["targets"].items():
-        stop = (f"staging failed for {', '.join(failed)}" if failed else None) \
-            or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
+        stop = halt or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
         try:
             results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
                                      channels=CHANNELS[1:], stop=stop, compared=compared.get(target))
@@ -809,12 +874,17 @@ def main(argv: list[str] | None = None) -> int:
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
             results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,
                             "seq": None, "commit": None, "active": None, "held": [], "written": []})
+        if results[-1]["status"] == "failed":  # nothing more goes out: the next deploy starts from what is live then
+            halt = f"production failed for {target}"
     order = list(layout["targets"])
     results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
     run = os.environ.get("GITHUB_RUN_ID")
     report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
               "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
-              "ok": all(r["status"] != "failed" for r in results), "targets": results}
+              "ok": not halt and all(r["status"] != "failed" for r in results), "targets": results}
+    if not report["ok"] and read:
+        same = {r["target"] for r in results if r["channel"] == CHANNELS[-1] and r["status"] == "unchanged"}
+        report["production"] = {target: "unchanged" if target in same else left(s, was.get(target), commit, a.keys) for target, s in read.items()}
     a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     for r in results:
         print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
@@ -826,6 +896,8 @@ def main(argv: list[str] | None = None) -> int:
                   + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
                               + [f"sub-flow {c}" for c in h.get("sub_flows", [])]
                               + [f"{c} to be switched on" for c in h.get("switched_off", [])]))
+    if "production" in report:
+        print("Production now: " + ", ".join(f"{target} {state}" for target, state in report["production"].items()))
     return 0 if report["ok"] else 1
 
 
