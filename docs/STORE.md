@@ -180,6 +180,28 @@ Each reader ignores what it doesn't know, so `prompts` changes nothing for one t
 The signed envelope has to stay under 1 MiB. With the prompts it is about 57 KB for `desktop`, 61 KB for `lite`
 and 106 KB for `brain` (from 1 KB, 4 KB and 50 KB); a test keeps each under a quarter of the cap.
 
+## What can be started
+
+A pull request and a deploy may leave what a person can start as it is, or take whole flows away. Nothing else: no flow
+that is switched on, no other active version, no version or prompt of it that is new, changed or gone. Going back to an
+older list is refused as well when that makes something startable. A flow with `"<flow>": false` in
+[`enabled.json`](../enabled.json) can be merged and changed freely, unless one that is on can start it. A version above
+the active one is allowed and named. `tools/live_list.py` says how it compares.
+
+- **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs from `main` and only reads the
+  pull request. It also refuses a change of what compares, builds or deploys the list.
+- **A deploy:** `tools/deploy.py` reads the live index of all three stores and compares before its first write. When one
+  can't be read, or something new could be started, nothing is written and every store stays as it is. It stops before
+  production when the live index changed in between.
+
+A refusal says "Nothing new can be switched on right now" and names what changed.
+
+**One case** can be let through with a record: an annotated tag `live-list/<commit>` on the pull request's last commit.
+Its message is `{"commit", "lists", "files", "live", "by"}`. `lists` and `files` are what
+`tools/live_list.py --base main --head <commit> --show` prints; `live` has `{"seq", "sha256"}` of each target's live
+index; `by` says where the yes was given. It counts for that commit, that difference and that live list, so it can't be
+used twice. It is a note of a decision, not a proof of who made it.
+
 ## What a reader does
 
 **Refreshing the index**

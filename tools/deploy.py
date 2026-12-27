@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import enabled  # noqa: E402
+import live_list  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
 from layout import FLOW_PATH, ROOT, TARGETS, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
@@ -604,11 +605,14 @@ def each(call, items: list, done=None) -> list:
 
 
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
-                   keys: Path, result: dict, prompt_index: dict | None = None) -> None:
-    """`objects` holds the flow versions' and the prompts' files by path; `prompt_index` is the index's `prompts`."""
+                   keys: Path, result: dict, prompt_index: dict | None = None, compared: bytes | None = None) -> None:
+    """`objects` holds the flow versions' and the prompts' files by path; `prompt_index` is the index's `prompts`.
+    `compared`: the live index this deploy was compared with (allow); any other one in its place stops it."""
     prompt_index = prompt_index or {}
     index_key = f"{channel}/index.json"
     before = store.get(index_key)
+    if compared is not None and (not before or before[0] != compared):
+        raise Failed("the live index changed since it was compared")
     # One schema for flows and prompts: a reader that knows no `prompts` ignores it (docs/STORE.md, "Prompts").
     new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows,
            "prompts": prompt_index}
@@ -688,7 +692,7 @@ def now() -> str:
 
 
 def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str, keys: Path, channels=CHANNELS,
-                  stop: str | None = None) -> list[dict]:
+                  stop: str | None = None, compared: bytes | None = None) -> list[dict]:
     """One result per channel. A channel is tried only after the one before it passed; with `stop`, none is."""
     results = []
     for channel in channels:
@@ -712,7 +716,8 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             if refused:
                 raise Failed("a Full cell or the Lite gateway would refuse: " + "; ".join(refused))
             prompt_index, prompt_objects = target_prompts(target, tree)
-            deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index)
+            deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index,
+                           compared if channel == CHANNELS[-1] else None)
         except Failed as e:
             r.update(status="failed", reason=str(e))
             stop = f"{channel} failed"
@@ -721,6 +726,27 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             stop = f"{channel} failed"
         r["at"] = now()
     return results
+
+
+def allow(stores: dict, layout: dict, tree: Tree, commit: str, keys: Path) -> dict[str, bytes]:
+    """Compares what can be started now, read from every store's production index, with what this commit would let start
+    (tools/live_list.py). Returns the bytes of the indexes it compared; raises Failed when one cannot be read or when
+    something new could be started. Runs before anything is written."""
+    live, new = {}, {}
+    for target, t in layout["targets"].items():
+        got = stores[target].get(f"{CHANNELS[-1]}/index.json")
+        if not got:
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read")
+        index = open_index(got[0], keys)
+        if (index["schema"], index["target"], index["channel"]) != ("tamma.flow-index.v1", target, CHANNELS[-1]):
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} is another one")
+        flows, _, _ = build_flows(tree, t["sources"], target)
+        live[target], new[target] = (got[0], index), (flows, target_prompts(target, tree)[0])
+    try:
+        live_list.deploy_allowed(ROOT, commit, live, new, tree)
+    except live_list.Refused as e:
+        raise Failed(str(e)) from None
+    return {target: data for target, (data, _) in live.items()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -742,7 +768,17 @@ def main(argv: list[str] | None = None) -> int:
             access = r2_env()
         except Failed as e:
             problem = str(e)
-    results, stores = [], {}
+    results, stores, compared = [], {}, {}
+    # What can be started, before anything is written. Only a new folder has no live index to compare with.
+    if not problem:
+        try:
+            read = {target: FolderStore(a.folder / t["bucket"]) if a.folder else R2Store(t["bucket"], *access)
+                    for target, t in layout["targets"].items()}
+            if not a.folder or any(s.get(f"{CHANNELS[-1]}/index.json") for s in read.values()):
+                compared = allow(read, layout, tree, commit, a.keys)
+        except Exception as e:  # its text could hold content
+            why = str(e) if isinstance(e, Failed) else f"it cannot be compared ({type(e).__name__})"
+            problem = why if why.startswith(live_list.REFUSED) else f"{live_list.REFUSED}: {why}"
     for target, t in layout["targets"].items():
         try:
             if problem:
@@ -768,7 +804,7 @@ def main(argv: list[str] | None = None) -> int:
             or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
         try:
             results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
-                                     channels=CHANNELS[1:], stop=stop)
+                                     channels=CHANNELS[1:], stop=stop, compared=compared.get(target))
         except Exception as e:
             reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
             results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,

@@ -158,7 +158,7 @@ class Deploy(unittest.TestCase):
         got = self.deploy(store=Broken(self.dir))
         self.assertEqual((got[0]["status"], got[0]["reason"]), ("failed", "unexpected ValueError"))
 
-    def test_the_report_is_written_and_other_targets_run_when_one_breaks(self):
+    def test_the_report_is_written_and_no_target_runs_when_a_store_cannot_be_read(self):
         old = dp.FolderStore
         self.addCleanup(setattr, dp, "FolderStore", old)
         report = self.dir / "report.json"
@@ -173,11 +173,26 @@ class Deploy(unittest.TestCase):
         code = dp.main(["--report", str(report), "--folder", str(self.dir / "s"), "--keys", str(KEYS)])
         got = json.loads(report.read_text(encoding="utf-8"))
         self.assertEqual((code, got["ok"]), (1, False))
-        self.assertEqual(len(made), 3)
+        self.assertEqual(made, ["tamma-flows-desktop", "tamma-flows-lite"])
         by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
-        self.assertEqual(by["lite", "staging"], "failed")
-        self.assertEqual(by["brain", "staging"], "deployed")  # the other targets' staging still runs
-        # No production store is touched while any staging store did not take this commit.
+        # What is live could not be compared, so no store is written, staging included.
+        self.assertEqual({s for (t, c), s in by.items() if c == "staging"}, {"failed"})
+        self.assertEqual({s for (t, c), s in by.items() if c == "production"}, {"skipped"})
+        self.assertEqual([p for p in (self.dir / "s").rglob("*") if p.is_file()], [])
+
+    def test_production_waits_when_one_staging_store_breaks(self):
+        real = dp.deploy_target
+
+        def one_breaks(target, *args, **kw):
+            if target == "lite" and not kw.get("stop"):
+                raise OSError("x")
+            return real(target, *args, **kw)
+        report = self.dir / "report.json"
+        with unittest.mock.patch.object(dp, "deploy_target", one_breaks):
+            self.assertEqual(dp.main(["--report", str(report), "--folder", str(self.dir / "s"), "--keys", str(KEYS)]), 1)
+        got = json.loads(report.read_text(encoding="utf-8"))
+        by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
+        self.assertEqual((by["lite", "staging"], by["brain", "staging"]), ("failed", "deployed"))
         self.assertEqual({s for (t, c), s in by.items() if c == "production"}, {"skipped"})
         self.assertEqual(list((self.dir / "s").glob("*/production/*")), [])
         self.assertEqual([(r["target"], r["channel"]) for r in got["targets"]],
