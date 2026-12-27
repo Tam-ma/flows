@@ -99,11 +99,13 @@ class CheckRepo(unittest.TestCase):
 
     @unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", True)
     def test_a_new_pack_fails_only_for_what_the_version_before_it_did_not_have(self):
+        turn = [{"type": "provider_turn"}]
+
         def pack(v, **playbooks):  # {playbook: its version}: 2.0.0's second step reads the first one's output
             return json.dumps({"pack_id": "pack", "version": v, "workflows": [
                 {"workflow_id": f, "version": pv, "entry": "scan", "stages": [
-                    {"stage_id": "scan", "role": "tester", "kind": "work", "template": "Scan.", "on_pass": {"goto": "sum"}},
-                    {"stage_id": "sum", "role": "planner", "kind": "work", "template": "Sum.", "on_pass": "complete"}]}
+                    {"stage_id": "scan", "role": "tester", "kind": "work", "template": "Scan.", "exact_calls": turn, "on_pass": {"goto": "sum"}},
+                    {"stage_id": "sum", "role": "planner", "kind": "work", "template": "Sum.", "exact_calls": turn, "on_pass": "complete"}]}
                 for f, pv in playbooks.items()]}).encode()
         reads = {f"lite/{f}/2.0.0": {"sum": ["scan"]} for f in ("one", "two")}
         first = {"lite/pack/1.0.0.json": pack("1.0.0", one="1.0.0", two="1.0.0")}
