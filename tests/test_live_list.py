@@ -748,8 +748,8 @@ class Repo(unittest.TestCase):
         self.write({"lite/reference/1.0.1.json": self.HELD, "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
         self.commit()
         real_deploy_target = dp.deploy_target
-        stops = [("SIGTERM", lambda: os.kill(os.getpid(), signal.SIGTERM)),
-                 ("SIGINT", lambda: os.kill(os.getpid(), signal.SIGINT)),
+        stops = [("SIGTERM", lambda: signal.raise_signal(signal.SIGTERM)),
+                 ("SIGINT", lambda: signal.raise_signal(signal.SIGINT)),
                  ("exception", lambda: (_ for _ in ()).throw(RuntimeError(CONTENT)))]
         base_stores = self.stores()
         for kind, trigger in stops:
@@ -787,12 +787,12 @@ class Repo(unittest.TestCase):
 
         def stop_on_brain(target, *args, **kw):
             if target == "brain" and kw.get("channels") == dp.CHANNELS[1:]:
-                os.kill(os.getpid(), signal.SIGINT)
+                signal.raise_signal(signal.SIGINT)
             return real_deploy_target(target, *args, **kw)
 
         def stop_again(*args):
             first.append(json.loads((self.dir / "report.json").read_text("utf-8"))["production"])
-            os.kill(os.getpid(), signal.SIGTERM)
+            signal.raise_signal(signal.SIGTERM)
             return real_left(*args)
 
         with unittest.mock.patch.object(dp, "deploy_target", stop_on_brain), unittest.mock.patch.object(dp, "left", stop_again):
