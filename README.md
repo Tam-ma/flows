@@ -158,9 +158,9 @@ reads is still a finding. Desktop 0.1.69 (tamma-desktop#1056) forwards a Brain s
 the pin to it set `READS_STAGES = True` in `tools/step_outputs.py`: a new version with a finding fails the check,
 and a published version's findings stay notes.
 
-**A new Lite pack** repeats every playbook, changed or not, so what the pack version before it already had isn't new:
-these rules and the ones above list such a finding as a note (`as in <version>`). Only a finding that version didn't
-have fails.
+**A new Lite pack** repeats every playbook, changed or not. What a playbook breaks that is exactly as in the pack version
+before it isn't new, so it is listed as a note (`as in <version>`), like a published version's. In a playbook that did
+change, everything fails, except a step that reads an output it doesn't get when that step and its finding are as before.
 
 A tier takes flows once its product checks are wired in `flows.json` and `tools/check.py`.
 

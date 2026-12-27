@@ -116,6 +116,11 @@ class CheckRepo(unittest.TestCase):
         failed, _ = cr.step_output_problems(base, {**base, "lite/pack/1.2.0.json": pack("1.2.0", one="2.0.0", two="2.0.0")}, reads)
         self.assertEqual([f.split(";")[0] for f in failed], ["lite/pack/1.2.0.json: two: step sum (planner) reads the output of scan"])
         self.assertEqual(len(cr.step_output_problems(first, base, reads)[0]), 1, "new in this pack")
+        edited = json.loads(base["lite/pack/1.1.0.json"]) | {"version": "1.2.0"}
+        edited["workflows"][0]["title"] = "Another"
+        self.assertEqual(cr.step_output_problems(base, {**base, "lite/pack/1.2.0.json": json.dumps(edited).encode()}, reads)[0], [], "that step is as before")
+        edited["workflows"][0]["stages"][1]["template"] = "Sum it up."
+        self.assertEqual(len(cr.step_output_problems(base, {**base, "lite/pack/1.2.0.json": json.dumps(edited).encode()}, reads)[0]), 1, "the step changed")
         self.assertEqual(len(cr.step_output_problems({}, {"lite/pack/1.1.0.json": base["lite/pack/1.1.0.json"]}, reads)[0]), 1, "a first pack")
 
     def test_published_versions_never_change_or_go(self):

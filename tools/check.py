@@ -204,19 +204,28 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             + client_rules.undeclared(base, head))
 
 
-def carried(base: Tree, path: str, read) -> tuple[str, set[str]]:
-    """(the version, its findings) of the newest published version of a new Lite pack, by read(path, doc); ("", none)
-    without one. A pack is one file, so a change to one playbook republishes every other: what the version before it
-    already had isn't new, and stays a note as it was."""
+def playbooks_before(base: Tree, path: str) -> tuple[str, dict[str, dict]]:
+    """(the version, {workflow_id: playbook}) of the newest published version of the Lite pack `path` is a new version
+    of; ("", {}) without one. A pack is one file, so a change to one playbook republishes every other: what an
+    unchanged playbook breaks isn't new, and stays a note as it was."""
     mine = parts(path)
     older = [q for q in base if parts(q) and parts(q)[:2] == mine[:2]] if mine[0] == "lite" else []
     if not older:
-        return "", set()
+        return "", {}
     last = max(older, key=lambda q: parts(q)[2])
     try:
-        return FLOW_PATH.fullmatch(last)[3], set(read(last, json.loads(base[last])))
+        return FLOW_PATH.fullmatch(last)[3], {w["workflow_id"]: w for w in json.loads(base[last])["workflows"]}
     except (ValueError, AttributeError, TypeError, KeyError):
-        return "", set()
+        return "", {}
+
+
+def unchanged_playbooks(doc: dict, old: dict[str, dict]) -> list[dict]:
+    return [w for w in doc.get("workflows") or [] if isinstance(w, dict) and w == old.get(str(w.get("workflow_id")))]
+
+
+def without(doc: dict, playbooks: list[dict]) -> dict:
+    """The pack with `playbooks` empty in their places, so that a finding names every other one as before."""
+    return {**doc, "workflows": [{} if w in playbooks else w for w in doc.get("workflows") or []]}
 
 
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
@@ -278,12 +287,13 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
                     notes.append(f"{path} (published{', known' if k else ''}): {f}")
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
-            def before(q: str, old: dict) -> list[str]:
-                facts = procedure_steps.of(base, *FLOW_PATH.fullmatch(q).group(2, 3))
-                return approvals.findings("lite", old, matrix, facts, {})[0] + standard.findings("lite", old, matrix, facts, None)[0]
-            last, had = carried(base, path, before)
-            out += [f"{path}: {f}" for f in fail if f not in had]
-            notes += [f"{path} (as in {last}): {f}" for f in fail if f in had]
+            last, old = playbooks_before(base, path)
+            new = fail
+            if same := unchanged_playbooks(doc, old):
+                rest = without(doc, same)
+                new = approvals.findings("lite", rest, matrix, facts, {})[0] + standard.findings("lite", rest, matrix, facts, None)[0]
+            out += [f"{path}: {f}" for f in new]
+            notes += [f"{path} (as in {last}): {f}" for f in fail if f not in new]
             notes += [f"{path}: warning: {w}" for w in warn]
     for path, stage, rule in sorted(known - seen):
         if path not in base:
@@ -305,6 +315,19 @@ def desktop_rules(base: Tree, head: Tree, desktop: str) -> tuple[list[str], list
     if not desktop:
         return [], [SKIPPED]
     return approval_problems(base, head, approvals.load_matrix(Path(desktop)))
+
+
+def carried_reads(doc: dict, old: dict[str, dict], readings: dict) -> set[str]:
+    """What step_outputs finds in the playbooks `old` and still in `doc`, at a step that did not change."""
+    out = set()
+    for w in doc["workflows"]:
+        was = old.get(w["workflow_id"])
+        if was:
+            steps = {s["stage_id"]: s for s in was["stages"]}
+            same = {s["stage_id"] for s in w["stages"] if s == steps.get(s["stage_id"])}
+            out |= {f for f in step_outputs.findings("lite", {"workflows": [was]}, readings)
+                    if any(f.startswith(f"{w['workflow_id']}: step {sid} (") for sid in same)}
+    return out
 
 
 def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[str], list[str]]:
@@ -329,7 +352,10 @@ def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[s
             continue
         if tier == "brain" and f"brain/{flow}/{version}" not in readings:
             notes.append(f"{path}: no reading in review/step-reads.json; its steps are judged by their briefs' wording")
-        last, had = carried(base, path, lambda q, old: step_outputs.findings("lite", old, readings, "/".join(FLOW_PATH.fullmatch(q).group(2, 3))))
+        last, had = "", set()
+        if tier == "lite" and found:
+            last, old = playbooks_before(base, path)
+            had = carried_reads(json.loads(head[path]), old, readings)
         (failed if step_outputs.fails_new_versions() else notes).extend(f"{path}: {f}" for f in found if f not in had)
         notes += [f"{path} (as in {last}): {f}" for f in found if f in had]
     if any(published.values()):
