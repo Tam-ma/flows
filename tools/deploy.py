@@ -18,9 +18,11 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -36,12 +38,18 @@ import prompts  # noqa: E402
 from layout import FLOW_PATH, ROOT, TARGETS, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
+STATE_KEY = f"{CHANNELS[-1]}/live-list/state.json"
+STATE_SCHEMA = "tamma.flow-deploy-state.v1"
 MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
 SIGN = str(Path(__file__).resolve().parent / "sign.mjs")
 
 
 class Failed(Exception):
     pass
+
+
+class Stopped(BaseException):
+    """A stop signal (SIGTERM, SIGINT) interrupted the deploy."""
 
 
 # --- stores -----------------------------------------------------------------
@@ -855,6 +863,53 @@ def left(store, before: bytes | None, commit: str, keys: Path) -> str:
         return "unknown"
 
 
+def payload_seq(data: bytes | None) -> int | None:
+    """The `seq` of a verified signed index, or None when there is none."""
+    if not data:
+        return None
+    raw = json.loads(data)["payload"]
+    return json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))["seq"]
+
+
+def open_products(stores: dict, targets) -> tuple[bool, set[str]]:
+    """(any store holds deploy state, targets left `open` by an earlier deploy).
+    Compatible with stores that have no state yet. An unreadable state raises Failed."""
+    seen = False
+    opened: set[str] = set()
+    for target, store in stores.items():
+        got = store.get(STATE_KEY)
+        if not got:
+            continue
+        seen = True
+        try:
+            doc = json.loads(got[0])
+            entries = doc["targets"]
+            if (not isinstance(doc, dict) or doc.get("schema") != STATE_SCHEMA
+                    or not isinstance(entries, dict) or not set(entries) <= set(targets)):
+                raise ValueError
+            for name, item in entries.items():
+                if (not isinstance(item, dict) or item.get("target") != name
+                        or item.get("status") not in ("waiting", "open", "done")
+                        or not (item.get("seq") is None or type(item.get("seq")) is int)
+                        or not (item.get("sha256") is None or isinstance(item.get("sha256"), str) and SHA256.fullmatch(item["sha256"]))):
+                    raise ValueError
+                if item["status"] == "open":
+                    opened.add(name)
+        except (ValueError, KeyError, TypeError):
+            raise Failed(f"the deploy state of {target} cannot be read") from None
+    return seen, opened
+
+
+def write_state(stores: dict, state: dict) -> None:
+    """Writes the deploy state (no secrets or content) beside the mark in every active store."""
+    data = (json.dumps(state, indent=2, sort_keys=True) + "\n").encode()
+    for target, store in stores.items():
+        before = store.get(STATE_KEY)
+        ok = store.replace(STATE_KEY, data, before[1]) if before else store.create(STATE_KEY, data)
+        if not ok and (store.get(STATE_KEY) or (None,))[0] != data:
+            raise Failed(f"the deploy state in {target} changed while deploying")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--report", type=Path, required=True)
@@ -868,81 +923,147 @@ def main(argv: list[str] | None = None) -> int:
     seq = int(git(ROOT, "rev-list", "--count", "--first-parent", "HEAD"))
     tree = commit_tree(ROOT, "HEAD")
 
-    access, problem = None, None
-    if not a.folder:
-        try:
-            access = r2_env()
-        except Failed as e:
-            problem = str(e)
     results, stores, compared, read, was = [], {}, {}, {}, {}
-    # What can be started, before anything is written. Only a new folder has no live index to compare with.
-    if not problem:
+    halt, stopped, current = None, None, None
+    prev_signals = {}
+
+    def on_stop(signum, _frame):
+        raise Stopped(f"stopped by {signal.Signals(signum).name}")
+
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGTERM", "SIGINT"):
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                prev_signals[sig] = signal.signal(sig, on_stop)
+
+    try:
+        access, problem = None, None
+        if not a.folder:
+            try:
+                access = r2_env()
+            except Failed as e:
+                problem = str(e)
+        # What can be started, before anything is written. Only a new folder with no state has no live index to compare with.
+        if not problem:
+            try:
+                read = {target: FolderStore(a.folder / t["bucket"]) if a.folder else R2Store(t["bucket"], *access)
+                        for target, t in layout["targets"].items()}
+                has_state, opened = open_products(read, layout["targets"])
+                was = {target: (s.get(f"{CHANNELS[-1]}/index.json") or (None,))[0] for target, s in read.items()}
+                if not a.folder or any(was.values()) or has_state:
+                    for target in sorted(opened):
+                        if not was.get(target):
+                            raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read")
+                    compared, used = allow(read, layout, tree, commit, a.keys)
+                    was = dict(compared)
+                    if used:
+                        use_up(read, used)
+            except Exception as e:  # its text could hold content
+                why = str(e) if isinstance(e, Failed) else f"it cannot be compared ({type(e).__name__})"
+                problem = why if why.startswith(live_list.REFUSED) else f"{live_list.REFUSED}: {why}"
+        for target, t in layout["targets"].items():
+            current = (target, CHANNELS[0])
+            try:
+                if problem:
+                    raise Failed(problem)
+                if a.folder:
+                    store = FolderStore(a.folder / t["bucket"])
+                else:
+                    store = R2Store(t["bucket"], *access)
+                    if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
+                        store.ensure()
+                stores[target] = store
+                # Every staging store first, written and read back (deploy_channel), each index last.
+                results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys, channels=CHANNELS[:1])
+            except Exception as e:  # one target never hides or stops another
+                reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+                results.append({"target": target, "channel": CHANNELS[0], "status": "failed", "at": now(), "reason": reason,
+                                "seq": None, "commit": None, "active": None, "held": [], "written": []})
+        current = None
+        # Production only once every staging store took this commit: a deploy that stops halfway leaves production as it was.
+        staged = {r["target"]: r for r in results}
+        failed = sorted(target for target, r in staged.items() if r["status"] == "failed")
+        halt = f"staging failed for {', '.join(failed)}" if failed else still(stores, compared)
+        state_stores = {target: stores[target] for target in layout["targets"]
+                        if target in stores and staged[target]["status"] != "skipped"}
+        state = None
+        if not halt and state_stores:
+            state = {"schema": STATE_SCHEMA, "commit": commit, "seq": seq, "at": now(),
+                     "targets": {target: {"target": target,
+                                          "status": "done" if staged[target]["status"] == "skipped" else "waiting",
+                                          "seq": payload_seq(was.get(target)),
+                                          "sha256": sha256(was[target]) if was.get(target) else None}
+                                 for target in layout["targets"]}}
+            try:
+                write_state(state_stores, state)
+            except Exception as e:
+                halt = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+        for target, t in layout["targets"].items():
+            current = (target, CHANNELS[1])
+            stop = halt or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
+            try:
+                if not stop and state is not None:
+                    state["targets"][target]["status"] = "open"
+                    state["at"] = now()
+                    write_state(state_stores, state)
+                results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
+                                         channels=CHANNELS[1:], stop=stop, compared=compared.get(target))
+                if not stop and state is not None and results[-1]["status"] in ("deployed", "unchanged"):
+                    state["targets"][target].update(status="done", seq=results[-1]["seq"],
+                                                    sha256=results[-1]["index_sha256"])
+                    state["at"] = now()
+                    write_state(state_stores, state)
+            except Exception as e:
+                reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+                if not any(r["target"] == target and r["channel"] == CHANNELS[1] for r in results):
+                    results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,
+                                    "seq": None, "commit": None, "active": None, "held": [], "written": []})
+                else:
+                    halt = reason
+            if results[-1]["status"] == "failed":  # nothing more goes out: the next deploy starts from what is live then
+                halt = f"production failed for {target}"
+        current = None
+    except (Stopped, KeyboardInterrupt) as e:
+        stopped = str(e) if isinstance(e, Stopped) else "stopped by SIGINT"
+    except Exception as e:
+        stopped = f"unexpected {type(e).__name__}"
+    finally:
         try:
-            read = {target: FolderStore(a.folder / t["bucket"]) if a.folder else R2Store(t["bucket"], *access)
-                    for target, t in layout["targets"].items()}
-            was = {target: (s.get(f"{CHANNELS[-1]}/index.json") or (None,))[0] for target, s in read.items()}
-            if not a.folder or any(was.values()):
-                compared, used = allow(read, layout, tree, commit, a.keys)
-                was = dict(compared)
-                if used:
-                    use_up(read, used)
-        except Exception as e:  # its text could hold content
-            why = str(e) if isinstance(e, Failed) else f"it cannot be compared ({type(e).__name__})"
-            problem = why if why.startswith(live_list.REFUSED) else f"{live_list.REFUSED}: {why}"
-    for target, t in layout["targets"].items():
-        try:
-            if problem:
-                raise Failed(problem)
-            if a.folder:
-                store = FolderStore(a.folder / t["bucket"])
-            else:
-                store = R2Store(t["bucket"], *access)
-                if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
-                    store.ensure()
-            stores[target] = store
-            # Every staging store first, written and read back (deploy_channel), each index last.
-            results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys, channels=CHANNELS[:1])
-        except Exception as e:  # one target never hides or stops another
-            reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
-            results.append({"target": target, "channel": CHANNELS[0], "status": "failed", "at": now(), "reason": reason,
-                            "seq": None, "commit": None, "active": None, "held": [], "written": []})
-    # Production only once every staging store took this commit: a deploy that stops halfway leaves production as it was.
-    staged = {r["target"]: r for r in results}
-    failed = sorted(target for target, r in staged.items() if r["status"] == "failed")
-    halt = f"staging failed for {', '.join(failed)}" if failed else still(stores, compared)
-    for target, t in layout["targets"].items():
-        stop = halt or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
-        try:
-            results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
-                                     channels=CHANNELS[1:], stop=stop, compared=compared.get(target))
-        except Exception as e:
-            reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
-            results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,
-                            "seq": None, "commit": None, "active": None, "held": [], "written": []})
-        if results[-1]["status"] == "failed":  # nothing more goes out: the next deploy starts from what is live then
-            halt = f"production failed for {target}"
-    order = list(layout["targets"])
-    results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
-    run = os.environ.get("GITHUB_RUN_ID")
-    report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
-              "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
-              "ok": not halt and all(r["status"] != "failed" for r in results), "targets": results}
-    if not report["ok"] and read:
-        same = {r["target"] for r in results if r["channel"] == CHANNELS[-1] and r["status"] == "unchanged"}
-        report["production"] = {target: "unchanged" if target in same else left(s, was.get(target), commit, a.keys) for target, s in read.items()}
-    a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
-    for r in results:
-        print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
-              + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
-        if r["channel"] == CHANNELS[-1] and r.get("disabled"):
-            print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
-        for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
-            print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
-                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
-                              + [f"sub-flow {c}" for c in h.get("sub_flows", [])]
-                              + [f"{c} to be switched on" for c in h.get("switched_off", [])]))
-    if "production" in report:
-        print("Production now: " + ", ".join(f"{target} {state}" for target, state in report["production"].items()))
+            if stopped:
+                seen = {(r["target"], r["channel"]) for r in results}
+                for target in layout["targets"]:
+                    for channel in CHANNELS:
+                        if (target, channel) not in seen:
+                            status = "failed" if (target, channel) == current else "skipped"
+                            results.append({"target": target, "channel": channel, "status": status, "at": now(),
+                                            "reason": stopped, "seq": None, "commit": None, "active": None,
+                                            "held": [], "written": []})
+            order = list(layout["targets"])
+            results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
+            run = os.environ.get("GITHUB_RUN_ID")
+            report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
+                      "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
+                      "ok": not stopped and not halt and all(r["status"] != "failed" for r in results), "targets": results}
+            if not report["ok"] and read:
+                same = {r["target"] for r in results if r["channel"] == CHANNELS[-1] and r["status"] == "unchanged"}
+                report["production"] = {target: "unchanged" if target in same else left(s, was.get(target), commit, a.keys)
+                                        for target, s in read.items()}
+            a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
+            for r in results:
+                print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
+                      + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
+                if r["channel"] == CHANNELS[-1] and r.get("disabled"):
+                    print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
+                for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
+                    print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
+                          + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
+                                      + [f"sub-flow {c}" for c in h.get("sub_flows", [])]
+                                      + [f"{c} to be switched on" for c in h.get("switched_off", [])]))
+            if "production" in report:
+                print("Production now: " + ", ".join(f"{target} {state}" for target, state in report["production"].items()))
+        finally:
+            for sig, handler in prev_signals.items():
+                signal.signal(sig, handler)
     return 0 if report["ok"] else 1
 
 

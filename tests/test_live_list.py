@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -552,7 +553,7 @@ class Repo(unittest.TestCase):
         self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
         self.commit()
         self.assertEqual(self.deploy()[0], 0)
-        self.assertFalse([f for f in self.stores() if "live-list" in f])
+        self.assertFalse([f for f in self.stores() if "live-list/" in f and not f.endswith("/state.json")])
 
     def test_a_mark_that_cannot_be_written_or_read_back_stops_everything(self):
         head = self.approved()
@@ -693,6 +694,133 @@ class Repo(unittest.TestCase):
         self.write({**self.ON, "docs/later.md": b"x"})  # never the very commit of the pull request
         self.commit()
         self.assertEqual(self.deploy()[0], 1)
+
+    def test_deploy_writes_state_before_first_product_open_before_publish_and_done_after(self):
+        self.deploy()
+        before = self.live()
+        self.write({"lite/reference/1.0.1.json": self.HELD, "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        events = []
+        real_create, real_replace = dp.FolderStore.create, dp.FolderStore.replace
+
+        def record_write(fn):
+            def wrapped(store, key, data, *rest):
+                if key.startswith("production/"):
+                    bucket = store.root.name
+                    if key == "production/live-list/state.json":
+                        doc = json.loads(data)
+                        events.append(("state", bucket, {t: v["status"] for t, v in doc["targets"].items()}))
+                    else:
+                        events.append(("publish", bucket, key))
+                return fn(store, key, data, *rest)
+            return wrapped
+
+        with unittest.mock.patch.object(dp.FolderStore, "create", record_write(real_create)), \
+             unittest.mock.patch.object(dp.FolderStore, "replace", record_write(real_replace)):
+            self.assertEqual(self.deploy()[0], 0)
+        state_events = [e for e in events if e[0] == "state"]
+        self.assertTrue(state_events, "no deploy state was written to the stores")
+        # Before the first product is published, every target is written as waiting.
+        first_publish = next(i for i, e in enumerate(events) if e[0] == "publish")
+        self.assertTrue(any(e[0] == "state" and all(s == "waiting" for s in e[2].values()) for e in events[:first_publish]))
+        # For each target that publishes objects, open is written BEFORE any of its objects.
+        for target, bucket in (("lite", "tamma-flows-lite"), ("brain", "tamma-flows-brain")):
+            first_open = next(i for i, e in enumerate(events) if e[0] == "state" and e[2][target] == "open")
+            first_pub = next(i for i, e in enumerate(events) if e[0] == "publish" and e[1] == bucket)
+            first_done = next(i for i, e in enumerate(events) if e[0] == "state" and e[2][target] == "done")
+            self.assertLess(first_open, first_pub)
+            self.assertLess(first_pub, first_done)
+        # Final state in every bucket matches live seq & sha256 and holds no secret or content.
+        after = self.live()
+        for target, t in load_layout(self.repo)["targets"].items():
+            raw = (self.dir / "s" / t["bucket"] / "production/live-list/state.json").read_text("utf-8")
+            self.assertNotIn(TEST_KEY, raw)
+            self.assertNotIn(CONTENT, raw)
+            doc = json.loads(raw)
+            for name, info in after.items():
+                self.assertEqual(doc["targets"][name],
+                                 {"target": name, "status": "done", "seq": info["seq"], "sha256": info["sha256"]})
+            self.assertEqual(before["desktop"], after["desktop"])
+
+    def test_caught_stop_reads_back_live_and_finishes_report(self):
+        self.deploy()
+        self.write({"lite/reference/1.0.1.json": self.HELD, "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        real_deploy_target = dp.deploy_target
+        stops = [("SIGTERM", lambda: os.kill(os.getpid(), signal.SIGTERM)),
+                 ("SIGINT", lambda: os.kill(os.getpid(), signal.SIGINT)),
+                 ("exception", lambda: (_ for _ in ()).throw(RuntimeError(CONTENT)))]
+        base_stores = self.stores()
+        for kind, trigger in stops:
+            with self.subTest(kind):
+                # Restore stores to before this commit's deploy.
+                for p in list((self.dir / "s").rglob("*")):
+                    if p.is_file():
+                        p.unlink()
+                for rel, data in base_stores.items():
+                    p = self.dir / rel
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(data)
+
+                def interrupt_on_brain(target, *args, **kw):
+                    if target == "brain" and kw.get("channels") == dp.CHANNELS[1:]:
+                        trigger()
+                    return real_deploy_target(target, *args, **kw)
+
+                with unittest.mock.patch.object(dp, "deploy_target", interrupt_on_brain):
+                    code, report = self.deploy()
+                self.assertEqual(code, 1)
+                self.assertFalse(report["ok"])
+                self.assertEqual(report["production"], {"desktop": "unchanged", "lite": "new", "brain": "old"})
+                self.assertNotIn(CONTENT, json.dumps(report))
+                state = json.loads((self.dir / "s/tamma-flows-brain/production/live-list/state.json").read_text("utf-8"))
+                self.assertEqual(state["targets"]["desktop"]["status"], "done")
+                self.assertEqual(state["targets"]["lite"]["status"], "done")
+                self.assertEqual(state["targets"]["brain"]["status"], "open")
+
+    def test_next_deploy_reads_live_for_open_product_and_refuses_if_unreadable(self):
+        self.deploy()
+        old_live = self.live()
+        # Switch ask off and deploy so actual live brain index has ask off.
+        self.write({"enabled.json": b'{"brain": {"quiet": false, "ask": false}}\n'})
+        self.commit()
+        self.assertEqual(self.deploy()[0], 0)
+        # Simulate a killed deploy whose state left brain open with the OLD seq/sha256 (where ask was on).
+        stale_state = {"schema": "tamma.flow-deploy-state.v1", "commit": "0" * 40, "seq": 1, "at": "2026-12-27T00:00:00Z",
+                       "targets": {t: {"target": t, "status": "open" if t == "brain" else "done",
+                                       "seq": old_live[t]["seq"], "sha256": old_live[t]["sha256"]} for t in self.TARGETS}}
+        raw = (json.dumps(stale_state) + "\n").encode()
+        for t in load_layout(self.repo)["targets"].values():
+            (self.dir / "s" / t["bucket"] / "production/live-list/state.json").write_bytes(raw)
+        # Now try to deploy a commit with ask back on: must compare against ACTUAL live index (ask off) and refuse.
+        self.write({"enabled.json": b'{"brain": {"quiet": false}}\n'})
+        self.commit()
+        before = self.stores()
+        self.assertEqual((self.deploy()[0], self.stores()), (1, before))
+        # An ordinary commit (ask stays off) finishes cleanly from the open state and marks all done.
+        self.write({"enabled.json": b'{"brain": {"quiet": false, "ask": false}}\n', "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        self.assertEqual(self.deploy()[0], 0)
+        for t in load_layout(self.repo)["targets"].values():
+            doc = json.loads((self.dir / "s" / t["bucket"] / "production/live-list/state.json").read_text("utf-8"))
+            self.assertTrue(all(v["status"] == "done" for v in doc["targets"].values()))
+        # If a product is open and its live index cannot be read (even if all indexes are missing), deploy refuses.
+        for t in load_layout(self.repo)["targets"].values():
+            (self.dir / "s" / t["bucket"] / "production/index.json").unlink()
+            (self.dir / "s" / t["bucket"] / "production/live-list/state.json").write_bytes(raw)
+        code, report = self.deploy()
+        self.assertEqual(code, 1)
+        self.assertTrue(all("Nothing new can be switched on right now" in r["reason"] and "brain" in r["reason"]
+                            for r in report["targets"] if r["channel"] == "staging"), report)
+
+    def test_stores_without_state_file_remain_compatible(self):
+        self.deploy()
+        for p in list((self.dir / "s").rglob("state.json")):
+            p.unlink()
+        self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        self.assertEqual(self.deploy()[0], 0)
+        self.assertEqual(len(list((self.dir / "s").rglob("state.json"))), 3)
 
 
 class Workflow(unittest.TestCase):
