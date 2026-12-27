@@ -216,7 +216,8 @@ says how it compares.
   `open`, `done`, with `target`, `seq` and `sha256`) to `production/live-list/state.json` in the stores, beside the mark.
   On a stop that can be caught (`SIGTERM`, `SIGINT` or an exception), it reads back what is live and finishes the report,
   saying for each target what its production has now: `new`, `old`, `unchanged` or `unknown` (`production` in the report).
-  A process that is killed at once, or a machine that is lost, can leave an unfinished report or none; the state stays.
+  A process that is killed at once, or a machine that is lost, can leave an unfinished report or none. Each
+  store keeps the last state written to it, if any.
   The next deploy checks that state first: for any target left `open`, it reads what is live for it and compares against
   that (never against an assumed list), and refuses if it cannot be read. Stores with no state file yet work as before.
   One that lets nothing new start needs no record, so an ordinary deploy can be finished.
@@ -289,8 +290,8 @@ store's. It deletes nothing, so every prompt text ever listed stays. Re-running 
 
 ### The report
 
-A run whose report was written leaves the artifact `flow-deploy-report` with `flow-deploy-report.json`. One that was
-killed, or whose machine was lost, may leave none:
+When `flow-deploy-report.json` exists, CI tries to upload it as the artifact `flow-deploy-report`. A run that is killed or
+loses its machine may leave no artifact. The report:
 
 ```json
 {"schema": "tamma.flow-deploy-report.v1", "commit": "…", "seq": 12, "run_id": 1, "run_attempt": 1, "ok": false,
