@@ -435,7 +435,7 @@ class Repo(unittest.TestCase):
         return code, json.loads(out.read_text("utf-8"))
 
     def stores(self):
-        return {str(p.relative_to(self.dir)): p.read_bytes() for p in (self.dir / "s").rglob("*") if p.is_file()}
+        return {p.relative_to(self.dir).as_posix(): p.read_bytes() for p in (self.dir / "s").rglob("*") if p.is_file()}
 
     def test_a_deploy_that_would_let_something_new_start_writes_nothing(self):
         self.assertEqual(self.deploy()[0], 0)
