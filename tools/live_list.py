@@ -57,15 +57,50 @@ def canonical(value) -> bytes:
 
 # --- one list -------------------------------------------------------------------
 
-def is_on(target: str, entry: dict) -> bool:
-    """On unless the list says a plain false: a reader takes a missing flag as on."""
+def _lite_workflows(data: bytes) -> list[str] | None:
+    """The workflow ids of a Lite pack, or None when it cannot be read cleanly."""
+    try:
+        doc = json.loads(data)
+    except ValueError:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    found = doc.get("workflows")
+    items = list(found.values()) if isinstance(found, dict) else found
+    if not isinstance(items, list):
+        return None
+    out = []
+    for w in items:
+        if not isinstance(w, dict) or not isinstance(w.get("workflow_id"), str) or not w["workflow_id"]:
+            return None
+        out.append(w["workflow_id"])
+    return out
+
+
+def is_on(target: str, flow: str, entry: dict, tree: Tree) -> bool:
+    """On unless the list says a plain false: a reader takes a missing flag as on.
+    Lite: a pack may be skipped only when every workflow of every version of it is named as off."""
     if target == "desktop":
         # Desktop: every flow and version counts; not every supported app reads the switch.
         return True
     if target != "lite":
         return entry.get("enabled") is not False
-    flows = entry.get("workflows")
-    return not (isinstance(flows, dict) and flows and all(isinstance(w, dict) and w.get("enabled") is False for w in flows.values()))
+    flags = entry.get("workflows")
+    if not (isinstance(flags, dict) and flags and all(isinstance(w, dict) and w.get("enabled") is False for w in flags.values())):
+        return True
+    versions = entry.get("versions")
+    if not isinstance(versions, dict) or not versions or not isinstance(entry.get("source"), str):
+        return True
+    for version, v in versions.items():
+        if not isinstance(v, dict) or not isinstance(v.get("sha256"), str):
+            return True
+        data = tree.get(f"{entry['source']}/{flow}/{version}.json")
+        if data is None or sha256(data) != v["sha256"]:
+            return True
+        wids = _lite_workflows(data)
+        if wids is None or any(w not in flags for w in wids):
+            return True
+    return False
 
 
 def children(tier: str, doc: dict) -> set[str]:
@@ -92,7 +127,7 @@ def startable(target: str, flows: dict, index_prompts: dict, tree: Tree) -> dict
     `flows` and `index_prompts` are an index's; the text of a version is taken from `tree` and must be the one the
     index names. A flow that is started and not in the index is there as None."""
     out: dict[str, dict | None] = {}
-    todo = sorted(f for f, e in flows.items() if is_on(target, e))
+    todo = sorted(f for f, e in flows.items() if is_on(target, f, e, tree))
     while todo:
         flow = todo.pop()
         if flow in out:

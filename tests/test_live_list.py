@@ -201,6 +201,47 @@ class Compared(unittest.TestCase):
         self.assertEqual(names({"x": on, "y": off}, {"x": on}), ["reference"])
         self.assertEqual(names({"x": off}, {}), ["reference"])
 
+    def test_lite_counts_a_pack_unless_every_workflow_of_every_version_is_off(self):
+        def pack(v, *wids):
+            return json.dumps({"pack_id": "reference", "version": v,
+                               "workflows": [{"workflow_id": w, "stages": []} for w in wids]}).encode()
+        off = {"enabled": False}
+        # Missing workflow in the active version counts as on.
+        t1 = {"lite/reference/1.0.0.json": pack("1.0.0", "x", "y")}
+        e1 = {**entry(t1, "reference", "1.0.0", source="lite"), "workflows": {"x": off}}
+        del e1["enabled"]
+        self.assertIn("reference", ll.startable("lite", {"reference": e1}, {}, t1))
+        # Missing flag or non-false flag counts as on.
+        for bad in ({"x": off, "y": {}}, {"x": off, "y": {"enabled": None}}):
+            self.assertIn("reference", ll.startable("lite", {"reference": {**e1, "workflows": bad}}, {}, t1))
+        # All workflows of all versions named as off -> skipped.
+        self.assertEqual(ll.startable("lite", {"reference": {**e1, "workflows": {"x": off, "y": off}}}, {}, t1), {})
+        # Older compatible pack version with an unnamed workflow counts as on, so a new version is refused.
+        t2 = {"lite/reference/1.0.0.json": pack("1.0.0", "x", "y"),
+              "lite/reference/2.0.0.json": pack("2.0.0", "x")}
+        e2 = {**entry(t2, "reference", "2.0.0", source="lite"), "workflows": {"x": off}}
+        del e2["enabled"]
+        t3 = {**t2, "lite/reference/2.1.0.json": pack("2.1.0", "x")}
+        e3 = {**entry(t3, "reference", "2.1.0", source="lite"), "workflows": {"x": off}}
+        del e3["enabled"]
+        a = ll.startable("lite", {"reference": e2}, {}, t2)
+        b = ll.startable("lite", {"reference": e3}, {}, t3)
+        self.assertEqual(ll.names_of(ll.differences("lite", a, b)), ["reference@2.1.0"])
+        # Missing pack version file counts as on and is refused.
+        with self.assertRaisesRegex(ll.Refused, "reference@1.0.0"):
+            ll.startable("lite", {"reference": e2}, {}, {"lite/reference/2.0.0.json": t2["lite/reference/2.0.0.json"]})
+        # Every workflow across both versions named as off -> skipped.
+        t_same = {"lite/reference/1.0.0.json": pack("1.0.0", "x"),
+                  "lite/reference/2.0.0.json": pack("2.0.0", "x")}
+        e_same = {**entry(t_same, "reference", "2.0.0", source="lite"), "workflows": {"x": off}}
+        del e_same["enabled"]
+        self.assertEqual(ll.startable("lite", {"reference": e_same}, {}, t_same), {})
+        # A version above active with an unnamed workflow counts as on too.
+        t_above = {**t_same, "lite/reference/3.0.0.json": pack("3.0.0", "x", "z")}
+        e_above = {**entry(t_above, "reference", "2.0.0", source="lite"), "workflows": {"x": off}}
+        del e_above["enabled"]
+        self.assertIn("reference", ll.startable("lite", {"reference": e_above}, {}, t_above))
+
 
 class Repo(unittest.TestCase):
     """The two uses on a small repository: a pull request, and a deploy into local folders."""
