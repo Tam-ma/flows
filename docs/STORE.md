@@ -72,7 +72,7 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `prompts` (see "Prompts") is in every target's index, always written; a reader takes a missing one as empty.
 - `enabled` (Full and Desktop entries) and `workflows.<workflow_id>.enabled` (Lite pack entries) say whether a
   person may start that flow or workflow. They are JSON booleans, set per flow, not per version, and always
-  written; a reader takes a missing one as true. A product refuses new starts of one that is false; runs already
+  written; a reader takes a missing one as true. A reader that reads the switch refuses new starts of one that is false; runs already
   started go on. A Lite pack entry never has `enabled` of its own, and its `workflows` names exactly the
   workflows of its active version. The flags come from
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
@@ -183,14 +183,17 @@ and 106 KB for `brain` (from 1 KB, 4 KB and 50 KB); a test keeps each under a qu
 
 A pull request and a deploy may leave what a person can start as it is, or take whole flows away. Nothing else: no flow
 that is switched on, no other active version, no version or prompt of it that is new, changed or gone. Going back to an
-older list is refused as well when that makes something startable. A flow with `"<flow>": false` in
-[`enabled.json`](../enabled.json) can be merged and changed freely, unless one that is on can start it. A version above
-the active one is allowed and named. `tools/live_list.py` says how it compares.
+older list is refused as well when that makes something startable. In `brain`, a flow with `"<flow>": false` in
+[`enabled.json`](../enabled.json) can be merged and changed freely, unless one that is on can start it. In `desktop`,
+every flow and every version counts, whatever the switch says. In `lite`, a pack is skipped only when every workflow of
+every version of it is named as off; a workflow, pack version or flag that is missing counts as on, and older compatible
+pack versions count too. For `brain` and `lite`, a version above the active one is allowed and named. `tools/live_list.py`
+says how it compares.
 
 - **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs from `main` and only reads the
-  pull request. It also refuses a change of what compares, builds or deploys the list,
-  and a new file in `tools/`, because Python looks there before its own library: such a file could take the place of a
-  library's module. An edit of a tool that none of them uses passes.
+  pull request. It also refuses a change of what compares, builds or deploys the list, non-Python files and subfolders
+  under `tools/`, and any new file in `tools/`, because Python looks there before its own library: such a file could take
+  the place of a library's module. Only an edit of an existing plain Python file in `tools/` that none of them uses passes.
 - **A deploy:** `tools/deploy.py` reads the live index of all three stores before its first write. It builds each one
   again from the commit it names, which must be on main, with that commit's own tools, and compares it whole. When one
   can't be read or built again, isn't exactly that, or something new could be started, nothing is written and every
@@ -207,9 +210,14 @@ the active one is allowed and named. `tools/live_list.py` says how it compares.
   the list was built from this repository and not read from the store; it was one cell for each pool; and no run was
   started.
 - **What it doesn't protect against:** somebody who can write to the stores and signs a list on purpose with our key.
-- **A deploy that breaks off** writes nothing more, and says for each target what its production has now: `new`, `old`,
-  `unchanged` or `unknown` (`production` in the report). The next deploy compares with what is live then; one that lets
-  nothing new start needs no record, so an ordinary deploy can be finished.
+- **A deploy that breaks off** writes nothing more. Before the first target is published to production, before each target
+  is published (`open`), and after each target finishes (`done`), the deploy writes the state of every target (`waiting`,
+  `open`, `done`, with `target`, `seq` and `sha256`) to `production/live-list/state.json` in the stores, beside the mark.
+  On a stop that can be caught (`SIGTERM`, `SIGINT` or an exception), it reads back what is live and finishes the report,
+  saying for each target what its production has now: `new`, `old`, `unchanged` or `unknown` (`production` in the report).
+  The next deploy checks that state first: for any target left `open`, it reads what is live for it and compares against
+  that (never against an assumed list), and refuses if it cannot be read. Stores with no state file yet work as before.
+  One that lets nothing new start needs no record, so an ordinary deploy can be finished.
 
 A refusal says "Nothing new can be switched on right now" and names what changed.
 
@@ -217,9 +225,12 @@ A refusal says "Nothing new can be switched on right now" and names what changed
 Its message is `{"commit", "lists", "files", "live", "by"}`. `lists` and `files` are what
 `tools/live_list.py --base main --head <commit> --show` prints; `live` has `{"seq", "sha256"}` of each target's live
 index; `by` says where the yes was given. It counts for that commit, or the merge of exactly it, for that difference
-and that live list. Before it writes anything else, the deploy that uses it creates `production/live-list/<commit>.json`
-in each store and reads it back. When it can't, or when one is there, nothing goes out. So a record is good once, and a
-deploy that breaks off after that needs a new one. No product reads these files: a reader asks for `index.json` and the paths it names, and never lists a store. It is a note of a decision, not a proof of who made it.
+and that live list. Before it writes any flow, prompt or index, a deploy that uses a record for a list difference creates
+`production/live-list/<commit>.json` in each store and reads it back. When it can't, or when one is there, no flow, prompt
+or index goes out (an earlier store may already hold the mark). A record whose only difference is guarded files is checked
+on the pull request and leaves no mark at deploy time. So a list record is good once, and a deploy that breaks off after
+marking it needs a new one. No product reads files under `production/live-list/`: a reader asks for `index.json` and the
+paths it names, and never lists a store. It is a note of a decision, not a proof of who made it.
 
 ## What a reader does
 
@@ -267,8 +278,9 @@ and sha256 with the run and load that version again by id, whatever is active by
 ## Deploying
 
 Each target goes to `staging`, is read back and checked, and only then to `production`, which is read back
-too. If staging fails, production is not touched. Targets are independent: one failing does not stop the
-others, and the run fails if any did.
+too. In `staging`, one target failing does not stop the others, and if any staging target fails, `production`
+is not touched for any target. In `production`, targets are published one by one; if one fails, none after it
+is published, and the run fails.
 
 A deploy refuses to change or drop a version already in the store, and refuses a commit older than the
 store's. It deletes nothing, so every prompt text ever listed stays. Re-running a deploy is safe: what is there already is checked and reported as `unchanged`.

@@ -340,6 +340,7 @@ class Repo(unittest.TestCase):
         for path, data in (("tools/live_list.py", b"def main():\n    return 0\n"), ("tools/deploy.py", b"x = 1\n"),
                            ("tools/enabled.py", None), ("tools/json.py", b""), ("tools/json/__init__.py", b""), ("tools/enum.py", b""), ("tools/record_deploys.py", b"x = 1\n"),
                            ("tools/__pycache__/layout.cpython-312.pyc", b"x"), ("tools/sign.mjs", b""),
+                           ("tools/new-key.mjs", b""), ("tools/requirements-deploy.txt", b""),
                            (".github/workflows/deploy.yml", b"name: Other\n"), (".github/workflows/new.yml", b"name: Startable flows\n"),
                            ("flows.json", (ROOT / "flows.json").read_bytes() + b"\n"), ("keys.json", b"{}")):
             with self.subTest(path):
@@ -821,6 +822,26 @@ class Repo(unittest.TestCase):
         self.commit()
         self.assertEqual(self.deploy()[0], 0)
         self.assertEqual(len(list((self.dir / "s").rglob("state.json"))), 3)
+
+    def test_a_failed_git_clone_when_rebuilding_names_the_product_in_the_report(self):
+        self.deploy()
+        self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        real_git = dp.git
+
+        def fail_clone(root, *args):
+            if args and args[0] == "clone":
+                raise SystemExit(f"git clone: {CONTENT}")
+            return real_git(root, *args)
+
+        before = self.stores()
+        with unittest.mock.patch.object(dp, "git", fail_clone):
+            code, report = self.deploy()
+        self.assertEqual((code, self.stores()), (1, before))
+        self.assertFalse(report["ok"])
+        self.assertTrue(all("Nothing new can be switched on right now" in r["reason"] and "desktop" in r["reason"]
+                            for r in report["targets"] if r["channel"] == "staging"), report)
+        self.assertNotIn(CONTENT, json.dumps(report))
 
 
 class Workflow(unittest.TestCase):

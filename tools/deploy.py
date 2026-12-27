@@ -786,13 +786,20 @@ print(json.dumps(out))
 def rebuilt(commit: str) -> dict[str, dict]:
     """The production index of every target, built again from `commit`, which must be on main, with that commit's own
     tools. It runs in a checkout and a process of its own, without any key. Its output could hold content: never shown."""
-    if commit not in git(ROOT, "rev-list", "--first-parent", "HEAD").decode().split():
+    try:
+        on_main = git(ROOT, "rev-list", "--first-parent", "HEAD").decode().split()
+    except (SystemExit, OSError):
+        raise Failed("cannot be built again from its commit") from None
+    if commit not in on_main:
         raise Failed("comes from a commit that is not on main")
     with tempfile.TemporaryDirectory() as tmp:
-        git(ROOT, "clone", "-q", "--shared", "--no-checkout", str(ROOT), tmp)
-        git(Path(tmp), "checkout", "-q", "--detach", commit)
-        r = subprocess.run([sys.executable, "-I", "-c", REBUILD, tmp, commit], capture_output=True, cwd=tmp,
-                           env={k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ})
+        try:
+            git(ROOT, "clone", "-q", "--shared", "--no-checkout", str(ROOT), tmp)
+            git(Path(tmp), "checkout", "-q", "--detach", commit)
+            r = subprocess.run([sys.executable, "-I", "-c", REBUILD, tmp, commit], capture_output=True, cwd=tmp,
+                               env={k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ})
+        except (SystemExit, OSError):
+            raise Failed("cannot be built again from its commit") from None
         try:
             if not r.returncode:
                 return json.loads(r.stdout)
@@ -820,6 +827,8 @@ def allow(stores: dict, layout: dict, tree: Tree, commit: str, keys: Path) -> tu
                 raise Failed("is not the one its commit builds")
         except Failed as e:
             raise Failed(f"{live_list.REFUSED}: the live index of {target} {e}") from None
+        except (Exception, SystemExit) as e:
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read ({type(e).__name__})") from None
         flows, _, _ = build_flows(tree, t["sources"], target)
         live[target], new[target] = (got[0], index), (flows, target_prompts(target, tree)[0])
     try:
@@ -958,7 +967,7 @@ def main(argv: list[str] | None = None) -> int:
                     was = dict(compared)
                     if used:
                         use_up(read, used)
-            except Exception as e:  # its text could hold content
+            except (Exception, SystemExit) as e:  # its text could hold content
                 why = str(e) if isinstance(e, Failed) else f"it cannot be compared ({type(e).__name__})"
                 problem = why if why.startswith(live_list.REFUSED) else f"{live_list.REFUSED}: {why}"
         for target, t in layout["targets"].items():
