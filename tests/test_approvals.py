@@ -395,6 +395,27 @@ class InTheCheck(unittest.TestCase):
     def tree(self, *flows):
         return {f"brain/{d['definitionId']}/{d['customProperties']['tamma:flowVersion']}.json": json.dumps(d).encode() for d in flows}
 
+    def test_a_new_lite_pack_fails_only_for_the_playbooks_that_changed(self):
+        def playbook(name, step, brief="Read the open issues."):
+            turn = [{"type": "provider_turn", "allowed_tools": ["read_file"]}]
+            return {"workflow_id": name, "entry": step, "stages": [
+                {"stage_id": step, "role": "planner", "kind": "work", "template": brief, "exact_calls": turn,
+                 "requires": {"documents": ["plan"]}, "acceptance_checks": ["The list is complete"], "on_pass": "complete"}]}
+
+        def pack(v, *playbooks):
+            return {f"lite/pack/{v}.json": json.dumps({"pack_id": "pack", "version": v, "workflows": playbooks}).encode()}
+        one, two = playbook("one", "scan"), playbook("two", "test")
+        fine = playbook("one", "scan", "Read the code.")
+        base = pack("1.0.0", one)
+        self.assertTrue(approval_problems({}, base, MATRIX)[0], "the brief breaks a rule")
+        for name, new, fails in (("the same", [one], 0), ("a second one, after it", [one, fine | {"workflow_id": "b"}], 0),
+                                 ("moved", [fine | {"workflow_id": "b"}, one], 0), ("another in its place", [two], 1),
+                                 ("its step renamed", [playbook("one", "look")], 1), ("both", [one, two], 1), ("mended", [fine], 0)):
+            with self.subTest(name):
+                fail, notes = approval_problems(base, {**base, **pack("1.1.0", *new)}, MATRIX)
+                self.assertEqual(len(fail), fails, fail)
+                self.assertEqual(any("(as in 1.0.0)" in n for n in notes), one in new)
+
     def test_a_new_version_fails_and_a_published_one_is_listed(self):
         bad = flow(gate("g", "forge.pr.merge.default"), fid="bad")
         good = flow(gate("g", "forge.pr.merge.default"), bk("m", "forge.pr.merge.default"), fid="good")
