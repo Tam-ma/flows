@@ -779,6 +779,28 @@ class Repo(unittest.TestCase):
                 self.assertEqual(state["targets"]["lite"]["status"], "done")
                 self.assertEqual(state["targets"]["brain"]["status"], "open")
 
+    def test_a_second_stop_does_not_cut_the_report_short(self):
+        self.deploy()
+        self.write({"lite/reference/1.0.1.json": self.HELD, "brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.commit()
+        real_deploy_target, real_left, first = dp.deploy_target, dp.left, []
+
+        def stop_on_brain(target, *args, **kw):
+            if target == "brain" and kw.get("channels") == dp.CHANNELS[1:]:
+                os.kill(os.getpid(), signal.SIGINT)
+            return real_deploy_target(target, *args, **kw)
+
+        def stop_again(*args):
+            first.append(json.loads((self.dir / "report.json").read_text("utf-8"))["production"])
+            os.kill(os.getpid(), signal.SIGTERM)
+            return real_left(*args)
+
+        with unittest.mock.patch.object(dp, "deploy_target", stop_on_brain), unittest.mock.patch.object(dp, "left", stop_again):
+            code, report = self.deploy()
+        self.assertEqual((code, report["production"]), (1, {"desktop": "unchanged", "lite": "new", "brain": "old"}))
+        # The report is there before the stores are read back.
+        self.assertEqual(first[0], {"desktop": "unchanged", "lite": "unknown", "brain": "unknown"})
+
     def test_next_deploy_reads_live_for_open_product_and_refuses_if_unreadable(self):
         self.deploy()
         old_live = self.live()

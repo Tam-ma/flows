@@ -72,7 +72,7 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `prompts` (see "Prompts") is in every target's index, always written; a reader takes a missing one as empty.
 - `enabled` (Full and Desktop entries) and `workflows.<workflow_id>.enabled` (Lite pack entries) say whether a
   person may start that flow or workflow. They are JSON booleans, set per flow, not per version, and always
-  written; a reader takes a missing one as true. A reader that reads the switch refuses new starts of one that is false; runs already
+  written; a reader takes a missing one as true. False means no new starts; runs already
   started go on. A Lite pack entry never has `enabled` of its own, and its `workflows` names exactly the
   workflows of its active version. The flags come from
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").

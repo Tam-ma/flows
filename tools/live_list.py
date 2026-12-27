@@ -81,8 +81,7 @@ def is_on(target: str, flow: str, entry: dict, tree: Tree) -> bool:
     """On unless the list says a plain false: a reader takes a missing flag as on.
     Lite: a pack may be skipped only when every workflow of every version of it is named as off."""
     if target == "desktop":
-        # Desktop: every flow and version counts; not every supported app reads the switch.
-        return True
+        return True  # every flow and every version counts, whatever the switch says
     if target != "lite":
         return entry.get("enabled") is not False
     flags = entry.get("workflows")

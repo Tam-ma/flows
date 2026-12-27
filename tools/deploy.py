@@ -1037,6 +1037,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         stopped = f"unexpected {type(e).__name__}"
     finally:
+        for sig in prev_signals:  # one stop is enough: the report is finished
+            signal.signal(sig, signal.SIG_IGN)
         try:
             if stopped:
                 seen = {(r["target"], r["channel"]) for r in results}
@@ -1055,6 +1057,9 @@ def main(argv: list[str] | None = None) -> int:
                       "ok": not stopped and not halt and all(r["status"] != "failed" for r in results), "targets": results}
             if not report["ok"] and read:
                 same = {r["target"] for r in results if r["channel"] == CHANNELS[-1] and r["status"] == "unchanged"}
+                # Written before the stores are read back too: that can take longer than a stop leaves.
+                report["production"] = {target: "unchanged" if target in same else "unknown" for target in read}
+                a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
                 report["production"] = {target: "unchanged" if target in same else left(s, was.get(target), commit, a.keys)
                                         for target, s in read.items()}
             a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
