@@ -17,11 +17,11 @@ from layout import clean_env, load_layout, sha256  # noqa: E402
 
 KEYS = ROOT / "examples/keys.json"
 TEST_KEY = "example-only:" + "A" * 42 + "E"
-SECRET = "secret-definition"
+CONTENT = "text-of-a-definition"
 
 
 def brain(id, v, *, engine=1, calls=None, prompt=None, listed=None, **more):
-    stage = {"stage_id": "one", "note": SECRET}
+    stage = {"stage_id": "one", "note": CONTENT}
     if calls:
         stage["sub_flow"] = {"workflow_id": calls, "version": ">=1.0.0"}
     if prompt:
@@ -30,6 +30,23 @@ def brain(id, v, *, engine=1, calls=None, prompt=None, listed=None, **more):
     flows = {**({calls: ">=1.0.0"} if calls else {}), **(listed or {})}
     return json.dumps({"definitionId": id, "requires": {"engine": f">={engine}", **({"flows": flows} if flows else {})},
                        "customProperties": {"tamma:flowVersion": v, "tamma:catalogSpec": spec}}).encode()
+
+
+def put(value, *keys):
+    """A change of a document: `value` at `keys`."""
+    def change(doc):
+        for k in keys[:-1]:
+            doc = doc[k]
+        doc[keys[-1]] = value
+    return change
+
+
+def without(*keys):
+    def change(doc):
+        for k in keys[:-1]:
+            doc = doc[k]
+        del doc[keys[-1]]
+    return change
 
 
 def entry(tree, flow, active, enabled=True, source="brain"):
@@ -172,7 +189,7 @@ class Repo(unittest.TestCase):
         self.write({"flows.json": (ROOT / "flows.json").read_bytes(), "keys.json": KEYS.read_bytes(),
                     "engine-features.json": (ROOT / "engine-features.json").read_bytes(),
                     "enabled.json": b'{"brain": {"quiet": false}}\n',
-                    "shared/repo.find/1.0.0.json": json.dumps({"id": "repo.find", "version": "1.0.0", "requires": {"engine": ">=1"}, "note": SECRET}).encode(),
+                    "shared/repo.find/1.0.0.json": json.dumps({"id": "repo.find", "version": "1.0.0", "requires": {"engine": ">=1"}, "note": CONTENT}).encode(),
                     "brain/ask/1.0.0.json": brain("ask", "1.0.0"), "brain/quiet/1.0.0.json": brain("quiet", "1.0.0"),
                     "lite/reference/1.0.0.json": json.dumps({"pack_id": "reference", "version": "1.0.0",
                                                              "workflows": [{"workflow_id": "x", "stages": []}]}).encode(),
@@ -218,7 +235,7 @@ class Repo(unittest.TestCase):
         with self.assertRaises(ll.Refused) as e:
             self.check(files)
         self.assertTrue(str(e.exception).startswith("Nothing new can be switched on right now: "))
-        self.assertNotIn(SECRET, str(e.exception))
+        self.assertNotIn(CONTENT, str(e.exception))
         return e.exception
 
     ON = {"enabled.json": b'{"brain": {}}\n'}
@@ -262,13 +279,13 @@ class Repo(unittest.TestCase):
         self.check({"tools/standard.py": b"# a tool the deploy does not use\n"})
 
     def test_what_cannot_be_read_is_refused_without_its_text(self):
-        for files in ({"enabled.json": b"{"}, {"enabled.json": b'{"brain": {"quiet": "false"}}'}, {"brain/ask/1.0.1.json": b"{" + SECRET.encode()}):
+        for files in ({"enabled.json": b"{"}, {"enabled.json": b'{"brain": {"quiet": "false"}}'}, {"brain/ask/1.0.1.json": b"{" + CONTENT.encode()}):
             head = self.change(files)
             out = subprocess.run([sys.executable, str(ROOT / "tools/live_list.py"), "--repo", str(self.repo), "--base", self.base, "--head", head],
                                  capture_output=True, text=True, env=clean_env())
             self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
             self.assertTrue(out.stdout.startswith("Nothing new can be switched on right now"), out.stdout)
-            self.assertNotIn(SECRET, out.stdout + out.stderr)
+            self.assertNotIn(CONTENT, out.stdout + out.stderr)
 
     def test_a_missing_or_mistyped_commit_is_refused(self):
         for base, head in (("", self.base), (self.base, ""), (self.base, "0" * 40), ("mian", self.base)):
@@ -359,7 +376,7 @@ class Repo(unittest.TestCase):
         code, report = self.deploy()
         self.assertEqual((code, self.stores()), (1, before))
         self.assertEqual({r["reason"] for r in report["targets"] if r["channel"] == "staging"}, {"Nothing new can be switched on right now: quiet"})
-        self.assertNotIn(SECRET, json.dumps(report))
+        self.assertNotIn(CONTENT, json.dumps(report))
 
     def test_a_deploy_of_the_same_or_less_goes_out(self):
         self.deploy()
@@ -545,42 +562,68 @@ class Repo(unittest.TestCase):
         self.assertEqual(report["production"], {"desktop": "unchanged", "lite": "old", "brain": "old"})
         self.assertEqual([r["status"] for r in report["targets"] if r["channel"] == "production"], ["unchanged", "failed", "skipped"])
 
-    def test_a_signed_live_list_with_a_part_missing_or_mistyped_stops_everything(self):
+    def test_a_live_list_other_than_the_one_its_commit_builds_stops_everything(self):
+        """Signed or not: also what a product would refuse, and also in a flow that is off."""
         self.deploy()
-        path = self.dir / "s/tamma-flows-brain/production/index.json"
-        good = dp.open_index(path.read_bytes(), KEYS)
         self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
         self.commit()
-
-        def without(*keys):
-            doc = json.loads(json.dumps(good))
-            at = doc
-            for k in keys[:-1]:
-                at = at[k]
-            del at[keys[-1]]
-            return doc
-
-        def put(value, *keys):
-            doc = json.loads(json.dumps(good))
-            at = doc
-            for k in keys[:-1]:
-                at = at[k]
-            at[keys[-1]] = value
-            return doc
-        version = ("flows", "ask", "versions", "1.0.0")
-        bad = [without(k) for k in ("seq", "commit", "flows", "prompts")] + [
-            without("flows", "ask", k) for k in ("active", "versions", "enabled")] + [without(*version, k) for k in ("path", "sha256", "size", "requires")] + [
-            put("1", "seq"), put(True, "seq"), put([], "flows"), put("9.9.9", "flows", "ask", "active"), put("no", "flows", "ask", "enabled"), put("x", *version, "sha256")]
-        for doc in bad:
+        quiet = ("flows", "quiet", "versions", "1.0.0")
+        changes = [("brain", put(value, *keys)) for value, *keys in (
+                       (2, "seq"), ("0" * 40, "commit"), (None, "flows", "ask", "enabled"), (2 ** 31, *quiet, "size"), ("", *quiet, "path"),
+                       ("other", "flows", "quiet", "source"), ({"engine": 1}, *quiet, "requires"), ({"a/b": {}}, "prompts"))]
+        changes += [("brain", without("flows", "ask")), ("desktop", without("flows", "repo.find", "versions", "1.0.0", "min_desktop")),
+                    ("lite", without("flows", "reference", "workflows", "x"))]
+        for target, change in changes:
+            path = self.dir / f"s/tamma-flows-{target}/production/index.json"
+            good = path.read_bytes()
+            doc = dp.open_index(good, KEYS)
+            change(doc)
             path.write_bytes(dp.seal(doc))
-            before = self.stores()
-            self.assertEqual((self.deploy()[0], self.stores()), (1, before))
+            self.stopped(target)
+            path.write_bytes(good)
+        path = self.dir / "s/tamma-flows-lite/production/index.json"
+        path.write_bytes(path.read_bytes() + b" " * dp.MAX_INDEX)
+        self.stopped("lite")
+
+    def stopped(self, target):
+        before = self.stores()
+        code, report = self.deploy()
+        self.assertEqual((code, self.stores()), (1, before))
+        self.assertTrue(all(f"the live index of {target} " in r["reason"] for r in report["targets"] if r["channel"] == "staging"), report)
+
+    def test_a_live_list_of_a_commit_that_is_not_on_main_stops_everything(self):
+        side = self.change({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0")})
+        self.git("checkout", "-q", side)
+        self.assertEqual(self.deploy()[0], 0)
+        self.git("checkout", "-q", "main")
+        self.write({"brain/quiet/3.0.0.json": brain("quiet", "3.0.0"), "docs/more.md": b"x"})
+        self.commit()
+        self.stopped("desktop")
+
+    def test_a_live_list_is_built_again_with_the_tools_of_its_own_commit(self):
+        self.deploy()
+        tool = self.repo / "tools/deploy.py"
+        self.write({"tools/deploy.py": tool.read_bytes().replace(b'"source": source, "active"', b'"origin": source, "source": source, "active"')})
+        self.assertIn(b'"origin"', tool.read_bytes())
+        self.commit()
+        self.assertEqual(self.deploy()[0], 0)
+
+    def test_building_a_live_list_again_gets_no_keys_and_prints_no_content(self):
+        self.write({"tools/deploy.py": (ROOT / "tools/deploy.py").read_bytes() + b"\nif 'FLOWS_SIGNING_KEY' in os.environ:\n    raise SystemExit('" + CONTENT.encode() + b"')\n"})
+        commit = self.commit()
+        with unittest.mock.patch.object(dp, "ROOT", self.repo):
+            self.assertEqual(set(dp.rebuilt(commit)), {"desktop", "lite", "brain"})
+        self.write({"tools/deploy.py": b"raise SystemExit('" + CONTENT.encode() + b"')\n"})
+        commit = self.commit()
+        with unittest.mock.patch.object(dp, "ROOT", self.repo), self.assertRaises(dp.Failed) as e:
+            dp.rebuilt(commit)
+        self.assertNotIn(CONTENT, str(e.exception))
 
     def test_a_record_of_a_commit_that_is_not_in_main_does_not_count(self):
         self.deploy()
         lists = self.refused(self.ON).lists
         self.allow(self.git("rev-parse", "pr"), lists, live=self.live())
-        self.write(self.ON)
+        self.write({**self.ON, "docs/later.md": b"x"})  # never the very commit of the pull request
         self.commit()
         self.assertEqual(self.deploy()[0], 1)
 

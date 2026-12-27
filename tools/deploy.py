@@ -237,6 +237,10 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
             entry["versions"][version]["min_desktop"] = oldest
         own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
         objects[path], docs[flow, version] = data, doc
+    if target == "desktop" and features.floor(reg):
+        lacking = [f"{f}@{v}" for f, e in flows.items() for v, x in e["versions"].items() if not x.get("min_desktop")]
+        if lacking:  # every version has it (docs/STORE.md); without it Desktop would take one it can't run
+            raise Failed("no min_desktop for " + ", ".join(lacking))
     sub_flow_min_desktop(flows)
     blocked = held_sub_flows(flows, own)
     try:
@@ -455,6 +459,27 @@ def store_problems(target: str, doc: dict) -> list[str]:
     return []
 
 
+def shape_problems(target: str, doc: dict) -> list[str]:
+    """What is missing or of another kind in the index `doc` a deploy is about to publish, also in a flow that is off:
+    a product may refuse the whole index for it, and none says so here. build_flows checks the switches and min_desktop."""
+    def is_text(x) -> bool:
+        return isinstance(x, str) and bool(x)
+
+    def version_ok(flow: str, name: str, v) -> bool:
+        return (bool(VERSION_TEXT.fullmatch(name)) and isinstance(v, dict) and v.get("path") == f"flows/{flow}/{name}.json"
+                and isinstance(v.get("sha256"), str) and bool(SHA256.fullmatch(v["sha256"]))
+                and type(v.get("size")) is int and 0 < v["size"] <= MAX_VERSION
+                and all(isinstance(x, dict) and all(map(is_text, x.values())) for x in (v.get("requires"), v.get("calls", {}))))
+
+    out = []
+    for flow, e in sorted(doc["flows"].items()):
+        if e.get("source") not in TARGETS[target]["sources"] or e.get("active") not in e["versions"]:
+            out.append(f"flow {flow}: its source or active version")
+        out += [f"{flow}@{name}" for name, v in e["versions"].items() if not version_ok(flow, name, v)]
+    return out + [f"prompt {k}" for k, x in sorted(doc["prompts"].items())
+                  if not (is_text(x.get("path")) and SHA256.fullmatch(str(x.get("sha256"))) and type(x.get("size")) is int and 0 < x["size"] <= MAX_VERSION)]
+
+
 def built_index_problems(tree: Tree) -> list[str]:
     """What each product would refuse of the index `tree` would deploy to its store (store_problems), before any
     deploy: the check runs it on every change. A tree that cannot be built is left to the checks that say why."""
@@ -465,7 +490,8 @@ def built_index_problems(tree: Tree) -> list[str]:
             index, _ = target_prompts(target, tree)
         except Failed:
             continue
-        out += [f"{target} store: {p}" for p in store_problems(target, {"target": target, "flows": flows, "prompts": index})]
+        doc = {"target": target, "flows": flows, "prompts": index}
+        out += [f"{target} store: {p}" for p in store_problems(target, doc) + shape_problems(target, doc)]
     return out
 
 
@@ -620,6 +646,9 @@ def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, by
     refused = store_problems(target, new)
     if refused:  # before any write: what the product would leave out must never be published
         raise Failed("a product would refuse the index: " + "; ".join(refused))
+    wrong = shape_problems(target, new)
+    if wrong:
+        raise Failed("the index has a part missing or of another kind: " + "; ".join(wrong))
     sealed = seal(new)
     if open_index(sealed, keys) != new:  # before any write: an index no reader trusts must never get out
         raise Failed("the signed index does not read back")
@@ -729,44 +758,60 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
     return results
 
 
-def whole(target: str, index: dict) -> bool:
-    """Whether a signed production index has every field a deploy writes, each of its kind."""
-    def is_(value, kind) -> bool:
-        return type(value) is kind
+# Run by rebuilt() with the tools of the commit whose lists it builds, never with these.
+REBUILD = """
+import json, sys
+from pathlib import Path
+root, commit = Path(sys.argv[1]).resolve(), sys.argv[2]
+sys.path.insert(0, str(root / "tools"))
+import deploy
+from layout import commit_tree, git, load_layout
+tree, seq = commit_tree(root, commit), int(git(root, "rev-list", "--count", "--first-parent", commit))
+out = {}
+for target, t in load_layout()["targets"].items():
+    out[target] = {"schema": "tamma.flow-index.v1", "target": target, "channel": "production", "seq": seq, "commit": commit,
+                   "flows": deploy.build_flows(tree, t["sources"], target)[0], "prompts": deploy.target_prompts(target, tree)[0]}
+print(json.dumps(out))
+"""
 
-    def file(v) -> bool:
-        return (is_(v, dict) and is_(v.get("path"), str) and is_(v.get("sha256"), str) and bool(SHA256.fullmatch(v["sha256"]))
-                and is_(v.get("size"), int) and v["size"] >= 0)
 
-    def flow(e) -> bool:
-        if not (is_(e, dict) and is_(e.get("source"), str) and is_(e.get("versions"), dict) and is_(e.get("active"), str)
-                and e["active"] in e["versions"]):
-            return False
-        flags = [e.get("enabled")] if target != "lite" else (
-            [w.get("enabled") if is_(w, dict) else None for w in e["workflows"].values()] if is_(e.get("workflows"), dict) else [None])
-        return all(is_(x, bool) for x in flags) and all(
-            VERSION_TEXT.fullmatch(name) and file(v) and is_(v.get("requires"), dict) and is_(v.get("calls", {}), dict)
-            for name, v in e["versions"].items())
-    return (index.get("schema") == "tamma.flow-index.v1" and index.get("target") == target and index.get("channel") == CHANNELS[-1]
-            and is_(index.get("seq"), int) and index["seq"] > 0 and is_(index.get("commit"), str)
-            and bool(re.fullmatch(r"[0-9a-f]{40}", index["commit"]))
-            and is_(index.get("flows"), dict) and all(map(flow, index["flows"].values()))
-            and is_(index.get("prompts"), dict) and all(map(file, index["prompts"].values())) and not store_problems(target, index))
+def rebuilt(commit: str) -> dict[str, dict]:
+    """The production index of every target, built again from `commit`, which must be on main, with that commit's own
+    tools. It runs in a checkout and a process of its own, without any key. Its output could hold content: never shown."""
+    if commit not in git(ROOT, "rev-list", "--first-parent", "HEAD").decode().split():
+        raise Failed("comes from a commit that is not on main")
+    with tempfile.TemporaryDirectory() as tmp:
+        git(ROOT, "clone", "-q", "--shared", "--no-checkout", str(ROOT), tmp)
+        git(Path(tmp), "checkout", "-q", "--detach", commit)
+        r = subprocess.run([sys.executable, "-I", "-c", REBUILD, tmp, commit], capture_output=True, cwd=tmp,
+                           env={k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ})
+        try:
+            if not r.returncode:
+                return json.loads(r.stdout)
+        except ValueError:
+            pass
+    raise Failed("cannot be built again from its commit")
 
 
 def allow(stores: dict, layout: dict, tree: Tree, commit: str, keys: Path) -> tuple[dict[str, bytes], str | None]:
     """Compares what can be started now, read from every store's production index, with what this commit would let start
     (tools/live_list.py). Returns the bytes of the indexes it compared, and the commit whose record allows the difference,
-    if it takes one. Raises Failed when one cannot be read whole or when something new could be started. Runs before
-    anything is written."""
-    live, new = {}, {}
+    if it takes one. Raises Failed when one is not exactly what the commit it names builds, or when something new could
+    be started. Runs before anything is written."""
+    live, new, built = {}, {}, {}
     for target, t in layout["targets"].items():
         got = stores[target].get(f"{CHANNELS[-1]}/index.json")
         if not got:
             raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read")
-        index = open_index(got[0], keys)
-        if not whole(target, index):
-            raise Failed(f"{live_list.REFUSED}: the live index of {target} is another one or not whole")
+        try:
+            index = open_index(got[0], keys)
+            of = str(index.get("commit"))
+            if of not in built:
+                built[of] = rebuilt(of)
+            if len(got[0]) > MAX_INDEX or built[of].get(target) != index:
+                raise Failed("is not the one its commit builds")
+        except Failed as e:
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} {e}") from None
         flows, _, _ = build_flows(tree, t["sources"], target)
         live[target], new[target] = (got[0], index), (flows, target_prompts(target, tree)[0])
     try:

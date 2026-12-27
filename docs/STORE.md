@@ -191,11 +191,15 @@ the active one is allowed and named. `tools/live_list.py` says how it compares.
   pull request. It also refuses a change of what compares, builds or deploys the list,
   and a new file in `tools/`, because Python looks there before its own library: such a file could take the place of a
   library's module. An edit of a tool that none of them uses passes.
-- **A deploy:** `tools/deploy.py` reads the live index of all three stores and compares before its first write. When one
-  can't be read, isn't whole, or something new could be started, nothing is written and every store stays as it is.
+- **A deploy:** `tools/deploy.py` reads the live index of all three stores before its first write. It builds each one
+  again from the commit it names, which must be on main, with that commit's own tools, and compares it whole. When one
+  can't be read or built again, isn't exactly that, or something new could be started, nothing is written and every
+  store stays as it is. So a change that makes an older commit impossible to build again stops the next deploy.
   Right before the first production write it reads all three again; when one isn't the one it compared, production stays
   as it is for every target. After that each target is written on its own, and only over the index that was compared.
-  So a small gap remains between the targets: a change made there stops the ones not yet written, not one already out.
+  So a small gap remains between the targets. When a target's index changes there, the deploy stops when it reaches that
+  target, and writes none after it. Those it wrote before stay, also when they came after the change.
+- **What it doesn't protect against:** somebody who can write to the stores and signs a list on purpose with our key.
 - **A deploy that breaks off** writes nothing more, and says for each target what its production has now: `new`, `old`,
   `unchanged` or `unknown` (`production` in the report). The next deploy compares with what is live then; one that lets
   nothing new start needs no record, so an ordinary deploy can be finished.
