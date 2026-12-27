@@ -170,6 +170,20 @@ class Compared(unittest.TestCase):
         a, b = (ll.startable("desktop", x, {}, tree) for x in (one, both))
         self.assertEqual(ll.names_of(ll.differences("desktop", a, b)), ["a.b@2.0.0"])
 
+    def test_for_desktop_an_off_flow_still_counts(self):
+        tree = {f"shared/a.b/{v}.json": json.dumps({"id": "a.b", "version": v}).encode() for v in ("1.0.0", "2.0.0")}
+        one_tree = {"shared/a.b/1.0.0.json": tree["shared/a.b/1.0.0.json"]}
+        off_one = {"a.b": entry(one_tree, "a.b", "1.0.0", enabled=False, source="shared")}
+        off_both = {"a.b": entry(tree, "a.b", "1.0.0", enabled=False, source="shared")}
+        on_one = {"a.b": entry(one_tree, "a.b", "1.0.0", enabled=True, source="shared")}
+        a_empty, b_off = ll.startable("desktop", {}, {}, one_tree), ll.startable("desktop", off_one, {}, one_tree)
+        self.assertEqual(ll.names_of(ll.differences("desktop", a_empty, b_off)), ["a.b"])
+        a_off, b_both = ll.startable("desktop", off_one, {}, one_tree), ll.startable("desktop", off_both, {}, tree)
+        self.assertEqual(ll.names_of(ll.differences("desktop", a_off, b_both)), ["a.b@2.0.0"])
+        a_on = ll.startable("desktop", on_one, {}, one_tree)
+        self.assertEqual(ll.names_of(ll.differences("desktop", a_on, b_off)), [])
+        self.assertEqual(ll.names_of(ll.differences("desktop", b_off, a_on)), ["a.b"])
+
     def test_lite_goes_by_the_flag_of_each_flow_in_the_pack(self):
         pack = json.dumps({"pack_id": "reference", "version": "1.0.0", "workflows": []}).encode()
         tree = {"lite/reference/1.0.0.json": pack}

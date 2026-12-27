@@ -59,6 +59,9 @@ def canonical(value) -> bytes:
 
 def is_on(target: str, entry: dict) -> bool:
     """On unless the list says a plain false: a reader takes a missing flag as on."""
+    if target == "desktop":
+        # Desktop: every flow and version counts; not every supported app reads the switch.
+        return True
     if target != "lite":
         return entry.get("enabled") is not False
     flows = entry.get("workflows")
