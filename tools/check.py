@@ -204,6 +204,21 @@ def problems(base: Tree, head: Tree, tiers=("brain", "lite")) -> list[str]:
             + client_rules.undeclared(base, head))
 
 
+def carried(base: Tree, path: str, read) -> tuple[str, set[str]]:
+    """(the version, its findings) of the newest published version of a new Lite pack, by read(path, doc); ("", none)
+    without one. A pack is one file, so a change to one playbook republishes every other: what the version before it
+    already had isn't new, and stays a note as it was."""
+    mine = parts(path)
+    older = [q for q in base if parts(q) and parts(q)[:2] == mine[:2]] if mine[0] == "lite" else []
+    if not older:
+        return "", set()
+    last = max(older, key=lambda q: parts(q)[2])
+    try:
+        return FLOW_PATH.fullmatch(last)[3], set(read(last, json.loads(base[last])))
+    except (ValueError, AttributeError, TypeError, KeyError):
+        return "", set()
+
+
 def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple[list[str], list[str]]:
     """(failures of new versions, notes): the notes are warnings of new versions, and what the newest published
     version of each flow that has no new one breaks. Of the latter, each route-walker finding must be listed in
@@ -263,7 +278,12 @@ def approval_problems(base: Tree, head: Tree, matrix: approvals.Matrix) -> tuple
                     notes.append(f"{path} (published{', known' if k else ''}): {f}")
             notes += [f"{path} (published): warning: {w}" for w in warn]
         else:
-            out += [f"{path}: {f}" for f in fail]
+            def before(q: str, old: dict) -> list[str]:
+                facts = procedure_steps.of(base, *FLOW_PATH.fullmatch(q).group(2, 3))
+                return approvals.findings("lite", old, matrix, facts, {})[0] + standard.findings("lite", old, matrix, facts, None)[0]
+            last, had = carried(base, path, before)
+            out += [f"{path}: {f}" for f in fail if f not in had]
+            notes += [f"{path} (as in {last}): {f}" for f in fail if f in had]
             notes += [f"{path}: warning: {w}" for w in warn]
     for path, stage, rule in sorted(known - seen):
         if path not in base:
@@ -309,7 +329,9 @@ def step_output_problems(base: Tree, head: Tree, readings: dict) -> tuple[list[s
             continue
         if tier == "brain" and f"brain/{flow}/{version}" not in readings:
             notes.append(f"{path}: no reading in review/step-reads.json; its steps are judged by their briefs' wording")
-        (failed if step_outputs.fails_new_versions() else notes).extend(f"{path}: {f}" for f in found)
+        last, had = carried(base, path, lambda q, old: step_outputs.findings("lite", old, readings, "/".join(FLOW_PATH.fullmatch(q).group(2, 3))))
+        (failed if step_outputs.fails_new_versions() else notes).extend(f"{path}: {f}" for f in found if f not in had)
+        notes += [f"{path} (as in {last}): {f}" for f in found if f in had]
     if any(published.values()):
         notes.append(f"{published['brain']} newest published Brain versions and {published['lite']} Lite playbooks have a step "
                      "that reads an earlier step's output a real Desktop does not pass it")

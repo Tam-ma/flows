@@ -97,6 +97,25 @@ class CheckRepo(unittest.TestCase):
             declared = {**base, "brain/alpha/1.1.0.json": flow("1.1.0", ["scan"])}
             self.assertEqual(cr.step_output_problems(base, declared, readings)[0], [])
 
+    @unittest.mock.patch.object(cr.step_outputs, "READS_STAGES", True)
+    def test_a_new_pack_fails_only_for_what_the_version_before_it_did_not_have(self):
+        def pack(v, **playbooks):  # {playbook: its version}: 2.0.0's second step reads the first one's output
+            return json.dumps({"pack_id": "pack", "version": v, "workflows": [
+                {"workflow_id": f, "version": pv, "entry": "scan", "stages": [
+                    {"stage_id": "scan", "role": "tester", "kind": "work", "template": "Scan.", "on_pass": {"goto": "sum"}},
+                    {"stage_id": "sum", "role": "planner", "kind": "work", "template": "Sum.", "on_pass": "complete"}]}
+                for f, pv in playbooks.items()]}).encode()
+        reads = {f"lite/{f}/2.0.0": {"sum": ["scan"]} for f in ("one", "two")}
+        first = {"lite/pack/1.0.0.json": pack("1.0.0", one="1.0.0", two="1.0.0")}
+        base = {**first, "lite/pack/1.1.0.json": pack("1.1.0", one="2.0.0", two="1.0.0")}
+        failed, notes = cr.step_output_problems(base, {**base, "lite/pack/1.2.0.json": pack("1.2.0", one="2.0.0", two="1.0.0")}, reads)
+        self.assertEqual(failed, [])
+        self.assertIn("lite/pack/1.2.0.json (as in 1.1.0): one: step sum (planner) reads the output of scan", " ".join(notes))
+        failed, _ = cr.step_output_problems(base, {**base, "lite/pack/1.2.0.json": pack("1.2.0", one="2.0.0", two="2.0.0")}, reads)
+        self.assertEqual([f.split(";")[0] for f in failed], ["lite/pack/1.2.0.json: two: step sum (planner) reads the output of scan"])
+        self.assertEqual(len(cr.step_output_problems(first, base, reads)[0]), 1, "new in this pack")
+        self.assertEqual(len(cr.step_output_problems({}, {"lite/pack/1.1.0.json": base["lite/pack/1.1.0.json"]}, reads)[0]), 1, "a first pack")
+
     def test_published_versions_never_change_or_go(self):
         base = {"brain/alpha/1.0.0.json": brain()}
         self.bad(base, {"brain/alpha/1.0.0.json": brain() + b"\n"}, "was published and must not change")
