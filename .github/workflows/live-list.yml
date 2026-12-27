@@ -1,0 +1,29 @@
+# Compares what can be started before and after a pull request (tools/live_list.py). It runs from main: this file and
+# every tool it uses are main's. The pull request is only fetched as git objects and read; none of it is checked out
+# or run, so nothing here may ever check it out or run something from it.
+name: Startable flows
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: live-list-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  startable-flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet --no-tags origin "refs/pull/$NUMBER/head"
+          python3 tools/live_list.py --base HEAD --head "$HEAD"

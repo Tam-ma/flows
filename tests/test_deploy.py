@@ -158,7 +158,7 @@ class Deploy(unittest.TestCase):
         got = self.deploy(store=Broken(self.dir))
         self.assertEqual((got[0]["status"], got[0]["reason"]), ("failed", "unexpected ValueError"))
 
-    def test_the_report_is_written_and_other_targets_run_when_one_breaks(self):
+    def test_the_report_is_written_and_no_target_runs_when_a_store_cannot_be_read(self):
         old = dp.FolderStore
         self.addCleanup(setattr, dp, "FolderStore", old)
         report = self.dir / "report.json"
@@ -173,11 +173,26 @@ class Deploy(unittest.TestCase):
         code = dp.main(["--report", str(report), "--folder", str(self.dir / "s"), "--keys", str(KEYS)])
         got = json.loads(report.read_text(encoding="utf-8"))
         self.assertEqual((code, got["ok"]), (1, False))
-        self.assertEqual(len(made), 3)
+        self.assertEqual(made, ["tamma-flows-desktop", "tamma-flows-lite"])
         by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
-        self.assertEqual(by["lite", "staging"], "failed")
-        self.assertEqual(by["brain", "staging"], "deployed")  # the other targets' staging still runs
-        # No production store is touched while any staging store did not take this commit.
+        # What is live could not be compared, so no store is written, staging included.
+        self.assertEqual({s for (t, c), s in by.items() if c == "staging"}, {"failed"})
+        self.assertEqual({s for (t, c), s in by.items() if c == "production"}, {"skipped"})
+        self.assertEqual([p for p in (self.dir / "s").rglob("*") if p.is_file()], [])
+
+    def test_production_waits_when_one_staging_store_breaks(self):
+        real = dp.deploy_target
+
+        def one_breaks(target, *args, **kw):
+            if target == "lite" and not kw.get("stop"):
+                raise OSError("x")
+            return real(target, *args, **kw)
+        report = self.dir / "report.json"
+        with unittest.mock.patch.object(dp, "deploy_target", one_breaks):
+            self.assertEqual(dp.main(["--report", str(report), "--folder", str(self.dir / "s"), "--keys", str(KEYS)]), 1)
+        got = json.loads(report.read_text(encoding="utf-8"))
+        by = {(r["target"], r["channel"]): r["status"] for r in got["targets"]}
+        self.assertEqual((by["lite", "staging"], by["brain", "staging"]), ("failed", "deployed"))
         self.assertEqual({s for (t, c), s in by.items() if c == "production"}, {"skipped"})
         self.assertEqual(list((self.dir / "s").glob("*/production/*")), [])
         self.assertEqual([(r["target"], r["channel"]) for r in got["targets"]],
@@ -498,6 +513,50 @@ class Prompts(unittest.TestCase):
             self.assertEqual(dp.store_problems("desktop", {**doc, "prompts": {key: entry}}) == [], ok, (key, entry))
         lite = {"target": "lite", "flows": {}, "prompts": {"r/a": {"path": "prompts/r/a.md", "sha256": sha, "size": 3}}}
         self.assertEqual(dp.store_problems("lite", lite), ["Lite refuses prompt r/a, and with it the whole index"])
+
+    def test_a_list_with_a_part_missing_or_of_another_kind_is_never_published(self):
+        tree = {**BASE, **PROMPTS}
+        for target, t in dp.TARGETS.items():
+            flows, _, _ = dp.build_flows(tree, t["sources"], target)
+            self.assertEqual(dp.shape_problems(target, {"flows": flows, "prompts": dp.target_prompts(target, tree)[0]}), [])
+        version = {"path": "flows/a.b/1.0.0.json", "sha256": "a" * 64, "size": 3, "requires": {"engine": ">=1"}}
+        source = dp.TARGETS["desktop"]["sources"][0]
+
+        def problems(entry=None, target="desktop", **change):
+            v = {k: x for k, x in {**version, **change}.items() if x is not None}
+            return dp.shape_problems(target, {"flows": {"a.b": {"source": source, "active": "1.0.0", "enabled": False,
+                                                               "versions": {"1.0.0": v}, **(entry or {})}}, "prompts": {}})
+        self.assertEqual(problems(), [])
+        for change in ({"size": 2 ** 31}, {"size": 0}, {"size": True}, {"path": ""}, {"path": "flows/a.b/2.0.0.json"}, {"sha256": "x"},
+                       {"requires": {"engine": 1}}, {"requires": []}, {"calls": {"c.d": None}}):
+            self.assertEqual(problems(**change), ["a.b@1.0.0"], change)
+        for entry in ({"source": "other"}, {"active": "2.0.0"}):
+            self.assertEqual(problems(entry), ["flow a.b: its source or active version"], entry)
+        real = dp.build_flows
+        self.addCleanup(setattr, dp, "build_flows", real)
+
+        def broken(tree, sources, target=None):
+            flows, objects, held = real(tree, sources, target)
+            for v in [v for e in flows.values() for v in e["versions"].values()]:
+                v["size"] = 2 ** 31
+            return flows, objects, held
+        dp.build_flows = broken
+        with tempfile.TemporaryDirectory() as tmp:
+            stores = {t: dp.FolderStore(Path(tmp) / t) for t in dp.TARGETS}
+            for target, t in dp.TARGETS.items():
+                got = dp.deploy_target(target, t["sources"], tree, stores[target], 1, "c" * 40, KEYS)
+                if got[0]["status"] != "skipped":
+                    self.assertIn("missing or of another kind", got[0]["reason"])
+            self.assertEqual([p for p in Path(tmp).rglob("*") if p.is_file()], [])
+
+    def test_a_desktop_list_without_the_lowest_app_version_is_never_built(self):
+        tree = dp.commit_tree(ROOT, "HEAD")
+        real = dp.features.min_desktop
+        self.addCleanup(setattr, dp.features, "min_desktop", real)
+        dp.features.min_desktop = lambda *a: None
+        with self.assertRaises(dp.Failed) as e:
+            dp.build_flows(tree, dp.TARGETS["desktop"]["sources"], "desktop")
+        self.assertIn("no min_desktop for ", str(e.exception))
 
     def test_the_check_reads_each_built_index_as_its_product(self):
         tree = {**BASE, **PROMPTS}

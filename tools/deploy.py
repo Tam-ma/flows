@@ -17,9 +17,12 @@ import hashlib
 import json
 import os
 import re
+import secrets
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -29,17 +32,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import features  # noqa: E402
 import enabled  # noqa: E402
+import live_list  # noqa: E402
 import subflows  # noqa: E402
 import prompts  # noqa: E402
 from layout import FLOW_PATH, ROOT, TARGETS, Tree, clean_env, commit_tree, git, load_layout, meets, requires, semver, sha256  # noqa: E402
 
 CHANNELS = ("staging", "production")
+STATE_KEY = f"{CHANNELS[-1]}/live-list/state.json"
+STATE_SCHEMA = "tamma.flow-deploy-state.v1"
 MAX_INDEX, MAX_VERSION = 1 << 20, 4 << 20  # docs/STORE.md; readers cap what they read
 SIGN = str(Path(__file__).resolve().parent / "sign.mjs")
 
 
 class Failed(Exception):
     pass
+
+
+class Stopped(BaseException):
+    """A stop signal (SIGTERM, SIGINT) interrupted the deploy."""
 
 
 # --- stores -----------------------------------------------------------------
@@ -235,6 +245,10 @@ def build_flows(tree: Tree, sources, target: str | None = None) -> tuple[dict, d
             entry["versions"][version]["min_desktop"] = oldest
         own[flow, version] = (target and features.held(target, source, flow, version, doc, reg, needs)) or None
         objects[path], docs[flow, version] = data, doc
+    if target == "desktop" and features.floor(reg):
+        lacking = [f"{f}@{v}" for f, e in flows.items() for v, x in e["versions"].items() if not x.get("min_desktop")]
+        if lacking:  # every version has it (docs/STORE.md); without it Desktop would take one it can't run
+            raise Failed("no min_desktop for " + ", ".join(lacking))
     sub_flow_min_desktop(flows)
     blocked = held_sub_flows(flows, own)
     try:
@@ -453,6 +467,27 @@ def store_problems(target: str, doc: dict) -> list[str]:
     return []
 
 
+def shape_problems(target: str, doc: dict) -> list[str]:
+    """What is missing or of another kind in the index `doc` a deploy is about to publish, also in a flow that is off:
+    a product may refuse the whole index for it, and none says so here. build_flows checks the switches and min_desktop."""
+    def is_text(x) -> bool:
+        return isinstance(x, str) and bool(x)
+
+    def version_ok(flow: str, name: str, v) -> bool:
+        return (bool(VERSION_TEXT.fullmatch(name)) and isinstance(v, dict) and v.get("path") == f"flows/{flow}/{name}.json"
+                and isinstance(v.get("sha256"), str) and bool(SHA256.fullmatch(v["sha256"]))
+                and type(v.get("size")) is int and 0 < v["size"] <= MAX_VERSION
+                and all(isinstance(x, dict) and all(map(is_text, x.values())) for x in (v.get("requires"), v.get("calls", {}))))
+
+    out = []
+    for flow, e in sorted(doc["flows"].items()):
+        if e.get("source") not in TARGETS[target]["sources"] or e.get("active") not in e["versions"]:
+            out.append(f"flow {flow}: its source or active version")
+        out += [f"{flow}@{name}" for name, v in e["versions"].items() if not version_ok(flow, name, v)]
+    return out + [f"prompt {k}" for k, x in sorted(doc["prompts"].items())
+                  if not (is_text(x.get("path")) and SHA256.fullmatch(str(x.get("sha256"))) and type(x.get("size")) is int and 0 < x["size"] <= MAX_VERSION)]
+
+
 def built_index_problems(tree: Tree) -> list[str]:
     """What each product would refuse of the index `tree` would deploy to its store (store_problems), before any
     deploy: the check runs it on every change. A tree that cannot be built is left to the checks that say why."""
@@ -463,7 +498,8 @@ def built_index_problems(tree: Tree) -> list[str]:
             index, _ = target_prompts(target, tree)
         except Failed:
             continue
-        out += [f"{target} store: {p}" for p in store_problems(target, {"target": target, "flows": flows, "prompts": index})]
+        doc = {"target": target, "flows": flows, "prompts": index}
+        out += [f"{target} store: {p}" for p in store_problems(target, doc) + shape_problems(target, doc)]
     return out
 
 
@@ -604,17 +640,23 @@ def each(call, items: list, done=None) -> list:
 
 
 def deploy_channel(target: str, channel: str, flows: dict, objects: dict[str, bytes], store, seq: int, commit: str,
-                   keys: Path, result: dict, prompt_index: dict | None = None) -> None:
-    """`objects` holds the flow versions' and the prompts' files by path; `prompt_index` is the index's `prompts`."""
+                   keys: Path, result: dict, prompt_index: dict | None = None, compared: bytes | None = None) -> None:
+    """`objects` holds the flow versions' and the prompts' files by path; `prompt_index` is the index's `prompts`.
+    `compared`: the live index this deploy was compared with (allow); any other one in its place stops it."""
     prompt_index = prompt_index or {}
     index_key = f"{channel}/index.json"
     before = store.get(index_key)
+    if compared is not None and (not before or before[0] != compared):
+        raise Failed("the live index changed since it was compared")
     # One schema for flows and prompts: a reader that knows no `prompts` ignores it (docs/STORE.md, "Prompts").
     new = {"schema": "tamma.flow-index.v1", "target": target, "channel": channel, "seq": seq, "commit": commit, "flows": flows,
            "prompts": prompt_index}
     refused = store_problems(target, new)
     if refused:  # before any write: what the product would leave out must never be published
         raise Failed("a product would refuse the index: " + "; ".join(refused))
+    wrong = shape_problems(target, new)
+    if wrong:
+        raise Failed("the index has a part missing or of another kind: " + "; ".join(wrong))
     sealed = seal(new)
     if open_index(sealed, keys) != new:  # before any write: an index no reader trusts must never get out
         raise Failed("the signed index does not read back")
@@ -688,7 +730,7 @@ def now() -> str:
 
 
 def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str, keys: Path, channels=CHANNELS,
-                  stop: str | None = None) -> list[dict]:
+                  stop: str | None = None, compared: bytes | None = None) -> list[dict]:
     """One result per channel. A channel is tried only after the one before it passed; with `stop`, none is."""
     results = []
     for channel in channels:
@@ -712,7 +754,8 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             if refused:
                 raise Failed("a Full cell or the Lite gateway would refuse: " + "; ".join(refused))
             prompt_index, prompt_objects = target_prompts(target, tree)
-            deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index)
+            deploy_channel(target, channel, flows, {**objects, **prompt_objects}, store, seq, commit, keys, r, prompt_index,
+                           compared if channel == CHANNELS[-1] else None)
         except Failed as e:
             r.update(status="failed", reason=str(e))
             stop = f"{channel} failed"
@@ -721,6 +764,159 @@ def deploy_target(target: str, sources, tree: Tree, store, seq: int, commit: str
             stop = f"{channel} failed"
         r["at"] = now()
     return results
+
+
+# Run by rebuilt() with the tools of the commit whose lists it builds, never with these.
+REBUILD = """
+import json, sys
+from pathlib import Path
+root, commit = Path(sys.argv[1]).resolve(), sys.argv[2]
+sys.path.insert(0, str(root / "tools"))
+import deploy
+from layout import commit_tree, git, load_layout
+tree, seq = commit_tree(root, commit), int(git(root, "rev-list", "--count", "--first-parent", commit))
+out = {}
+for target, t in load_layout()["targets"].items():
+    out[target] = {"schema": "tamma.flow-index.v1", "target": target, "channel": "production", "seq": seq, "commit": commit,
+                   "flows": deploy.build_flows(tree, t["sources"], target)[0], "prompts": deploy.target_prompts(target, tree)[0]}
+print(json.dumps(out))
+"""
+
+
+def rebuilt(commit: str) -> dict[str, dict]:
+    """The production index of every target, built again from `commit`, which must be on main, with that commit's own
+    tools. It runs in a checkout and a process of its own, without any key. Its output could hold content: never shown."""
+    try:
+        on_main = git(ROOT, "rev-list", "--first-parent", "HEAD").decode().split()
+    except (SystemExit, OSError):
+        raise Failed("cannot be built again from its commit") from None
+    if commit not in on_main:
+        raise Failed("comes from a commit that is not on main")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            git(ROOT, "clone", "-q", "--shared", "--no-checkout", str(ROOT), tmp)
+            git(Path(tmp), "checkout", "-q", "--detach", commit)
+            r = subprocess.run([sys.executable, "-I", "-c", REBUILD, tmp, commit], capture_output=True, cwd=tmp,
+                               env={k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ})
+        except (SystemExit, OSError):
+            raise Failed("cannot be built again from its commit") from None
+        try:
+            if not r.returncode:
+                return json.loads(r.stdout)
+        except ValueError:
+            pass
+    raise Failed("cannot be built again from its commit")
+
+
+def allow(stores: dict, layout: dict, tree: Tree, commit: str, keys: Path) -> tuple[dict[str, bytes], str | None]:
+    """Compares what can be started now, read from every store's production index, with what this commit would let start
+    (tools/live_list.py). Returns the bytes of the indexes it compared, and the commit whose record allows the difference,
+    if it takes one. Raises Failed when one is not exactly what the commit it names builds, or when something new could
+    be started. Runs before anything is written."""
+    live, new, built = {}, {}, {}
+    for target, t in layout["targets"].items():
+        got = stores[target].get(f"{CHANNELS[-1]}/index.json")
+        if not got:
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read")
+        try:
+            index = open_index(got[0], keys)
+            of = str(index.get("commit"))
+            if of not in built:
+                built[of] = rebuilt(of)
+            if len(got[0]) > MAX_INDEX or built[of].get(target) != index:
+                raise Failed("is not the one its commit builds")
+        except Failed as e:
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} {e}") from None
+        except (Exception, SystemExit) as e:
+            raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read ({type(e).__name__})") from None
+        flows, _, _ = build_flows(tree, t["sources"], target)
+        live[target], new[target] = (got[0], index), (flows, target_prompts(target, tree)[0])
+    try:
+        used = live_list.deploy_allowed(ROOT, commit, live, new, tree)
+    except live_list.Refused as e:
+        raise Failed(str(e)) from None
+    return {target: data for target, (data, _) in live.items()}, used
+
+
+def use_up(stores: dict, commit: str) -> None:
+    """Marks the record for `commit` as used in every store, before anything else is written, and reads the marks back.
+    Each is only ever created, so of two deploys one gets them. Whatever goes wrong after this, the record is spent."""
+    key = f"{CHANNELS[-1]}/live-list/{commit}.json"
+    mine = (json.dumps({"schema": "tamma.live-list-used.v1", "commit": commit, "deploy": secrets.token_hex(16)}) + "\n").encode()
+    for store in stores.values():
+        store.create(key, mine)  # False for one that is there; or for a retried write that had gone through
+        if (store.get(key) or (None,))[0] != mine:
+            raise Failed(f"{live_list.REFUSED}: the record for {commit[:12]} was used, or cannot be marked as used")
+
+
+def still(stores: dict, compared: dict[str, bytes]) -> str | None:
+    """Why production must not be written: a live index that is no longer the one compared. All are read again together,
+    right before the first write; between that and each target's own write a small gap remains (docs/STORE.md)."""
+    for target, data in compared.items():
+        try:
+            if (stores[target].get(f"{CHANNELS[-1]}/index.json") or (None,))[0] != data:
+                return f"the live index of {target} changed since it was compared"
+        except Exception as e:
+            return f"the live index of {target} cannot be read again ({type(e).__name__})"
+    return None
+
+
+def left(store, before: bytes | None, commit: str, keys: Path) -> str:
+    """What a target's production has after a deploy that failed: "new" (this commit's), "old" (as before) or "unknown"."""
+    try:
+        got = store.get(f"{CHANNELS[-1]}/index.json")
+        if (got[0] if got else None) == before:
+            return "old"
+        return "new" if got and open_index(got[0], keys)["commit"] == commit else "unknown"
+    except Exception:
+        return "unknown"
+
+
+def payload_seq(data: bytes | None) -> int | None:
+    """The `seq` of a verified signed index, or None when there is none."""
+    if not data:
+        return None
+    raw = json.loads(data)["payload"]
+    return json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))["seq"]
+
+
+def open_products(stores: dict, targets) -> tuple[bool, set[str]]:
+    """(any store holds deploy state, targets left `open` by an earlier deploy).
+    Compatible with stores that have no state yet. An unreadable state raises Failed."""
+    seen = False
+    opened: set[str] = set()
+    for target, store in stores.items():
+        got = store.get(STATE_KEY)
+        if not got:
+            continue
+        seen = True
+        try:
+            doc = json.loads(got[0])
+            entries = doc["targets"]
+            if (not isinstance(doc, dict) or doc.get("schema") != STATE_SCHEMA
+                    or not isinstance(entries, dict) or not set(entries) <= set(targets)):
+                raise ValueError
+            for name, item in entries.items():
+                if (not isinstance(item, dict) or item.get("target") != name
+                        or item.get("status") not in ("waiting", "open", "done")
+                        or not (item.get("seq") is None or type(item.get("seq")) is int)
+                        or not (item.get("sha256") is None or isinstance(item.get("sha256"), str) and SHA256.fullmatch(item["sha256"]))):
+                    raise ValueError
+                if item["status"] == "open":
+                    opened.add(name)
+        except (ValueError, KeyError, TypeError):
+            raise Failed(f"the deploy state of {target} cannot be read") from None
+    return seen, opened
+
+
+def write_state(stores: dict, state: dict) -> None:
+    """Writes the deploy state (no secrets or content) beside the mark in every active store."""
+    data = (json.dumps(state, indent=2, sort_keys=True) + "\n").encode()
+    for target, store in stores.items():
+        before = store.get(STATE_KEY)
+        ok = store.replace(STATE_KEY, data, before[1]) if before else store.create(STATE_KEY, data)
+        if not ok and (store.get(STATE_KEY) or (None,))[0] != data:
+            raise Failed(f"the deploy state in {target} changed while deploying")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -736,60 +932,152 @@ def main(argv: list[str] | None = None) -> int:
     seq = int(git(ROOT, "rev-list", "--count", "--first-parent", "HEAD"))
     tree = commit_tree(ROOT, "HEAD")
 
-    access, problem = None, None
-    if not a.folder:
+    results, stores, compared, read, was = [], {}, {}, {}, {}
+    halt, stopped, current = None, None, None
+    prev_signals = {}
+
+    def on_stop(signum, _frame):
+        raise Stopped(f"stopped by {signal.Signals(signum).name}")
+
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGTERM", "SIGINT"):
+            sig = getattr(signal, name, None)
+            if sig is not None:
+                prev_signals[sig] = signal.signal(sig, on_stop)
+
+    try:
+        access, problem = None, None
+        if not a.folder:
+            try:
+                access = r2_env()
+            except Failed as e:
+                problem = str(e)
+        # What can be started, before anything is written. Only a new folder with no state has no live index to compare with.
+        if not problem:
+            try:
+                read = {target: FolderStore(a.folder / t["bucket"]) if a.folder else R2Store(t["bucket"], *access)
+                        for target, t in layout["targets"].items()}
+                has_state, opened = open_products(read, layout["targets"])
+                was = {target: (s.get(f"{CHANNELS[-1]}/index.json") or (None,))[0] for target, s in read.items()}
+                if not a.folder or any(was.values()) or has_state:
+                    for target in sorted(opened):
+                        if not was.get(target):
+                            raise Failed(f"{live_list.REFUSED}: the live index of {target} cannot be read")
+                    compared, used = allow(read, layout, tree, commit, a.keys)
+                    was = dict(compared)
+                    if used:
+                        use_up(read, used)
+            except (Exception, SystemExit) as e:  # its text could hold content
+                why = str(e) if isinstance(e, Failed) else f"it cannot be compared ({type(e).__name__})"
+                problem = why if why.startswith(live_list.REFUSED) else f"{live_list.REFUSED}: {why}"
+        for target, t in layout["targets"].items():
+            current = (target, CHANNELS[0])
+            try:
+                if problem:
+                    raise Failed(problem)
+                if a.folder:
+                    store = FolderStore(a.folder / t["bucket"])
+                else:
+                    store = R2Store(t["bucket"], *access)
+                    if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
+                        store.ensure()
+                stores[target] = store
+                # Every staging store first, written and read back (deploy_channel), each index last.
+                results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys, channels=CHANNELS[:1])
+            except Exception as e:  # one target never hides or stops another
+                reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+                results.append({"target": target, "channel": CHANNELS[0], "status": "failed", "at": now(), "reason": reason,
+                                "seq": None, "commit": None, "active": None, "held": [], "written": []})
+        current = None
+        # Production only once every staging store took this commit: a deploy that stops halfway leaves production as it was.
+        staged = {r["target"]: r for r in results}
+        failed = sorted(target for target, r in staged.items() if r["status"] == "failed")
+        halt = f"staging failed for {', '.join(failed)}" if failed else still(stores, compared)
+        state_stores = {target: stores[target] for target in layout["targets"]
+                        if target in stores and staged[target]["status"] != "skipped"}
+        state = None
+        if not halt and state_stores:
+            state = {"schema": STATE_SCHEMA, "commit": commit, "seq": seq, "at": now(),
+                     "targets": {target: {"target": target,
+                                          "status": "done" if staged[target]["status"] == "skipped" else "waiting",
+                                          "seq": payload_seq(was.get(target)),
+                                          "sha256": sha256(was[target]) if was.get(target) else None}
+                                 for target in layout["targets"]}}
+            try:
+                write_state(state_stores, state)
+            except Exception as e:
+                halt = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+        for target, t in layout["targets"].items():
+            current = (target, CHANNELS[1])
+            stop = halt or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
+            try:
+                if not stop and state is not None:
+                    state["targets"][target]["status"] = "open"
+                    state["at"] = now()
+                    write_state(state_stores, state)
+                results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
+                                         channels=CHANNELS[1:], stop=stop, compared=compared.get(target))
+                if not stop and state is not None and results[-1]["status"] in ("deployed", "unchanged"):
+                    state["targets"][target].update(status="done", seq=results[-1]["seq"],
+                                                    sha256=results[-1]["index_sha256"])
+                    state["at"] = now()
+                    write_state(state_stores, state)
+            except Exception as e:
+                reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
+                if not any(r["target"] == target and r["channel"] == CHANNELS[1] for r in results):
+                    results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,
+                                    "seq": None, "commit": None, "active": None, "held": [], "written": []})
+                else:
+                    halt = reason
+            if results[-1]["status"] == "failed":  # nothing more goes out: the next deploy starts from what is live then
+                halt = f"production failed for {target}"
+        current = None
+    except (Stopped, KeyboardInterrupt) as e:
+        stopped = str(e) if isinstance(e, Stopped) else "stopped by SIGINT"
+    except Exception as e:
+        stopped = f"unexpected {type(e).__name__}"
+    finally:
+        for sig in prev_signals:  # one stop is enough: the report is finished
+            signal.signal(sig, signal.SIG_IGN)
         try:
-            access = r2_env()
-        except Failed as e:
-            problem = str(e)
-    results, stores = [], {}
-    for target, t in layout["targets"].items():
-        try:
-            if problem:
-                raise Failed(problem)
-            if a.folder:
-                store = FolderStore(a.folder / t["bucket"])
-            else:
-                store = R2Store(t["bucket"], *access)
-                if any(p.startswith(tuple(s + "/" for s in t["sources"])) for p in tree):
-                    store.ensure()
-            stores[target] = store
-            # Every staging store first, written and read back (deploy_channel), each index last.
-            results += deploy_target(target, t["sources"], tree, store, seq, commit, a.keys, channels=CHANNELS[:1])
-        except Exception as e:  # one target never hides or stops another
-            reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
-            results.append({"target": target, "channel": CHANNELS[0], "status": "failed", "at": now(), "reason": reason,
-                            "seq": None, "commit": None, "active": None, "held": [], "written": []})
-    # Production only once every staging store took this commit: a deploy that stops halfway leaves production as it was.
-    staged = {r["target"]: r for r in results}
-    failed = sorted(target for target, r in staged.items() if r["status"] == "failed")
-    for target, t in layout["targets"].items():
-        stop = (f"staging failed for {', '.join(failed)}" if failed else None) \
-            or (staged[target]["reason"] if staged[target]["status"] == "skipped" else None)
-        try:
-            results += deploy_target(target, t["sources"], tree, stores.get(target), seq, commit, a.keys,
-                                     channels=CHANNELS[1:], stop=stop)
-        except Exception as e:
-            reason = str(e) if isinstance(e, Failed) else f"unexpected {type(e).__name__}"
-            results.append({"target": target, "channel": CHANNELS[1], "status": "failed", "at": now(), "reason": reason,
-                            "seq": None, "commit": None, "active": None, "held": [], "written": []})
-    order = list(layout["targets"])
-    results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
-    run = os.environ.get("GITHUB_RUN_ID")
-    report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
-              "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
-              "ok": all(r["status"] != "failed" for r in results), "targets": results}
-    a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
-    for r in results:
-        print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
-              + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
-        if r["channel"] == CHANNELS[-1] and r.get("disabled"):
-            print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
-        for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
-            print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
-                  + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
-                              + [f"sub-flow {c}" for c in h.get("sub_flows", [])]
-                              + [f"{c} to be switched on" for c in h.get("switched_off", [])]))
+            if stopped:
+                seen = {(r["target"], r["channel"]) for r in results}
+                for target in layout["targets"]:
+                    for channel in CHANNELS:
+                        if (target, channel) not in seen:
+                            status = "failed" if (target, channel) == current else "skipped"
+                            results.append({"target": target, "channel": channel, "status": status, "at": now(),
+                                            "reason": stopped, "seq": None, "commit": None, "active": None,
+                                            "held": [], "written": []})
+            order = list(layout["targets"])
+            results.sort(key=lambda r: (order.index(r["target"]), CHANNELS.index(r["channel"])))
+            run = os.environ.get("GITHUB_RUN_ID")
+            report = {"schema": "tamma.flow-deploy-report.v1", "commit": commit, "seq": seq,
+                      "run_id": int(run) if run else None, "run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", 1)),
+                      "ok": not stopped and not halt and all(r["status"] != "failed" for r in results), "targets": results}
+            if not report["ok"] and read:
+                same = {r["target"] for r in results if r["channel"] == CHANNELS[-1] and r["status"] == "unchanged"}
+                # Written before the stores are read back too: that can take longer than a stop leaves.
+                report["production"] = {target: "unchanged" if target in same else "unknown" for target in read}
+                a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
+                report["production"] = {target: "unchanged" if target in same else left(s, was.get(target), commit, a.keys)
+                                        for target, s in read.items()}
+            a.report.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
+            for r in results:
+                print(f"{r['status']:9} {r['target']}/{r['channel']}" + (f": {r['reason']}" if r["reason"] else "")
+                      + (f" wrote {', '.join(r['written'])}" if r["written"] else ""))
+                if r["channel"] == CHANNELS[-1] and r.get("disabled"):
+                    print(f"disabled  {r['target']}: {', '.join(r['disabled'])}")
+                for h in r["held"] if r["channel"] == CHANNELS[-1] else []:
+                    print(f"held back {r['target']} {h['flow']}@{h['version']}: waiting for "
+                          + ", ".join(h["waiting_for"] + [f"{k} {v}" for k, v in h["requires"].items()]
+                                      + [f"sub-flow {c}" for c in h.get("sub_flows", [])]
+                                      + [f"{c} to be switched on" for c in h.get("switched_off", [])]))
+            if "production" in report:
+                print("Production now: " + ", ".join(f"{target} {state}" for target, state in report["production"].items()))
+        finally:
+            for sig, handler in prev_signals.items():
+                signal.signal(sig, handler)
     return 0 if report["ok"] else 1
 
 

@@ -47,8 +47,7 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
 
 **Published is not always live.** A version is live only where a running product reads its store. In `flows.json`
 each target has `read_by_product`, and a `note` when that is false. Lite's gateway reads its store, and so does
-Desktop from v0.1.69, at startup and every hour. Brain's servers run a pinned image, so a new Brain version reaches
-the store but not the running servers. Change the field when a product starts or stops reading.
+Desktop from v0.1.69, at startup and every hour. So do Brain's servers. Change the field when a product starts or stops reading.
 
 The checks run at the product's released commit (`released` in `flows.json`) and at its `main`. A version
 that needs a newer engine than the released one is left out of the released run, which then proves the
