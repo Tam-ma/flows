@@ -44,6 +44,11 @@ class OpenPointsRestate(unittest.TestCase):
                       "`ask_id` the id of the question the person answered. Where it asks for plain strings, write the "
                       "assumption as one.", body())
 
+    def test_an_out_of_scope_line_names_an_asked_item_only_when_it_cannot_be_built(self):
+        # tamma-desktop#1240. Releases without it ask for strings, so the sentence waits for the contract to name `drops`.
+        self.assertIn("Where the step's own contract describes an `outOfScope` entry with `drops`, name an asked item there "
+                      "only when it cannot be built, because the person is then asked about it.", body())
+
     def test_an_answered_question_never_comes_back_unlinked(self):
         self.assertIn("Never list a question already asked as an open point in new words without `restates`", body())
 
