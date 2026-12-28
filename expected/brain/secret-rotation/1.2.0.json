@@ -1,0 +1,5662 @@
+{
+ "directives": {
+  "state_request #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "state_request",
+    "role": "product_owner",
+    "recommended_tier": "balanced",
+    "brief": "Before anything is looked at or changed, read the request (and its tracker issue, incident or pull request, if it names one) and state it. Read the repository's HEAD. Change nothing here. Name the secret only by its name and store; if the request quotes a value, do not repeat it and add an open question that the value is exposed and must be treated as leaked. Reply data: `asked` (string): the secret to rotate, by name, and why, in one sentence; always present; `refs` (list of (kind, ref, source)): every commit, pull request, issue, tag, branch, version or environment the request names, as written; empty when it names none; `reason` (string): why it is asked, quoted from the request; always present; `constraints` (list of (text, source)): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no secret, or names it only by a value. Return `failed` when no request text can be read.",
+    "acceptance_checks": [
+     "asked names exactly what the run must do",
+     "Every ref and constraint is quoted with where it came from",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "No secret value appears anywhere in the reply"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "product_owner",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read",
+       "tracker_read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "locate_consumers #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "locate_consumers",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Find where the secret is stored (the store and the secret's name there) and its current version id. Find every consumer that references it by name: code, infrastructure definitions, CI, deployment configuration and scheduled jobs, each with file:line, the environment it runs in, and how it picks up a new version (read at each use, read at start, or set at deploy). Find the project's recorded rotation procedure for this store and write the exact commands it gives: to create the new version, to make each consumer pick it up, to retire the previous version, and the way back (making the consumers use the previous version again, which stays valid until it is retired). Say whether both versions can be valid at once, so that the rotation needs no downtime. Report `overlap` when they can; `downtime` when they cannot but the previous version stays usable for the way back, with how long consumers are expected to fail: whether to accept that is a person's choice. Write the short texts the approval shows, each within its cap: the secret by its name and store, the rotate commands and the way back each as one line joined with ' && ', and the downtime, or 'none'. Take each consumer's health baseline now. The health rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. For each consumer it names the signals to watch (its authentication errors and error rate at least), each threshold against the baseline, and the window. Say in `policy_used` where each part comes from. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `constraints`, `open_questions`. Reply data: `secret` (object (name, store, current_version)): the secret, by name and version id; always present; `consumers` (list of (name, citation, environment, picks_up, baseline)): every consumer; always present; `procedure` (object (source, steps: list of string)): the recorded rotation procedure; always present; `rotate_commands` (list of string): the exact commands that create the new version and make each consumer pick it up, in order; always present; `way_back` (list of string): the exact commands that make the consumers use the previous version again; always present; `retire_command` (string, at most 160 characters): the exact command that retires the previous version; always present; `overlap` (boolean): true when both versions can be valid at once; always present; `secret_text` (string, at most 100 characters): the secret's name and store, as the approval shows it; always present; `rotate_text` (string, at most 280 characters): the rotate commands, in order, joined with ' && ', as the approval shows it; always present; `way_back_text` (string, at most 200 characters): the way back's commands, in order, joined with ' && ', as the approval shows it; always present; `downtime_text` (string, at most 80 characters): how long consumers are expected to fail, or 'none', as the approval shows it; always present; `health_rule` (list of (signal, threshold, window)): the rule verify_consumers applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rotation procedure, no way back or no health rule for this store and its consumers, a consumer's pick-up or baseline cannot be found, the previous version would not stay usable for the way back, a command needs a secret value typed in or passed by the runner, or a command is longer than its cap, which the approval could not show whole. Say exactly what is missing, and propose nothing in its place. Return `failed` when the secret cannot be found in any store by its name.",
+    "acceptance_checks": [
+     "Every command is copied from the recorded procedure, with its source",
+     "Every consumer cites the file:line that references the secret",
+     "No command needs a secret value typed in or passed by the runner",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "state_request"
+    ],
+    "output": {
+     "local": {
+      "secret_text": {
+       "max_chars": 100
+      },
+      "rotate_text": {
+       "max_chars": 280
+      },
+      "way_back_text": {
+       "max_chars": 200
+      },
+      "downtime_text": {
+       "max_chars": 80
+      },
+      "retire_command": {
+       "max_chars": 160
+      }
+     }
+    },
+    "hash": {
+     "lock": "rotation_plan"
+    }
+   }
+  },
+  "approve_rotation #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_rotation-1",
+    "stage_id": "approve_rotation",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the rotation' (secret.rotate)?",
+    "question_fill": {
+     "fill": "Rotate {locate_consumers.secret_text} by running exactly: {locate_consumers.rotate_text} -- Expected downtime: {locate_consumers.downtime_text} -- If a consumer is not healthy on the new version, the run goes back at once by running: {locate_consumers.way_back_text} -- The previous version stays valid until retiring it is approved separately. Consumers: see 'Find the secret's consumers and the recorded rotation'. Declining changes nothing."
+    },
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "never",
+    "binds": {
+     "name": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "rotate_secret #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "rotate_secret",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "This step runs secret.rotate by the recorded procedure. Run exactly the rotate_commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error. Record each command run, its exit status and the end of its output, and the new version id. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `rotate_commands`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order, with values redacted; always present; `new_version` (string or null): the new version id; null when none was created; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether any command ran. Return `failed` when a command fails or reports an error; the run then goes back.",
+    "acceptance_checks": [
+     "ran holds exactly the approved commands, in order",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "hash": {
+     "match": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_consumers #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_consumers",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "For each consumer of `locate_consumers`, confirm from the consumer itself that it uses the new version of `rotate_secret`, then watch its signals by the health_rule and compare each with its baseline. Keep the evidence: every reading with its source, query or link, and time. Report `healthy` when every consumer uses the new version and passed; `unknown` when a consumer cannot be read and none failed: name each, with the error. A consumer that could not be read is never healthy. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `policy_used`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, readings, verdict: pass | fail)): every consumer; always present; `healthy` (boolean): true only when every consumer uses the new version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer does not use the new version, or fails its rule; the run then goes back.",
+    "acceptance_checks": [
+     "Every consumer of locate_consumers is checked, with its version in use read from it, or named unread",
+     "healthy is true only when every consumer passed",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret"
+    ]
+   }
+  },
+  "approve_retire #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_retire-2",
+    "stage_id": "approve_retire",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve retiring the previous version' (secret.rotate)?",
+    "question_fill": {
+     "fill": "Every consumer of {locate_consumers.secret_text} is healthy on the new version. Retire the previous version by running exactly: {locate_consumers.retire_command} -- This cannot be undone: after it, the previous version no longer works. The readings are in the result of 'Verify every consumer on the new version'. Declining leaves both versions valid, and the run reports the retirement as left to a person."
+    },
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "never",
+    "binds": {
+     "name": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "recheck_before_retire #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "recheck_before_retire",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Just before the previous version is retired, read the store's versions and each consumer's version in use again. Report `same` when the store's current version is the new_version of `rotate_secret` and every consumer of `locate_consumers` still uses it; `changed` when the store or a consumer you read differs, with what changed; `unknown` when the store or a consumer cannot be read: say which, with the error. A reading that failed is never same. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`. Reply data: `current` (string): the store's current version id; always present; `consumers` (list of (name, version_in_use, read_at)): every consumer, read in this step; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+    "acceptance_checks": [
+     "Every consumer's version was read in this step, or the result is unknown",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret"
+    ]
+   }
+  },
+  "retire_previous #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "retire_previous",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "This step runs secret.rotate by the recorded procedure, retiring the previous version. Run exactly the retire_command of `locate_consumers`, as approved, and nothing else. Record the command, its exit status and the end of its output. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `retire_command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether the command ran. Return `failed` when the command fails or reports an error.",
+    "acceptance_checks": [
+     "ran holds exactly the approved command",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "hash": {
+     "match": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_retired #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_retired",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm from the store that the previous version is retired and the new one is current, by version ids, and that every consumer is still healthy by the health_rule. Report `retired` when it is so; `unknown` when the store or a consumer cannot be read: name each, with the error. A reading that failed is never retired. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `retire_previous`: `ran`, `open_questions`. Reply data: `versions` (object (current, previous_state, read_at, source)): the secret's versions in the store; always present; `consumers` (list of (name, verdict: pass | fail, readings)): every consumer; always present; `retired` (boolean): true when the store's current version is the new_version of rotate_secret, the previous version is retired and every consumer passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when the current version is not the new_version of rotate_secret, the previous version is still valid, or a consumer fails its rule.",
+    "acceptance_checks": [
+     "The versions were read from the store in this step, or the result is unknown",
+     "retired is true only when every consumer passed",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret",
+     "retire_previous"
+    ]
+   }
+  },
+  "report #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the run from the steps' results only, adding nothing they do not say. Name the secret by its name and version ids only, never a value. When the request quoted a value, say in left that it must be treated as leaked. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `open_questions`; from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `retire_previous`: `ran`, `open_questions`; from `verify_retired`: `versions`, `retired`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every done item cites the result or link that shows it",
+     "Every open question of the steps read is in left or open_questions",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions",
+     "No secret value appears anywhere in the reply"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "locate_consumers",
+     "rotate_secret",
+     "verify_consumers",
+     "retire_previous",
+     "verify_retired"
+    ]
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "state_request #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'state_request'."
+   }
+  },
+  "state_request #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "restore_previous #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "restore_previous",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "This step runs secret.rotate by the recorded procedure, back to the previous version. The rotation failed or a consumer was not healthy on the new version. Run exactly the way_back commands of `locate_consumers`, as approved, in order, and nothing else. Stop at the first error and report it: a person takes over then. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. Reads from `locate_consumers`: `secret`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, with values redacted; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a command of the way back fails.",
+    "acceptance_checks": [
+     "ran holds exactly the approved way back",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "locate_consumers"
+    ]
+   }
+  },
+  "check_restored #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "check_restored",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm from each consumer of `locate_consumers` that it uses the previous version again and is healthy by the health_rule, with every reading's source and time. Report `restored` when every consumer is; `unknown` when a consumer cannot be read and none failed: name each, with the error. A consumer that could not be read is never restored. Work by the secret's name and version ids only: never read, print, copy or store a secret's value, and redact any value a command shows before recording its output. A command run here only reads: it is one the project records for reading a secret's versions or a service's status and health, and nothing that rotates, restarts or writes runs from this step. Reads from `locate_consumers`: `secret`, `consumers`, `health_rule`, `open_questions`; from `restore_previous`: `ran`, `open_questions`. Reply data: `consumers` (list of (name, version_in_use, verdict: pass | fail, readings)): every consumer; always present; `restored` (boolean): true when every consumer uses the previous version and passed; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a consumer is not back on the previous version, or fails its rule.",
+    "acceptance_checks": [
+     "Every consumer is checked, with its version in use read from it",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "locate_consumers",
+     "restore_previous"
+    ]
+   }
+  },
+  "report_restored #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_restored",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. When going back or its check failed, or check_restored could not read a consumer, say so first: consumers may be failing, and a person must act now. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret",
+     "restore_previous",
+     "check_restored"
+    ]
+   }
+  },
+  "report_restored #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "undo_failed",
+    "message": "Stage 'rotate_secret' failed (needs_revision), and undo stage 'restore_previous' failed too (needs_revision)."
+   }
+  },
+  "locate_consumers #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-1",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'locate_consumers'."
+   }
+  },
+  "approve_rotation #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "approve_rotation",
+    "reason_code": "declined",
+    "message": "The run ended as 'declined'."
+   }
+  },
+  "report_restored #3": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'rotate_secret' failed (stage_failed). Its undo steps succeeded."
+   }
+  },
+  "report_restored #4": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_restored",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report what was rotated, why it failed (the failing command from rotate_secret, or each consumer that failed in verify_consumers; one of them did not run when the other failed), what going back did and what still needs a person, from the steps' evidence only, by the secret's name and version ids. When going back or its check failed, or check_restored could not read a consumer, say so first: consumers may be failing, and a person must act now. Reads from `locate_consumers`: `secret`, `consumers`, `open_questions`; from `rotate_secret`: `ran`, `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `restore_previous`: `ran`, `open_questions`; from `check_restored`: `consumers`, `restored`, `open_questions`. Reply data: `rotated` (boolean): false; always present; `restored` (boolean): as check_restored gave it; always present; `left` (list of (item, who)): what still needs a person, including the new version if it was created and is unused; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Failed rotation' with the sections 'What was rotated', 'What failed', 'Going back', 'Left'.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret",
+     "verify_consumers",
+     "restore_previous",
+     "check_restored"
+    ]
+   }
+  },
+  "report_restored #5": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'verify_consumers' failed (stage_failed). Its undo steps succeeded."
+   }
+  },
+  "report_unretired #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_unretired",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "The new version is in use and every consumer was healthy on it, but the previous version was not retired: a person declined retiring it, or the versions changed just before. Report what was rotated, why the previous version is still valid, and what a person must do, from the steps' results only, by the secret's name and version ids. Report `retire_declined` when recheck_before_retire did not run, `changed_before_retire` when it found a change, `unread_before_retire` when it could not read the store or a consumer. Reads from `locate_consumers`: `secret`, `consumers`, `retire_command`, `open_questions`; from `rotate_secret`: `new_version`, `open_questions`; from `verify_consumers`: `consumers`, `healthy`, `open_questions`; from `recheck_before_retire`: `current`, `consumers`, `open_questions`. Reply data: `rotated` (boolean): true; always present; `retired` (boolean): false; always present; `left` (list of (item, who)): what a person must do, including retiring the previous version; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Rotated, previous version still valid' with the sections 'What was rotated', 'Why it was not retired', 'Left'. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "No secret value appears anywhere in the reply",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "locate_consumers",
+     "rotate_secret",
+     "verify_consumers",
+     "recheck_before_retire"
+    ]
+   }
+  },
+  "report_unretired #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_unretired",
+    "reason_code": "retire_declined",
+    "message": "The run ended as 'retire_declined'."
+   }
+  },
+  "retire_previous #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-retire_previous-3",
+    "stage_id": "retire_previous",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Retire the previous version' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'retire_previous'."
+   }
+  },
+  "recheck_before_retire #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-3",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the versions just before retiring' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #4": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'recheck_before_retire'."
+   }
+  },
+  "locate_consumers #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-1",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "accept",
+      "label": "Accept"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report_restored #6": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "failed_and_undone",
+    "message": "Stage 'rotate_secret' failed (blocked). Its undo steps succeeded."
+   }
+  },
+  "rotate_secret #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-rotate_secret-2",
+    "stage_id": "rotate_secret",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Run the approved rotation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #5": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'rotate_secret'."
+   }
+  },
+  "verify_consumers #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-2",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Verify every consumer on the new version' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #6": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'verify_consumers'."
+   }
+  },
+  "report_restored #7": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "undo_failed",
+    "message": "Stage 'rotate_secret' failed (stage_failed), and undo stage 'restore_previous' failed too (stage_failed)."
+   }
+  },
+  "report_restored #8": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_restored",
+    "reason_code": "undo_failed",
+    "message": "Stage 'rotate_secret' failed (stage_failed), and undo stage 'check_restored' failed too (stage_failed)."
+   }
+  },
+  "retire_previous #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-retire_previous-3",
+    "stage_id": "retire_previous",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Retire the previous version' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-3",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Verify the previous version is retired' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #7": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'verify_retired'."
+   }
+  },
+  "recheck_before_retire #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-3",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the versions just before retiring' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_before_retire #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-4",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the versions just before retiring' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_consumers #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-2",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify every consumer on the new version' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_consumers #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-3",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify every consumer on the new version' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-3",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify the previous version is retired' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-4",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify the previous version is retired' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "locate_consumers #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-1",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_before_retire #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-3",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check the versions just before retiring' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #8": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'report'."
+   }
+  },
+  "state_request #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "locate_consumers #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-2",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_before_retire #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-4",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check the versions just before retiring' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again"
+     },
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_rotation #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_rotation-2",
+    "stage_id": "approve_rotation",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the rotation' (secret.rotate)?",
+    "question_fill": {
+     "fill": "Rotate {locate_consumers.secret_text} by running exactly: {locate_consumers.rotate_text} -- Expected downtime: {locate_consumers.downtime_text} -- If a consumer is not healthy on the new version, the run goes back at once by running: {locate_consumers.way_back_text} -- The previous version stays valid until retiring it is approved separately. Consumers: see 'Find the secret's consumers and the recorded rotation'. Declining changes nothing."
+    },
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "never",
+    "binds": {
+     "name": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "approve_retire #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_retire-3",
+    "stage_id": "approve_retire",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve retiring the previous version' (secret.rotate)?",
+    "question_fill": {
+     "fill": "Every consumer of {locate_consumers.secret_text} is healthy on the new version. Retire the previous version by running exactly: {locate_consumers.retire_command} -- This cannot be undone: after it, the previous version no longer works. The readings are in the result of 'Verify every consumer on the new version'. Declining leaves both versions valid, and the run reports the retirement as left to a person."
+    },
+    "reads_stages": [
+     "locate_consumers"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "secret.rotate",
+    "expires": "never",
+    "binds": {
+     "name": "rotation_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "verify_consumers #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-3",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Verify every consumer on the new version' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-4",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Verify the previous version is retired' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_consumers #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-3",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify every consumer on the new version' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_consumers #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_consumers-4",
+    "stage_id": "verify_consumers",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify every consumer on the new version' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-4",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify the previous version is retired' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_retired #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_retired-5",
+    "stage_id": "verify_retired",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify the previous version is retired' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "locate_consumers #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-locate_consumers-2",
+    "stage_id": "locate_consumers",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Find the secret's consumers and the recorded rotation' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_before_retire #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_before_retire-4",
+    "stage_id": "recheck_before_retire",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check the versions just before retiring' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-4",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  }
+ },
+ "receipts": {
+  "state_request succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "product_owner"
+  },
+  "locate_consumers succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "overlap",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "rotate_secret succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "verify_consumers succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "healthy",
+   "executed_role": "sre"
+  },
+  "recheck_before_retire succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "same",
+   "executed_role": "sre"
+  },
+  "retire_previous succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "verify_retired succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "retired",
+   "executed_role": "sre"
+  },
+  "report succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "state_request failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "state_request blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "state_request failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "state_request needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "locate_consumers needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "overlap",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "locate_consumers failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "overlap",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "rotate_secret needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "restore_previous needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "check_restored needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "restored",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "check_restored failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "restored",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "check_restored succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "restored",
+   "executed_role": "sre"
+  },
+  "report_restored needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_restored failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "report_restored succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "state_request blocked #2": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "product_owner"
+  },
+  "locate_consumers blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "overlap",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "rotate_secret failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "restore_previous succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "executed_role": "devops"
+  },
+  "verify_consumers failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "healthy",
+   "executed_role": "sre"
+  },
+  "report_unretired succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "retire_declined",
+   "executed_role": "tech_writer"
+  },
+  "retire_previous failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "recheck_before_retire succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "changed",
+   "executed_role": "sre"
+  },
+  "locate_consumers succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "downtime",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "rotate_secret failed #2": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "rotate_secret blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "verify_consumers blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "healthy",
+   "executed_role": "sre"
+  },
+  "restore_previous failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "executed_role": "devops"
+  },
+  "check_restored failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "restored",
+   "executed_role": "sre"
+  },
+  "retire_previous blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "verify_retired failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "retired",
+   "executed_role": "sre"
+  },
+  "recheck_before_retire succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  },
+  "verify_consumers succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  },
+  "verify_retired succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  },
+  "check_restored succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  },
+  "rotate_secret failed #3": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "verify_consumers failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "healthy",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "recheck_before_retire failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "same",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "retire_previous failed #2": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "rotation_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "verify_retired failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "retired",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "state_request #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "state_request",
+       "stage_label": "state_request",
+       "waiting_for": "step",
+       "decision": "state_request #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "locate_consumers",
+       "stage_label": "locate_consumers",
+       "waiting_for": "step",
+       "decision": "locate_consumers #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "approve_rotation",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_rotation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rotate_secret #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "rotate_secret",
+       "stage_label": "rotate_secret",
+       "waiting_for": "step",
+       "decision": "rotate_secret #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "verify_consumers",
+       "stage_label": "verify_consumers",
+       "waiting_for": "step",
+       "decision": "verify_consumers #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "approve_retire",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_retire #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_before_retire #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "recheck_before_retire",
+       "stage_label": "recheck_before_retire",
+       "waiting_for": "step",
+       "decision": "recheck_before_retire #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "retire_previous",
+       "stage_label": "retire_previous",
+       "waiting_for": "step",
+       "decision": "retire_previous #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "verify_retired",
+       "stage_label": "verify_retired",
+       "waiting_for": "step",
+       "decision": "verify_retired #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "secret-rotation",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "state_request"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "state_request",
+       "to_stage": "state_request"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "locate_consumers",
+       "from_stage": "state_request",
+       "to_stage": "locate_consumers"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_rotation",
+       "from_stage": "locate_consumers",
+       "to_stage": "approve_rotation"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_rotation",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-approve_rotation-1"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_rotation",
+       "wait_id": "approve-approve_rotation-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rotate_secret",
+       "from_stage": "approve_rotation",
+       "to_stage": "rotate_secret"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "action.outcome",
+       "stage_id": "rotate_secret",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_consumers",
+       "from_stage": "rotate_secret",
+       "to_stage": "verify_consumers"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_retire",
+       "from_stage": "verify_consumers",
+       "to_stage": "approve_retire"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_retire",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-approve_retire-2"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_retire",
+       "wait_id": "approve-approve_retire-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_before_retire",
+       "from_stage": "approve_retire",
+       "to_stage": "recheck_before_retire"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "retire_previous",
+       "from_stage": "recheck_before_retire",
+       "to_stage": "retire_previous"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "action.outcome",
+       "stage_id": "retire_previous",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_retired",
+       "from_stage": "retire_previous",
+       "to_stage": "verify_retired"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_retired",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers needs_revision #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret needs_revision #1",
+   "restore_previous #1",
+   "  -> restore_previous needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored needs_revision #1",
+   "report_restored #1",
+   "  -> report_restored failed #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #2",
+   "finished: escalate:undo_failed"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "state_request #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "state_request",
+       "stage_label": "state_request",
+       "waiting_for": "step",
+       "decision": "state_request #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "locate_consumers",
+       "stage_label": "locate_consumers",
+       "waiting_for": "step",
+       "decision": "locate_consumers #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "approve_rotation",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_rotation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rotate_secret #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "rotate_secret",
+       "stage_label": "rotate_secret",
+       "waiting_for": "step",
+       "decision": "rotate_secret #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "verify_consumers",
+       "stage_label": "verify_consumers",
+       "waiting_for": "step",
+       "decision": "verify_consumers #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "approve_retire",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_retire #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_before_retire #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "recheck_before_retire",
+       "stage_label": "recheck_before_retire",
+       "waiting_for": "step",
+       "decision": "recheck_before_retire #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "retire_previous",
+       "stage_label": "retire_previous",
+       "waiting_for": "step",
+       "decision": "retire_previous #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "verify_retired",
+       "stage_label": "verify_retired",
+       "waiting_for": "step",
+       "decision": "verify_retired #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "secret-rotation",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "state_request"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "state_request",
+       "to_stage": "state_request"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "locate_consumers",
+       "from_stage": "state_request",
+       "to_stage": "locate_consumers"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_rotation",
+       "from_stage": "locate_consumers",
+       "to_stage": "approve_rotation"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_rotation",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-approve_rotation-1"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_rotation",
+       "wait_id": "approve-approve_rotation-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rotate_secret",
+       "from_stage": "approve_rotation",
+       "to_stage": "rotate_secret"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "action.outcome",
+       "stage_id": "rotate_secret",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_consumers",
+       "from_stage": "rotate_secret",
+       "to_stage": "verify_consumers"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_retire",
+       "from_stage": "verify_consumers",
+       "to_stage": "approve_retire"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_retire",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-approve_retire-2"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_retire",
+       "wait_id": "approve-approve_retire-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_before_retire",
+       "from_stage": "approve_retire",
+       "to_stage": "recheck_before_retire"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "retire_previous",
+       "from_stage": "recheck_before_retire",
+       "to_stage": "retire_previous"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "action.outcome",
+       "stage_id": "retire_previous",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_retired",
+       "from_stage": "retire_previous",
+       "to_stage": "verify_retired"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_retired",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers needs_revision #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret needs_revision #1",
+   "restore_previous #1",
+   "  -> restore_previous needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored needs_revision #1",
+   "report_restored #1",
+   "  -> report_restored failed #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #2",
+   "finished: escalate:undo_failed"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "state_request #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "state_request",
+       "stage_label": "state_request",
+       "waiting_for": "step",
+       "decision": "state_request #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "locate_consumers",
+       "stage_label": "locate_consumers",
+       "waiting_for": "step",
+       "decision": "locate_consumers #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "approve_rotation",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_rotation #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "rotate_secret #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "rotate_secret",
+       "stage_label": "rotate_secret",
+       "waiting_for": "step",
+       "decision": "rotate_secret #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "verify_consumers",
+       "stage_label": "verify_consumers",
+       "waiting_for": "step",
+       "decision": "verify_consumers #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "approve_retire",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_retire #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_before_retire #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "recheck_before_retire",
+       "stage_label": "recheck_before_retire",
+       "waiting_for": "step",
+       "decision": "recheck_before_retire #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "retire_previous",
+       "stage_label": "retire_previous",
+       "waiting_for": "step",
+       "decision": "retire_previous #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "verify_retired",
+       "stage_label": "verify_retired",
+       "waiting_for": "step",
+       "decision": "verify_retired #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "secret-rotation",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "secret-rotation",
+     "flow_version": "1.2.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.started",
+       "stage_id": "state_request"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "state_request",
+       "to_stage": "state_request"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "locate_consumers",
+       "from_stage": "state_request",
+       "to_stage": "locate_consumers"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_rotation",
+       "from_stage": "locate_consumers",
+       "to_stage": "approve_rotation"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_rotation",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-approve_rotation-1"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_rotation",
+       "wait_id": "approve-approve_rotation-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "rotate_secret",
+       "from_stage": "approve_rotation",
+       "to_stage": "rotate_secret"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "action.outcome",
+       "stage_id": "rotate_secret",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_consumers",
+       "from_stage": "rotate_secret",
+       "to_stage": "verify_consumers"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_retire",
+       "from_stage": "verify_consumers",
+       "to_stage": "approve_retire"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_retire",
+       "action_key": "secret.rotate",
+       "wait_id": "approve-approve_retire-2"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_retire",
+       "wait_id": "approve-approve_retire-2",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_before_retire",
+       "from_stage": "approve_retire",
+       "to_stage": "recheck_before_retire"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "retire_previous",
+       "from_stage": "recheck_before_retire",
+       "to_stage": "retire_previous"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "action.outcome",
+       "stage_id": "retire_previous",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_retired",
+       "from_stage": "retire_previous",
+       "to_stage": "verify_retired"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_retired",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "secret-rotation",
+       "flow_version": "1.2.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers needs_revision #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret needs_revision #1",
+   "restore_previous #1",
+   "  -> restore_previous needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored needs_revision #1",
+   "check_restored #1",
+   "  -> check_restored failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored needs_revision #1",
+   "report_restored #1",
+   "  -> report_restored failed #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #2",
+   "finished: escalate:undo_failed"
+  ],
+  "v1, routing only: the request names the secret only by a value": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the project records no rotation procedure": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers blocked #1",
+   "locate_consumers #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the person declines the rotation": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v1, routing only: the rotation command fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #3",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v1, routing only: a consumer is not healthy on the new version": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #4",
+   "  -> report_restored succeeded #1",
+   "report_restored #5",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v1, routing only: the person declines retiring the previous version": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v1, routing only: the retire command fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous failed #1",
+   "retire_previous #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a consumer changed before the retirement": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #2",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: both versions cannot be valid at once": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #2",
+   "locate_consumers #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a tool is refused while rotating": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #2",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #6",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v1, routing only: the rotation needs a sign-in partway": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret blocked #1",
+   "rotate_secret #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a consumer cannot be read after the rotation": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #2",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: going back fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #7",
+   "finished: escalate:undo_failed"
+  ],
+  "v1, routing only: the check after going back fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #8",
+   "finished: escalate:undo_failed"
+  ],
+  "v1, routing only: the retire command needs a sign-in": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous blocked #1",
+   "retire_previous #3",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the retirement does not verify": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #2",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a consumer cannot be read before the retirement": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #3",
+   "recheck_before_retire #3",
+   "  -> person",
+   "recheck_before_retire #4",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a consumer's health cannot be read": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #2",
+   "verify_consumers #3",
+   "  -> person",
+   "verify_consumers #4",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the retirement cannot be read": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #2",
+   "verify_retired #3",
+   "  -> person",
+   "verify_retired #4",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the secret cannot be read after going back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #2",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #3",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, routing only: the request names the secret only by a value": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the project records no rotation procedure": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers blocked #1",
+   "locate_consumers #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the person declines the rotation": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rotation command fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #3",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, routing only: a consumer is not healthy on the new version": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #4",
+   "  -> report_restored succeeded #1",
+   "report_restored #5",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, routing only: the person declines retiring the previous version": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retire command fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous failed #1",
+   "retire_previous #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer changed before the retirement": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #2",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: both versions cannot be valid at once": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #2",
+   "locate_consumers #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a tool is refused while rotating": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #2",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #6",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, routing only: the rotation needs a sign-in partway": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret blocked #1",
+   "rotate_secret #2",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer cannot be read after the rotation": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #2",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: going back fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous failed #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #7",
+   "finished: escalate:undo_failed"
+  ],
+  "v3, routing only: the check after going back fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "check_restored #1",
+   "  -> check_restored failed #2",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #8",
+   "finished: escalate:undo_failed"
+  ],
+  "v3, routing only: the retire command needs a sign-in": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous blocked #1",
+   "retire_previous #3",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the retirement does not verify": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #2",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer cannot be read before the retirement": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #3",
+   "recheck_before_retire #3",
+   "  -> person",
+   "recheck_before_retire #4",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer's health cannot be read": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #2",
+   "verify_consumers #3",
+   "  -> person",
+   "verify_consumers #4",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the retirement cannot be read": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #2",
+   "verify_retired #3",
+   "  -> person",
+   "verify_retired #4",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the secret cannot be read after going back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #1",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #2",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #3",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, state_request fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, locate_consumers fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, rotate_secret fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret failed #3",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #1",
+   "  -> report_restored succeeded #1",
+   "report_restored #3",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, verify_consumers fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #2",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #2",
+   "verify_consumers #1",
+   "  -> verify_consumers failed #2",
+   "restore_previous #1",
+   "  -> restore_previous succeeded #1",
+   "check_restored #1",
+   "  -> check_restored succeeded #1",
+   "report_restored #4",
+   "  -> report_restored succeeded #1",
+   "report_restored #5",
+   "finished: escalate:failed_and_undone"
+  ],
+  "v3, recheck_before_retire fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #5",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, retire_previous fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous failed #2",
+   "retire_previous #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, verify_retired fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #2",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, report fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> stop",
+   "halt #8",
+   "finished: halt:cancelled"
+  ],
+  "v3, pass, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, pass, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, fail, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #4",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, blocked, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, recover, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers needs_revision #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the request names the secret only by a value, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the project records no rotation procedure, locate_consumers answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers blocked #1",
+   "locate_consumers #2",
+   "  -> again",
+   "locate_consumers #1",
+   "  -> locate_consumers blocked #1",
+   "locate_consumers #5",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the person declines the rotation, approve_rotation answered approve": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the rotation command fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a consumer is not healthy on the new version, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the person declines retiring the previous version, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the person declines retiring the previous version, approve_retire answered approve": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the retire command fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retire command fails, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retire command fails, retire_previous answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous failed #1",
+   "retire_previous #2",
+   "  -> check",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a consumer changed before the retirement, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a consumer changed before the retirement, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: a consumer changed before the retirement, recheck_before_retire answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #2",
+   "  -> again",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #6",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer changed before the retirement, recheck_before_retire answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #2",
+   "recheck_before_retire #2",
+   "  -> report",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: both versions cannot be valid at once, locate_consumers answered accept": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #2",
+   "locate_consumers #3",
+   "  -> accept",
+   "approve_rotation #3",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #2",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a tool is refused while rotating, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rotation needs a sign-in partway, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rotation needs a sign-in partway, rotate_secret answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret blocked #1",
+   "rotate_secret #2",
+   "  -> check",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #2",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a consumer cannot be read after the rotation, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a consumer cannot be read after the rotation, verify_consumers answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #2",
+   "  -> again",
+   "verify_consumers #1",
+   "  -> verify_consumers blocked #1",
+   "verify_consumers #5",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: going back fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the check after going back fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retire command needs a sign-in, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retire command needs a sign-in, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retire command needs a sign-in, retire_previous answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous blocked #1",
+   "retire_previous #3",
+   "  -> check",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the retirement does not verify, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retirement does not verify, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retirement does not verify, verify_retired answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #2",
+   "  -> again",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #1",
+   "verify_retired #5",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a consumer cannot be read before the retirement, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a consumer cannot be read before the retirement, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: a consumer cannot be read before the retirement, recheck_before_retire answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #3",
+   "recheck_before_retire #3",
+   "  -> again",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a consumer cannot be read before the retirement, recheck_before_retire (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #3",
+   "recheck_before_retire #3",
+   "  -> person",
+   "recheck_before_retire #4",
+   "  -> report",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: a consumer's health cannot be read, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a consumer's health cannot be read, verify_consumers answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #2",
+   "verify_consumers #3",
+   "  -> again",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #2",
+   "verify_consumers #6",
+   "  -> person",
+   "verify_consumers #7",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the retirement cannot be read, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the retirement cannot be read, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, routing only: the retirement cannot be read, verify_retired answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #2",
+   "verify_retired #3",
+   "  -> again",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #2",
+   "verify_retired #6",
+   "  -> person",
+   "verify_retired #7",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the secret cannot be read after going back, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, state_request fails, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #4",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, locate_consumers fails, locate_consumers answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #4",
+   "  -> again",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #1",
+   "  -> locate_consumers failed #1",
+   "locate_consumers #6",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, rotate_secret fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, verify_consumers fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, recheck_before_retire fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, recheck_before_retire fails, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, recheck_before_retire fails, recheck_before_retire answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #5",
+   "  -> again",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire failed #1",
+   "recheck_before_retire #7",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, retire_previous fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, retire_previous fails, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, retire_previous fails, retire_previous answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous failed #2",
+   "retire_previous #2",
+   "  -> check",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, verify_retired fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, verify_retired fails, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, verify_retired fails, verify_retired answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #2",
+   "  -> again",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #1",
+   "  -> verify_retired failed #2",
+   "verify_retired #5",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, report fails, approve_rotation answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> decline",
+   "approve_rotation #2",
+   "finished: escalate:declined"
+  ],
+  "v3, report fails, approve_retire answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> decline",
+   "report_unretired #1",
+   "  -> report_unretired succeeded #1",
+   "report_unretired #2",
+   "finished: escalate:retire_declined"
+  ],
+  "v3, report fails, report answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "locate_consumers #1",
+   "  -> locate_consumers succeeded #1",
+   "approve_rotation #1",
+   "  -> approve",
+   "rotate_secret #1",
+   "  -> rotate_secret succeeded #1",
+   "verify_consumers #1",
+   "  -> verify_consumers succeeded #1",
+   "approve_retire #1",
+   "  -> approve",
+   "recheck_before_retire #1",
+   "  -> recheck_before_retire succeeded #1",
+   "retire_previous #1",
+   "  -> retire_previous succeeded #1",
+   "verify_retired #1",
+   "  -> verify_retired succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> again",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #3",
+   "  -> stop",
+   "halt #8",
+   "finished: halt:cancelled"
+  ]
+ }
+}

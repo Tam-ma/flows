@@ -1,0 +1,5758 @@
+{
+ "directives": {
+  "state_request #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "state_request",
+    "role": "product_owner",
+    "recommended_tier": "balanced",
+    "brief": "Before anything is looked at or changed, read the request (and its tracker issue, incident or pull request, if it names one) and state it. Read the repository's HEAD. Change nothing here. Quote the incident's start time and symptoms as the request gives them. Reply data: `asked` (string): the rollback asked for: the service, its production target and the incident, in one sentence; always present; `refs` (list of (kind, ref, source)): every commit, pull request, issue, tag, branch, version or environment the request names, as written; empty when it names none; `reason` (string): why it is asked, quoted from the request; always present; `constraints` (list of (text, source)): requirements, limits and deadlines the request states, each quoted with where it came from; empty when the request states none; `out_of_scope` (list of string): what this run will not do; empty when nothing is left out; `commit` (string): the full HEAD SHA; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the request names no service or no production target. Return `failed` when no request text can be read.",
+    "acceptance_checks": [
+     "asked names exactly what the run must do",
+     "Every ref and constraint is quoted with where it came from",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "product_owner",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "git_read",
+       "tracker_read",
+       "forge_read"
+      ]
+     }
+    ],
+    "max_retries": 2
+   }
+  },
+  "find_last_good #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "find_last_good",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Read what runs on the target now, live, with the time read. From the deployment history (the project's release tags, its deploy records and the code host's deployments), find the last release before the current one that ran healthy, with its tag, full commit and artifact digest, and the evidence that it was healthy. Find the project's recorded rollback procedure for this target (runbook, deploy scripts, pipeline configuration) and write the exact command it gives to return to that release; write the way back the same way: the exact command that returns to what runs now. Do the same for up to 4 older releases that ran healthy, newest first, so that a later plan can choose another one without inventing a command. List every change between the two releases that a rollback cannot undo, such as a schema migration, a data change or a changed external contract, each with its file:line. Take the incident baseline and the signals now, each with its source and time. The recovery rule is never assumed: take it from the request, else from the project's runbooks and monitoring configuration. It names each signal to watch (every health or readiness check, the error rate and the latency the project records for this service), its threshold, the window to watch, and the readings before the incident it is compared with. Say in `policy_used` where each part comes from. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Invent no procedure: stop here, before any approval, when one is missing. Reads from `state_request`: `asked`, `refs`, `reason`, `constraints`, `open_questions`. Reply data: `target` (string): the production target, as the request names it and the project's deploy records give it; always present; `live_now` (object (version, commit, read_at, source)): what runs on the target now, read live; always present; `last_good` (object (tag, commit, digest, healthy_evidence)): the release to return to; always present; `procedure` (object (source, steps: list of string)): the recorded rollback procedure; always present; `candidates` (list of (tag, commit, digest, healthy_evidence, command)): older releases that ran healthy, newest first, each with the exact command the procedure gives to return to it; empty when there is none; `command` (string): the exact command the procedure gives to return to last_good; always present; `way_back` (string): the exact command that returns to live_now, with its source; always present; `cannot_undo` (list of (change, citation, why)): every change between the two releases that a rollback cannot undo; empty when there is none; `signals` (list of (signal, before_incident, now, source, read_at)): each health signal; always present; `recovery_rule` (list of (signal, threshold, window)): the rule verify_recovery applies; always present; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when the project records no rollback procedure or no recovery rule for this target, no earlier release ran healthy, what runs now or the readings before the incident cannot be read, or a change in cannot_undo makes the rollback itself unsafe: say exactly what is missing or unsafe, and propose nothing in its place. Return `failed` when the deployment history cannot be read.",
+    "acceptance_checks": [
+     "live_now was read from the target in this run, with the time read",
+     "command and way_back are copied from the recorded procedure, each with its source",
+     "last_good cites the evidence that it ran healthy",
+     "Every change the rollback cannot undo is in cannot_undo, with its file:line",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "state_request"
+    ]
+   }
+  },
+  "plan_rollback #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "plan_rollback",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Settle the plan the person approves, from `find_last_good`. When `diagnose` has a result, this is a new plan after a rollback that did not bring the service back: answer each of its findings by choosing one of the candidates of find_last_good instead of last_good, and record how in addressed. The command is always the one find_last_good wrote for the release chosen, copied exactly; never change it, join commands or invent one. When no candidate answers a finding, return blocked. Write the short texts the approval shows, each within its cap: the release chosen as its tag, full commit and digest, and the changes a rollback cannot undo by name, or 'none'. Reads from `find_last_good`: `target`, `live_now`, `last_good`, `command`, `candidates`, `way_back`, `cannot_undo`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`. Reply data: `target` (string, at most 80 characters): as find_last_good gave it; always present; `last_good` (object (tag, commit, digest)): the release chosen: last_good of find_last_good, or one of its candidates; always present; `last_good_text` (string, at most 200 characters): the release chosen, as its tag, full commit and digest, as the approval shows it; always present; `command` (string, at most 200 characters): the exact command find_last_good wrote for the release chosen; always present; `way_back` (string, at most 160 characters): the exact way back, from find_last_good; always present; `cannot_undo` (list): as find_last_good gave it; empty when there is none; `cannot_undo_text` (string, at most 100 characters): the changes of cannot_undo by name, or 'none', as the approval shows it; always present; `signals` (list): as find_last_good gave them; always present; `recovery_rule` (list): as find_last_good gave it; always present; `addressed` (list of (finding, how)): how each finding of diagnose is answered; empty when diagnose has not run; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding of diagnose is answered by no release find_last_good gave, or needs a step outside the recorded procedure, or the target, the command or the way back is longer than its cap, which the approval could not show whole: say why. Return `failed` when find_last_good gave no release or command.",
+    "acceptance_checks": [
+     "command is exactly the one find_last_good wrote for the release chosen, and way_back is its way back",
+     "Every finding of diagnose is in addressed",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "find_last_good"
+    ],
+    "output": {
+     "local": {
+      "target": {
+       "max_chars": 80
+      },
+      "last_good_text": {
+       "max_chars": 200
+      },
+      "command": {
+       "max_chars": 200
+      },
+      "way_back": {
+       "max_chars": 160
+      },
+      "cannot_undo_text": {
+       "max_chars": 100
+      }
+     }
+    },
+    "hash": {
+     "lock": "rollback_plan"
+    }
+   }
+  },
+  "approve_rollback #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_rollback-1",
+    "stage_id": "approve_rollback",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the rollback' (deploy.rollback.production)?",
+    "question_fill": {
+     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good_text} by running exactly: {plan_rollback.command} -- A rollback cannot undo: {plan_rollback.cannot_undo_text} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now and the signals are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
+    },
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.rollback.production",
+    "expires": "never",
+    "binds": {
+     "name": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "recheck_live #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "recheck_live",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Just before the rollback runs, read what runs on the target again and compare it with the live_now of `find_last_good`. Report `same` when it is still that version; `changed` when another deploy has happened since, with what runs now; `unknown` when what runs on the target cannot be read: say which source and give the error. A reading that failed is never same. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Reads from `find_last_good`: `target`, `live_now`, `open_questions`. Reply data: `live_now` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+    "acceptance_checks": [
+     "live_now was read from the target in this step, with the time read, or the result is unknown",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "find_last_good"
+    ]
+   }
+  },
+  "run_rollback #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "run_rollback",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "This step runs deploy.rollback.production by the recorded procedure. Run exactly the command of `plan_rollback`, as approved, on its target, and nothing else: no other flag, version or target. Stop at the first error. Record each command run, its exit status and the end of its output. Reads from `plan_rollback`: `target`, `last_good`, `command`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `finished_at` (string (time)): when the last command ended; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether any command ran. Return `failed` when a command fails or reports an error.",
+    "acceptance_checks": [
+     "ran holds exactly the approved command, on the approved target",
+     "Every command's exit status and output tail are recorded",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "hash": {
+     "match": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "smoke_test #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "smoke_test",
+    "role": "tester",
+    "recommended_tier": "balanced",
+    "brief": "Right after the rollback, run the project's recorded smoke tests against the production target, the ones its notes mark safe to run there, and record each with its result. A test the project does not mark safe for production is not run; list it. Report `passed` when every safe test ran and passed, `failing` when one failed, `none_recorded` when the project marks none safe for production (say then whether it records that production has no smoke tests, with the source), and `unknown` when the tests cannot be run or their results cannot be read, such as the target cannot be reached: give the error. A test that did not run is never passed. Change nothing. Reads from `plan_rollback`: `target`, `last_good`, `open_questions`. Reply data: `tests` (list of (name, source, passed, output_tail)): each smoke test run; always present; `not_run` (list of (name, why)): tests not run; empty when every one ran; `exemption` (object (text, source) or null): where the project records that production has no smoke tests; null unless the result is none_recorded and the project records it; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+    "acceptance_checks": [
+     "Every test run is one the project marks safe for production, with its source",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tester",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash",
+       "test_run",
+       "web_fetch"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "plan_rollback"
+    ]
+   }
+  },
+  "verify_recovery #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "verify_recovery",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm from the target itself what runs now, then watch the signals by the recovery_rule of `plan_rollback` and compare each with its value before the incident. Keep the evidence: every reading with its source, query or link, and time. Report `recovered` when the last good release runs and every signal passed for the whole window, and smoke_test passed, or found none with the project's recorded exemption; `not_recovered` when another release runs, a signal failed, a smoke test failed, or smoke_test found none and the project records no exemption; `unknown` when what runs or a signal cannot be read: name each, with the error. A reading that failed is never a pass. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Reads from `plan_rollback`: `target`, `last_good`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `smoke_test`: `tests`, `not_run`, `exemption`, `open_questions`. Reply data: `live_after` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `readings` (list of (signal, value, before_incident, threshold, at, source, verdict: pass | fail)): every reading taken; always present; `recovered` (boolean): true only when live_after is the last good release and every signal passed for the whole window, and smoke_test passed, or found none with the project's recorded exemption; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+    "acceptance_checks": [
+     "live_after was read from the target after the rollback, or the result is unknown",
+     "Every reading has its source and time",
+     "recovered is true only when every signal passed",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "plan_rollback",
+     "smoke_test"
+    ]
+   }
+  },
+  "report #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "Report the run from the steps' results only, adding nothing they do not say. Say what ran on the target before and after, with the times read, the release returned to and the command run, as plan_rollback settled them, and how each finding of an earlier rollback that did not recover was answered. Every change the rollback could not undo goes in left, with who should act, and so does the fix of the release that was rolled back. A step that did not run, because the run went round it or was stopped, is reported as not done, with the reason its results give. Reads from `state_request`: `asked`, `open_questions`; from `find_last_good`: `target`, `live_now`, `last_good`, `cannot_undo`, `open_questions`; from `plan_rollback`: `last_good`, `command`, `addressed`, `open_questions`; from `run_rollback`: `ran`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `smoke_test`: `tests`, `not_run`, `open_questions`; from `diagnose`: `findings`, `open_questions`. Reply data: `done` (list of (item, evidence)): what the run did, each with the step result or link that shows it; always present; `not_done` (list of (item, why)): what was asked and not done, and every step that did not run; empty when nothing was left undone; `left` (list of (item, who)): every open question, unknown and follow-up, with who should act where the evidence names them; empty when nothing is left; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Run report' with the sections 'Done', 'Not done', 'Left'. Return `blocked` when something only the person can supply is missing. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every done item cites the result or link that shows it",
+     "Every open question of the steps read is in left or open_questions",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "find_last_good",
+     "plan_rollback",
+     "run_rollback",
+     "verify_recovery",
+     "smoke_test"
+    ]
+   }
+  },
+  "complete #1": {
+   "kind": "complete"
+  },
+  "state_request #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #1": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'state_request'."
+   }
+  },
+  "state_request #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-1",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "run_rollback #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_rollback-2",
+    "stage_id": "run_rollback",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Run the approved rollback' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #2": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'run_rollback'."
+   }
+  },
+  "find_last_good #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_last_good-1",
+    "stage_id": "find_last_good",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Find the last good release and the recorded rollback' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #3": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'find_last_good'."
+   }
+  },
+  "approve_rollback #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "approve_rollback",
+    "reason_code": "declined",
+    "message": "The run ended as 'declined'."
+   }
+  },
+  "recheck_live #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_live-2",
+    "stage_id": "recheck_live",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check that nothing changed since the plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "plan",
+      "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #4": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'recheck_live'."
+   }
+  },
+  "run_rollback #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_rollback-2",
+    "stage_id": "run_rollback",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Run the approved rollback' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "diagnose",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "The rollback did not bring the service back, or a smoke test failed. From what runs now, the deploy records of the target and the signals, find why, with the evidence for each finding, and say what a next rollback plan would have to change: an older release to return to, a step the recorded procedure lacks, or a cause the rollback cannot reach, such as a data change or an outside dependency. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Reads from `plan_rollback`: `target`, `last_good`, `cannot_undo`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `smoke_test`: `tests`, `not_run`, `open_questions`. Reply data: `findings` (list of (finding, evidence)): why the service has not recovered; always present; `live_now` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `next` (list of string): what a next rollback plan must change, or why a rollback cannot help; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when what runs on the target cannot be read.",
+    "acceptance_checks": [
+     "Every finding has its evidence",
+     "live_now was read in this step",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "grep",
+       "glob",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "plan_rollback",
+     "verify_recovery",
+     "smoke_test"
+    ]
+   }
+  },
+  "diagnose #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-2",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "plan",
+      "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "way_back",
+      "label": "Way back",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-3",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #5": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'diagnose'."
+   }
+  },
+  "run_rollback #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_rollback-2",
+    "stage_id": "run_rollback",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Run the approved rollback' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_live #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_live-2",
+    "stage_id": "recheck_live",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check that nothing changed since the plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_live #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_live-3",
+    "stage_id": "recheck_live",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check that nothing changed since the plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "smoke_test #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-smoke_test-2",
+    "stage_id": "smoke_test",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Run the smoke tests' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "smoke_test #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-smoke_test-3",
+    "stage_id": "smoke_test",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Run the smoke tests' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #6": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'smoke_test'."
+   }
+  },
+  "verify_recovery #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_recovery-2",
+    "stage_id": "verify_recovery",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify that the service recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "diagnose",
+      "label": "Diagnose",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "verify_recovery #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-verify_recovery-3",
+    "stage_id": "verify_recovery",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Verify that the service recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #7": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'verify_recovery'."
+   }
+  },
+  "find_last_good #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_last_good-1",
+    "stage_id": "find_last_good",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Find the last good release and the recorded rollback' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "plan_rollback #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan_rollback-1",
+    "stage_id": "plan_rollback",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Settle the rollback plan' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #8": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'plan_rollback'."
+   }
+  },
+  "recheck_live #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_live-2",
+    "stage_id": "recheck_live",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check that nothing changed since the plan' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "smoke_test #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-smoke_test-2",
+    "stage_id": "smoke_test",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Run the smoke tests' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-2",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #9": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'report'."
+   }
+  },
+  "state_request #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'State the request' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "state_request #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-state_request-2",
+    "stage_id": "state_request",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'State the request' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "smoke_test #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-smoke_test-3",
+    "stage_id": "smoke_test",
+    "kind": "escalation",
+    "reason_code": "needs_revision",
+    "question": "'Run the smoke tests' needs a decision (needs_revision). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "find_last_good #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_last_good-2",
+    "stage_id": "find_last_good",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Find the last good release and the recorded rollback' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_rollback #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_rollback-3",
+    "stage_id": "approve_rollback",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve the rollback' (deploy.rollback.production)?",
+    "question_fill": {
+     "fill": "Roll {plan_rollback.target} back to {plan_rollback.last_good_text} by running exactly: {plan_rollback.command} -- A rollback cannot undo: {plan_rollback.cannot_undo_text} -- The way back, if the rollback makes things worse, is: {plan_rollback.way_back} -- What runs now and the signals are in the result of 'Find the last good release and the recorded rollback'. Declining changes nothing."
+    },
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.rollback.production",
+    "expires": "never",
+    "binds": {
+     "name": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "plan_rollback #3": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "plan_rollback",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Settle the plan the person approves, from `find_last_good`. When `diagnose` has a result, this is a new plan after a rollback that did not bring the service back: answer each of its findings by choosing one of the candidates of find_last_good instead of last_good, and record how in addressed. The command is always the one find_last_good wrote for the release chosen, copied exactly; never change it, join commands or invent one. When no candidate answers a finding, return blocked. Write the short texts the approval shows, each within its cap: the release chosen as its tag, full commit and digest, and the changes a rollback cannot undo by name, or 'none'. Reads from `find_last_good`: `target`, `live_now`, `last_good`, `command`, `candidates`, `way_back`, `cannot_undo`, `signals`, `recovery_rule`, `policy_used`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`. Reply data: `target` (string, at most 80 characters): as find_last_good gave it; always present; `last_good` (object (tag, commit, digest)): the release chosen: last_good of find_last_good, or one of its candidates; always present; `last_good_text` (string, at most 200 characters): the release chosen, as its tag, full commit and digest, as the approval shows it; always present; `command` (string, at most 200 characters): the exact command find_last_good wrote for the release chosen; always present; `way_back` (string, at most 160 characters): the exact way back, from find_last_good; always present; `cannot_undo` (list): as find_last_good gave it; empty when there is none; `cannot_undo_text` (string, at most 100 characters): the changes of cannot_undo by name, or 'none', as the approval shows it; always present; `signals` (list): as find_last_good gave them; always present; `recovery_rule` (list): as find_last_good gave it; always present; `addressed` (list of (finding, how)): how each finding of diagnose is answered; empty when diagnose has not run; `policy_used` (list of (rule, value, source: default | project, citation)): each rule or threshold this step applied: the flow's default, or the project's recorded rule that replaces it, with where it is recorded; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when a finding of diagnose is answered by no release find_last_good gave, or needs a step outside the recorded procedure, or the target, the command or the way back is longer than its cap, which the approval could not show whole: say why. Return `failed` when find_last_good gave no release or command.",
+    "acceptance_checks": [
+     "command is exactly the one find_last_good wrote for the release chosen, and way_back is its way back",
+     "Every finding of diagnose is in addressed",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "find_last_good",
+     "diagnose"
+    ],
+    "output": {
+     "local": {
+      "target": {
+       "max_chars": 80
+      },
+      "last_good_text": {
+       "max_chars": 200
+      },
+      "command": {
+       "max_chars": 200
+      },
+      "way_back": {
+       "max_chars": 160
+      },
+      "cannot_undo_text": {
+       "max_chars": 100
+      }
+     }
+    },
+    "hash": {
+     "lock": "rollback_plan"
+    }
+   }
+  },
+  "diagnose #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-4",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "plan",
+      "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "way_back",
+      "label": "Way back",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-5",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "approve_way_back #1": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "approve-approve_way_back-3",
+    "stage_id": "approve_way_back",
+    "kind": "action_approval",
+    "reason_code": "human_approval_required",
+    "question": "Approve 'Approve taking the way back' (deploy.production)?",
+    "question_fill": {
+     "fill": "The rollback of {plan_rollback.target} to {plan_rollback.last_good_text} did not bring the service back. Return it to what ran before the rollback by running exactly: {plan_rollback.way_back} -- What is wrong is in the result of 'Find why the service has not recovered'. Declining changes nothing, and the run reports that the service has not recovered."
+    },
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "options": [
+     {
+      "id": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "decline",
+      "label": "Decline"
+     }
+    ],
+    "action_key": "deploy.production",
+    "expires": "never",
+    "binds": {
+     "name": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "run_way_back #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "run_way_back",
+    "role": "devops",
+    "recommended_tier": "balanced",
+    "brief": "Run exactly the way_back command of `plan_rollback`, as approved, on its target, and nothing else. Stop at the first error. Record each command run, its exit status and the end of its output. Reads from `plan_rollback`: `target`, `way_back`, `open_questions`. Reply data: `ran` (list of (command, exit_status, output_tail, at)): each command run, in order; always present; `finished_at` (string (time)): when the last command ended; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `blocked` when something only a person can give is missing, such as a sign-in, and say whether any command ran. Return `failed` when a command fails or reports an error.",
+    "acceptance_checks": [
+     "ran holds exactly the approved way back, on the approved target",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "devops",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 0,
+    "reads_stages": [
+     "plan_rollback"
+    ],
+    "hash": {
+     "match": "rollback_plan",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+   }
+  },
+  "check_way_back #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "check_way_back",
+    "role": "sre",
+    "recommended_tier": "balanced",
+    "brief": "Confirm from the target itself that what runs now is the live_now version of `find_last_good`, the one before the rollback, and read each signal of the recovery_rule of `plan_rollback`, with every reading's source and time. Report `returned` when what runs is that version; `not_returned` when another version runs; `unknown` when what runs cannot be read: give the error. A reading that failed is never returned. A command run here only reads: it is one the project records for reading status, history or health, and nothing that deploys, restarts, scales or writes runs from this step. Reads from `find_last_good`: `live_now`, `open_questions`; from `plan_rollback`: `target`, `way_back`, `recovery_rule`, `open_questions`; from `run_way_back`: `ran`, `finished_at`, `open_questions`. Reply data: `live_after` (object (version, commit, read_at, source)): what runs on the target, read live; always present; `readings` (list of (signal, value, threshold, at, source, verdict: pass | fail)): every reading; always present; `returned` (boolean): true when what runs is the version before the rollback; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: none. Return `failed` when a tool error stops the step.",
+    "acceptance_checks": [
+     "live_after was read from the target after the way back, or the result is unknown",
+     "Every reading has its source and time",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "sre",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read",
+       "bash"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "read_only": true,
+    "reads_stages": [
+     "find_last_good",
+     "plan_rollback",
+     "run_way_back"
+    ]
+   }
+  },
+  "report_not_recovered #1": {
+   "kind": "execute",
+   "body": {
+    "stage_id": "report_not_recovered",
+    "role": "tech_writer",
+    "recommended_tier": "balanced",
+    "brief": "The service has not recovered. Report what was tried (each rollback plan and what ran), why it did not recover, whether the way back ran and what runs now, and what a person must do now, from the steps' results only. A step that did not run is reported as not done. Reads from `state_request`: `asked`, `open_questions`; from `find_last_good`: `target`, `live_now`, `cannot_undo`, `open_questions`; from `plan_rollback`: `last_good`, `command`, `way_back`, `addressed`, `open_questions`; from `run_rollback`: `ran`, `open_questions`; from `verify_recovery`: `live_after`, `readings`, `recovered`, `open_questions`; from `diagnose`: `findings`, `next`, `open_questions`; from `run_way_back`: `ran`, `open_questions`; from `check_way_back`: `live_after`, `returned`, `open_questions`. Reply data: `recovered` (boolean): false; always present; `left` (list of (item, who)): what a person must do now; always present; `open_questions` (list of (question, reason)): those of every step read, plus your own; empty when there are none. Reply files: a document titled 'Service not recovered' with the sections 'What was tried', 'Why it has not recovered', 'What runs now', 'Left'. Return `failed` when no step result can be read.",
+    "acceptance_checks": [
+     "Every claim cites the step it comes from",
+     "The reply has status, summary, data and files, and data has every field this step lists, each of its stated type",
+     "Every open question of the steps it reads is in its own open_questions"
+    ],
+    "exact_calls": [
+     {
+      "type": "provider_turn",
+      "role": "tech_writer",
+      "tier": "balanced",
+      "allowed_tools": [
+       "read"
+      ]
+     }
+    ],
+    "max_retries": 2,
+    "reads_stages": [
+     "state_request",
+     "find_last_good",
+     "plan_rollback",
+     "run_rollback",
+     "verify_recovery",
+     "diagnose",
+     "run_way_back",
+     "check_way_back"
+    ]
+   }
+  },
+  "report_not_recovered #2": {
+   "kind": "escalate",
+   "body": {
+    "stage_id": "report_not_recovered",
+    "reason_code": "not_recovered",
+    "message": "The run ended as 'not_recovered'."
+   }
+  },
+  "run_way_back #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-run_way_back-4",
+    "stage_id": "run_way_back",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Run the approved way back' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "check",
+      "label": "Check",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #10": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'run_way_back'."
+   }
+  },
+  "plan_rollback #4": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan_rollback-3",
+    "stage_id": "plan_rollback",
+    "kind": "escalation",
+    "reason_code": "blocked",
+    "question": "'Settle the rollback plan' needs a decision (blocked). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "plan_rollback #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan_rollback-4",
+    "stage_id": "plan_rollback",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Settle the rollback plan' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-3",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "plan",
+      "label": "Plan",
+      "orchestrator": true
+     },
+     {
+      "id": "way_back",
+      "label": "Way back",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "diagnose #7": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-diagnose-4",
+    "stage_id": "diagnose",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Find why the service has not recovered' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_way_back #2": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_way_back-4",
+    "stage_id": "check_way_back",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check production after the way back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "person",
+      "label": "Person",
+      "orchestrator": true
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "check_way_back #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-check_way_back-5",
+    "stage_id": "check_way_back",
+    "kind": "escalation",
+    "reason_code": "asked_by_flow",
+    "question": "'Check production after the way back' needs a decision (asked_by_flow). What should happen next?",
+    "options": [
+     {
+      "id": "report",
+      "label": "Report"
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "halt #11": {
+   "kind": "halt",
+   "body": {
+    "code": "cancelled",
+    "message": "A person stopped the run at stage 'check_way_back'."
+   }
+  },
+  "find_last_good #5": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-find_last_good-2",
+    "stage_id": "find_last_good",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Find the last good release and the recorded rollback' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "plan_rollback #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-plan_rollback-2",
+    "stage_id": "plan_rollback",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Settle the rollback plan' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "recheck_live #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-recheck_live-3",
+    "stage_id": "recheck_live",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Check that nothing changed since the plan' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "smoke_test #6": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-smoke_test-3",
+    "stage_id": "smoke_test",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Run the smoke tests' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  },
+  "report #3": {
+   "kind": "await_human",
+   "body": {
+    "wait_id": "ask-report-3",
+    "stage_id": "report",
+    "kind": "escalation",
+    "reason_code": "stage_failed",
+    "question": "'Report what was done and what is left' needs a decision (stage_failed). What should happen next?",
+    "options": [
+     {
+      "id": "again",
+      "label": "Again",
+      "orchestrator": true
+     },
+     {
+      "id": "stop",
+      "label": "Stop"
+     }
+    ],
+    "expires": "never"
+   }
+  }
+ },
+ "receipts": {
+  "state_request succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "product_owner"
+  },
+  "find_last_good succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "plan_rollback succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "sre"
+  },
+  "recheck_live succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "same",
+   "executed_role": "sre"
+  },
+  "run_rollback succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "smoke_test succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "passed",
+   "executed_role": "tester"
+  },
+  "verify_recovery succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "recovered",
+   "executed_role": "sre"
+  },
+  "report succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "state_request failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "state_request blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "state_request failed #2": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "denied",
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "state_request needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "product_owner"
+  },
+  "find_last_good needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "find_last_good failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "plan_rollback needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "plan_rollback failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "recheck_live needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "same",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "recheck_live failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "same",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "run_rollback needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "state_request blocked #2": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "product_owner"
+  },
+  "find_last_good blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "recheck_live succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "changed",
+   "executed_role": "sre"
+  },
+  "run_rollback failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "smoke_test succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "failing",
+   "executed_role": "tester"
+  },
+  "verify_recovery succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "not_recovered",
+   "executed_role": "sre"
+  },
+  "diagnose succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "sre"
+  },
+  "run_rollback failed #2": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "denied",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "run_rollback blocked #1": {
+   "status": "blocked",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "recheck_live succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  },
+  "smoke_test succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "tester"
+  },
+  "verify_recovery succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  },
+  "run_rollback failed #3": {
+   "status": "failed",
+   "documents": [],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "action_outcome": "done",
+   "changed": false,
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "devops"
+  },
+  "smoke_test failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "passed",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "verify_recovery failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "recovered",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "sre"
+  },
+  "report failed #1": {
+   "status": "failed",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tech_writer"
+  },
+  "smoke_test needs_revision #1": {
+   "status": "needs_revision",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "tests_passed": false,
+   "lint_passed": false,
+   "review_approved": false,
+   "changed": false,
+   "result": "passed",
+   "acceptance": {
+    "criteria": 2,
+    "met": 1,
+    "unmet": 1,
+    "untested": 0
+   },
+   "executed_role": "tester"
+  },
+  "run_way_back succeeded #1": {
+   "status": "succeeded",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "check_way_back succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "returned",
+   "executed_role": "sre"
+  },
+  "report_not_recovered succeeded #1": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "executed_role": "tech_writer"
+  },
+  "run_way_back failed #1": {
+   "status": "failed",
+   "documents": [],
+   "action_outcome": "done",
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "devops"
+  },
+  "check_way_back succeeded #2": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "not_returned",
+   "executed_role": "sre"
+  },
+  "plan_rollback blocked #1": {
+   "status": "blocked",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "hashes": {
+    "rollback_plan": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "executed_role": "sre"
+  },
+  "check_way_back succeeded #3": {
+   "status": "succeeded",
+   "documents": [
+    {
+     "kind": "summary",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+     "byte_len": 1,
+     "summary": "stub"
+    }
+   ],
+   "result": "unknown",
+   "executed_role": "sre"
+  }
+ },
+ "runs": {
+  "v1, pass": [
+   "started as v1",
+   "state_request #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "state_request",
+       "stage_label": "state_request",
+       "waiting_for": "step",
+       "decision": "state_request #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "find_last_good",
+       "stage_label": "find_last_good",
+       "waiting_for": "step",
+       "decision": "find_last_good #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "plan_rollback",
+       "stage_label": "plan_rollback",
+       "waiting_for": "step",
+       "decision": "plan_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "approve_rollback",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_live #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "recheck_live",
+       "stage_label": "recheck_live",
+       "waiting_for": "step",
+       "decision": "recheck_live #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "run_rollback",
+       "stage_label": "run_rollback",
+       "waiting_for": "step",
+       "decision": "run_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "smoke_test",
+       "stage_label": "smoke_test",
+       "waiting_for": "step",
+       "decision": "smoke_test #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "verify_recovery",
+       "stage_label": "verify_recovery",
+       "waiting_for": "step",
+       "decision": "verify_recovery #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "emergency-rollback",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "state_request"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "state_request",
+       "to_stage": "state_request"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "find_last_good",
+       "from_stage": "state_request",
+       "to_stage": "find_last_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "plan_rollback",
+       "from_stage": "find_last_good",
+       "to_stage": "plan_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_rollback",
+       "from_stage": "plan_rollback",
+       "to_stage": "approve_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_rollback",
+       "action_key": "deploy.rollback.production",
+       "wait_id": "approve-approve_rollback-1"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_rollback",
+       "wait_id": "approve-approve_rollback-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_live",
+       "from_stage": "approve_rollback",
+       "to_stage": "recheck_live"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "run_rollback",
+       "from_stage": "recheck_live",
+       "to_stage": "run_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "run_rollback",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "smoke_test",
+       "from_stage": "run_rollback",
+       "to_stage": "smoke_test"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_recovery",
+       "from_stage": "smoke_test",
+       "to_stage": "verify_recovery"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_recovery",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v1, fail": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, blocked": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, denied": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, recover": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good needs_revision #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback needs_revision #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live needs_revision #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback needs_revision #1",
+   "run_rollback #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v2, pass": [
+   "started as v2",
+   "state_request #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "state_request",
+       "stage_label": "state_request",
+       "waiting_for": "step",
+       "decision": "state_request #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "find_last_good",
+       "stage_label": "find_last_good",
+       "waiting_for": "step",
+       "decision": "find_last_good #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "plan_rollback",
+       "stage_label": "plan_rollback",
+       "waiting_for": "step",
+       "decision": "plan_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "approve_rollback",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_live #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "recheck_live",
+       "stage_label": "recheck_live",
+       "waiting_for": "step",
+       "decision": "recheck_live #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "run_rollback",
+       "stage_label": "run_rollback",
+       "waiting_for": "step",
+       "decision": "run_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "smoke_test",
+       "stage_label": "smoke_test",
+       "waiting_for": "step",
+       "decision": "smoke_test #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "verify_recovery",
+       "stage_label": "verify_recovery",
+       "waiting_for": "step",
+       "decision": "verify_recovery #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "emergency-rollback",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "state_request"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "state_request",
+       "to_stage": "state_request"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "find_last_good",
+       "from_stage": "state_request",
+       "to_stage": "find_last_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "plan_rollback",
+       "from_stage": "find_last_good",
+       "to_stage": "plan_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_rollback",
+       "from_stage": "plan_rollback",
+       "to_stage": "approve_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_rollback",
+       "action_key": "deploy.rollback.production",
+       "wait_id": "approve-approve_rollback-1"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_rollback",
+       "wait_id": "approve-approve_rollback-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_live",
+       "from_stage": "approve_rollback",
+       "to_stage": "recheck_live"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "run_rollback",
+       "from_stage": "recheck_live",
+       "to_stage": "run_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "run_rollback",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "smoke_test",
+       "from_stage": "run_rollback",
+       "to_stage": "smoke_test"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_recovery",
+       "from_stage": "smoke_test",
+       "to_stage": "verify_recovery"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_recovery",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v2, fail": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v2, blocked": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v2, denied": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v2, recover": [
+   "started as v2",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good needs_revision #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback needs_revision #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live needs_revision #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback needs_revision #1",
+   "run_rollback #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, pass": [
+   "started as v3",
+   "state_request #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "state_request",
+       "stage_label": "state_request",
+       "waiting_for": "step",
+       "decision": "state_request #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "find_last_good",
+       "stage_label": "find_last_good",
+       "waiting_for": "step",
+       "decision": "find_last_good #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "plan_rollback",
+       "stage_label": "plan_rollback",
+       "waiting_for": "step",
+       "decision": "plan_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "approve_rollback",
+       "stage_label": "Waiting for you",
+       "waiting_for": "human",
+       "decision": "approve_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> approve",
+   "recheck_live #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "recheck_live",
+       "stage_label": "recheck_live",
+       "waiting_for": "step",
+       "decision": "recheck_live #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "run_rollback",
+       "stage_label": "run_rollback",
+       "waiting_for": "step",
+       "decision": "run_rollback #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "smoke_test",
+       "stage_label": "smoke_test",
+       "waiting_for": "step",
+       "decision": "smoke_test #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "verify_recovery",
+       "stage_label": "verify_recovery",
+       "waiting_for": "step",
+       "decision": "verify_recovery #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "elsa_instance_id": "<id 1>",
+       "workflow_id": "emergency-rollback",
+       "stage_id": "report",
+       "stage_label": "report",
+       "waiting_for": "step",
+       "decision": "report #1",
+       "round": 0,
+       "run_context": {
+        "device_id": "runner-device",
+        "thread_id": "runner-thread",
+        "origin": "chat"
+       }
+      }
+     ]
+    }
+   },
+   "  -> report succeeded #1",
+   "complete #1",
+   {
+    "bridge.active": {
+     "protocol_version": "v1",
+     "runs": []
+    }
+   },
+   {
+    "bridge.events": {
+     "flow_id": "emergency-rollback",
+     "flow_version": "1.1.0",
+     "protocol_version": "v1",
+     "events": [
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.started",
+       "stage_id": "state_request"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.context_bound",
+       "origin": "chat"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "state_request",
+       "to_stage": "state_request"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "find_last_good",
+       "from_stage": "state_request",
+       "to_stage": "find_last_good"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "plan_rollback",
+       "from_stage": "find_last_good",
+       "to_stage": "plan_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "approve_rollback",
+       "from_stage": "plan_rollback",
+       "to_stage": "approve_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.awaiting_human",
+       "stage_id": "approve_rollback",
+       "action_key": "deploy.rollback.production",
+       "wait_id": "approve-approve_rollback-1"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.resumed",
+       "stage_id": "approve_rollback",
+       "wait_id": "approve-approve_rollback-1",
+       "choice": "approve",
+       "answered_by": "user"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "recheck_live",
+       "from_stage": "approve_rollback",
+       "to_stage": "recheck_live"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "run_rollback",
+       "from_stage": "recheck_live",
+       "to_stage": "run_rollback"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "action.outcome",
+       "stage_id": "run_rollback",
+       "action_outcome": "done"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "smoke_test",
+       "from_stage": "run_rollback",
+       "to_stage": "smoke_test"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "verify_recovery",
+       "from_stage": "smoke_test",
+       "to_stage": "verify_recovery"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "stage.changed",
+       "stage_id": "report",
+       "from_stage": "verify_recovery",
+       "to_stage": "report"
+      },
+      {
+       "flow_id": "emergency-rollback",
+       "flow_version": "1.1.0",
+       "kind": "run.finished",
+       "stage_id": "report",
+       "outcome": "completed"
+      }
+     ],
+     "run_context": {
+      "device_id": "runner-device",
+      "thread_id": "runner-thread",
+      "origin": "chat"
+     }
+    }
+   },
+   "finished: complete"
+  ],
+  "v3, fail": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, blocked": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, recover": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good needs_revision #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback needs_revision #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live needs_revision #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback needs_revision #1",
+   "run_rollback #2",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the request names no production target": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the project records no rollback procedure": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good blocked #1",
+   "find_last_good #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the person declines the rollback": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v1, routing only: someone deployed since the plan": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #2",
+   "recheck_live #2",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the rollback command fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #1",
+   "run_rollback #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a smoke test fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the service has not recovered": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: a tool is refused while rolling back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #2",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the rollback needs a sign-in partway": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback blocked #1",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the way back fails": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: production is not back after the way back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: no older release answers the findings": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: what runs cannot be read before the rollback": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #3",
+   "recheck_live #3",
+   "  -> person",
+   "recheck_live #4",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: the smoke tests cannot be run": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #3",
+   "smoke_test #2",
+   "  -> person",
+   "smoke_test #3",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: recovery cannot be read": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #3",
+   "verify_recovery #2",
+   "  -> person",
+   "verify_recovery #3",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v1, routing only: production cannot be read after the way back": [
+   "started as v1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the request names no production target": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #3",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the project records no rollback procedure": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good blocked #1",
+   "find_last_good #2",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the person declines the rollback": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: someone deployed since the plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #2",
+   "recheck_live #2",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the rollback command fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #1",
+   "run_rollback #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a smoke test fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the service has not recovered": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a tool is refused while rolling back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #2",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the rollback needs a sign-in partway": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback blocked #1",
+   "run_rollback #4",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the way back fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production is not back after the way back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: no older release answers the findings": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: what runs cannot be read before the rollback": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #3",
+   "recheck_live #3",
+   "  -> person",
+   "recheck_live #4",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the smoke tests cannot be run": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #3",
+   "smoke_test #2",
+   "  -> person",
+   "smoke_test #3",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: recovery cannot be read": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #3",
+   "verify_recovery #2",
+   "  -> person",
+   "verify_recovery #3",
+   "  -> stop",
+   "halt #7",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production cannot be read after the way back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, state_request fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, find_last_good fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #3",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, plan_rollback fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #2",
+   "  -> stop",
+   "halt #8",
+   "finished: halt:cancelled"
+  ],
+  "v3, recheck_live fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #5",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, run_rollback fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #3",
+   "run_rollback #3",
+   "  -> stop",
+   "halt #2",
+   "finished: halt:cancelled"
+  ],
+  "v3, smoke_test fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test failed #1",
+   "smoke_test #4",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, verify_recovery fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "verify_recovery #1",
+   "  -> verify_recovery failed #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, report fails": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ],
+  "v3, pass, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, fail, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #4",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, blocked, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request blocked #1",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, denied, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #2",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, recover, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good needs_revision #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback needs_revision #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, recover, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request needs_revision #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good needs_revision #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback needs_revision #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live needs_revision #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback needs_revision #1",
+   "run_rollback #2",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test needs_revision #1",
+   "smoke_test #5",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the request names no production target, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #3",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request blocked #2",
+   "state_request #5",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the project records no rollback procedure, find_last_good answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good blocked #1",
+   "find_last_good #2",
+   "  -> again",
+   "find_last_good #1",
+   "  -> find_last_good blocked #1",
+   "find_last_good #4",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the person declines the rollback, approve_rollback answered approve": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: someone deployed since the plan, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: someone deployed since the plan, recheck_live answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #2",
+   "recheck_live #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the rollback command fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rollback command fails, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #1",
+   "run_rollback #3",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: a smoke test fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a smoke test fails, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #4",
+   "  -> person",
+   "diagnose #5",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: a smoke test fails, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: a smoke test fails, diagnose (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #2",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: the service has not recovered, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the service has not recovered, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #4",
+   "  -> person",
+   "diagnose #5",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the service has not recovered, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: the service has not recovered, diagnose (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: a tool is refused while rolling back, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: a tool is refused while rolling back, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #2",
+   "run_rollback #4",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the rollback needs a sign-in partway, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the rollback needs a sign-in partway, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback blocked #1",
+   "run_rollback #4",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the way back fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the way back fails, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #4",
+   "  -> person",
+   "diagnose #5",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the way back fails, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back failed #1",
+   "run_way_back #2",
+   "  -> stop",
+   "halt #10",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: the way back fails, diagnose (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: production is not back after the way back, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: production is not back after the way back, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #4",
+   "  -> person",
+   "diagnose #5",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production is not back after the way back, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #2",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: production is not back after the way back, diagnose (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: no older release answers the findings, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: no older release answers the findings, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback blocked #1",
+   "plan_rollback #4",
+   "  -> person",
+   "plan_rollback #5",
+   "  -> stop",
+   "halt #8",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: no older release answers the findings, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #1",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: no older release answers the findings, diagnose (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, routing only: what runs cannot be read before the rollback, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: what runs cannot be read before the rollback, recheck_live answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #3",
+   "recheck_live #3",
+   "  -> again",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: the smoke tests cannot be run, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: the smoke tests cannot be run, smoke_test answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #3",
+   "smoke_test #2",
+   "  -> again",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: recovery cannot be read, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: recovery cannot be read, verify_recovery answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #3",
+   "verify_recovery #2",
+   "  -> again",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, routing only: recovery cannot be read, verify_recovery answered diagnose": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #3",
+   "verify_recovery #2",
+   "  -> diagnose",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #6",
+   "  -> person",
+   "diagnose #7",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production cannot be read after the way back, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, routing only: production cannot be read after the way back, diagnose answered plan": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> plan",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #3",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #3",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #4",
+   "  -> person",
+   "diagnose #5",
+   "  -> stop",
+   "halt #5",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production cannot be read after the way back, diagnose answered way_back": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> way_back",
+   "approve_way_back #1",
+   "  -> approve",
+   "run_way_back #1",
+   "  -> run_way_back succeeded #1",
+   "check_way_back #1",
+   "  -> check_way_back succeeded #3",
+   "check_way_back #2",
+   "  -> person",
+   "check_way_back #3",
+   "  -> stop",
+   "halt #11",
+   "finished: halt:cancelled"
+  ],
+  "v3, routing only: production cannot be read after the way back, diagnose (time 2) answered report": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #2",
+   "diagnose #1",
+   "  -> diagnose succeeded #1",
+   "diagnose #2",
+   "  -> person",
+   "diagnose #3",
+   "  -> report",
+   "report_not_recovered #1",
+   "  -> report_not_recovered succeeded #1",
+   "report_not_recovered #2",
+   "finished: escalate:not_recovered"
+  ],
+  "v3, state_request fails, state_request answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #2",
+   "  -> again",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #1",
+   "  -> state_request failed #1",
+   "state_request #4",
+   "  -> stop",
+   "halt #1",
+   "finished: halt:cancelled"
+  ],
+  "v3, find_last_good fails, find_last_good answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #3",
+   "  -> again",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #1",
+   "  -> find_last_good failed #1",
+   "find_last_good #5",
+   "  -> stop",
+   "halt #3",
+   "finished: halt:cancelled"
+  ],
+  "v3, plan_rollback fails, plan_rollback answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #2",
+   "  -> again",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #1",
+   "  -> plan_rollback failed #1",
+   "plan_rollback #6",
+   "  -> stop",
+   "halt #8",
+   "finished: halt:cancelled"
+  ],
+  "v3, recheck_live fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, recheck_live fails, recheck_live answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #5",
+   "  -> again",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #1",
+   "  -> recheck_live failed #1",
+   "recheck_live #6",
+   "  -> stop",
+   "halt #4",
+   "finished: halt:cancelled"
+  ],
+  "v3, run_rollback fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, run_rollback fails, run_rollback answered check": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback failed #3",
+   "run_rollback #3",
+   "  -> check",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report succeeded #1",
+   "complete #1",
+   "finished: complete"
+  ],
+  "v3, smoke_test fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, smoke_test fails, smoke_test answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test failed #1",
+   "smoke_test #4",
+   "  -> again",
+   "smoke_test #1",
+   "  -> smoke_test failed #1",
+   "smoke_test #6",
+   "  -> stop",
+   "halt #6",
+   "finished: halt:cancelled"
+  ],
+  "v3, verify_recovery fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, report fails, approve_rollback answered decline": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> decline",
+   "approve_rollback #2",
+   "finished: escalate:declined"
+  ],
+  "v3, report fails, report answered again": [
+   "started as v3",
+   "state_request #1",
+   "  -> state_request succeeded #1",
+   "find_last_good #1",
+   "  -> find_last_good succeeded #1",
+   "plan_rollback #1",
+   "  -> plan_rollback succeeded #1",
+   "approve_rollback #1",
+   "  -> approve",
+   "recheck_live #1",
+   "  -> recheck_live succeeded #1",
+   "run_rollback #1",
+   "  -> run_rollback succeeded #1",
+   "smoke_test #1",
+   "  -> smoke_test succeeded #1",
+   "verify_recovery #1",
+   "  -> verify_recovery succeeded #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #2",
+   "  -> again",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #1",
+   "  -> report failed #1",
+   "report #3",
+   "  -> stop",
+   "halt #9",
+   "finished: halt:cancelled"
+  ]
+ }
+}
