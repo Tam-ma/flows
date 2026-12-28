@@ -246,8 +246,8 @@ class Compared(unittest.TestCase):
 
 class Named(unittest.TestCase):
     def test_a_name_with_other_signs_is_said_escaped(self):
-        self.assertEqual(ll.named(["ask@1.0.0", "prompt dev/_system", "a\n::notice::b", "\u202ec"]),
-                         r"ask@1.0.0, prompt dev/_system, 'a\n::notice::b', '\u202ec'")
+        self.assertEqual(ll.named(["ask@1.0.0", "prompt dev/_system", "a\n::notice::b", "\u202ec", "##[group]d"]),
+                         r"ask@1.0.0, prompt dev/_system, a\u{a}\u{3a}\u{3a}notice\u{3a}\u{3a}b, \u{202e}c, \u{23}\u{23}\u{5b}group\u{5d}d")
 
 
 class Repo(unittest.TestCase):
@@ -381,8 +381,8 @@ class Repo(unittest.TestCase):
     def test_a_name_cannot_write_a_line_of_its_own(self):
         code, out = self.run_it(self.change({"prompts/ops/a\n::notice::fine\n.md": b"x", "tools/b\nWhat can be started stays the same.py": b"x"}))
         self.assertEqual((code, len(out.splitlines())), (1, 2), out)
-        self.assertIn(r"ops/a\n::notice::fine\n", out)
-        self.assertIn(r"tools/b\nWhat can be", out)
+        self.assertIn(r"ops/a\u{a}\u{3a}\u{3a}notice\u{3a}\u{3a}fine\u{a}", out)
+        self.assertIn(r"tools/b\u{a}What can be", out)
 
     def run_it(self, head):
         out = subprocess.run([sys.executable, str(ROOT / "tools/live_list.py"), "--repo", str(self.repo), "--base", self.base, "--head", head],

@@ -47,8 +47,9 @@ START = ("deploy", "live_list", "record_deploys", "public_address", "lite_live")
 
 
 def named(names: list[str]) -> str:
-    """The names in one line. They come from the pull request: one with other signs, like a new line, is said escaped."""
-    return ", ".join(n if re.fullmatch(r"[A-Za-z0-9_./@ -]+", n) else ascii(n) for n in names)
+    """The names in one line. They come from the pull request, so every sign but these few is said as its number: none can
+    start a line or be an order to the log."""
+    return ", ".join(re.sub(r"[^A-Za-z0-9_./@ -]", lambda m: f"\\u{{{ord(m[0]):x}}}", n) for n in names)
 
 
 class Refused(Exception):
