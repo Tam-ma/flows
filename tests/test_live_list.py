@@ -281,6 +281,12 @@ class Repo(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
 
+    def commit_index(self):
+        """What is in the index, and prompts/ as it is on the disk."""
+        self.git("add", "prompts")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
     def commit(self):
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", "x")
@@ -357,8 +363,19 @@ class Repo(unittest.TestCase):
                 self.assertEqual([s[len(said):] for s in out.splitlines() if s.startswith("Prompts")], [names] if names else [], out)
                 self.assertEqual(ll.REFUSED in out, code == 1, out)
                 self.assertNotIn(CONTENT, out)
+        self.git("checkout", "-q", "-B", "pr", self.base)
+        self.write(one)
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},docs/elsewhere")  # a submodule nobody has here
+        code, out = self.run_it(self.commit_index())
+        self.assertEqual((code, out.splitlines()[0]), (1, said + "ops/look"), out)
         code, out = self.run_it("0" * 40)
         self.assertIn("Which prompts changed can't be told.", out)
+
+    def test_a_name_cannot_write_a_line_of_its_own(self):
+        code, out = self.run_it(self.change({"prompts/ops/a\n::notice::fine\n.md": b"x", "tools/b\nWhat can be started stays the same.py": b"x"}))
+        self.assertEqual((code, len(out.splitlines())), (1, 2), out)
+        self.assertIn(r"ops/a\n::notice::fine\n", out)
+        self.assertIn(r"tools/b\nWhat can be", out)
 
     def run_it(self, head):
         out = subprocess.run([sys.executable, str(ROOT / "tools/live_list.py"), "--repo", str(self.repo), "--base", self.base, "--head", head],
@@ -904,8 +921,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(code.split("permissions:", 1)[1].split("concurrency:")[0].split(), ["contents:", "read"])
         self.assertEqual(code.count("permissions:"), 1)
         for line in ("types: [opened, synchronize, reopened, ready_for_review]", "fetch-depth: 0", "fetch-tags: true",
+                     "NUMBER: ${{ github.event.pull_request.number }}",
                      "HEAD: ${{ github.event.pull_request.head.sha }}", 'python3 tools/live_list.py --base HEAD --head "$HEAD"'):
             self.assertIn(line, code)
+        self.assertEqual(code.split("run: |", 1)[1].split("\n")[1].strip(), 'git fetch --quiet --no-tags origin "refs/pull/$NUMBER/head"')
         self.assertNotIn("secrets.", code)
         self.assertNotIn("write", code)
         self.assertEqual(code.count("ref: main"), 1)

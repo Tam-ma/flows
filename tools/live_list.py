@@ -46,11 +46,16 @@ GUARDED = {"flows.json", "keys.json", "engine-features.json"}
 START = ("deploy", "live_list", "record_deploys", "public_address", "lite_live")  # what the two workflows run
 
 
+def named(names: list[str]) -> str:
+    """The names in one line. They come from the pull request: one with other signs, like a new line, is said escaped."""
+    return ", ".join(n if re.fullmatch(r"[A-Za-z0-9_./@ -]+", n) else ascii(n) for n in names)
+
+
 class Refused(Exception):
     """`names`: what changed, for people. `lists` and `files`: the fingerprints of the two kinds of difference."""
 
     def __init__(self, names: list[str], lists: str | None = None, files: str | None = None):
-        super().__init__(f"{REFUSED}: {', '.join(names)}")
+        super().__init__(f"{REFUSED}: {named(names)}")
         self.names, self.lists, self.files = names, lists, files
 
 
@@ -317,11 +322,12 @@ def check(root: Path, base: str, head: str) -> dict:
 
 
 def changed_prompts(root: Path, base: str, head: str) -> list[str]:
-    """The files in prompts/ that are new, changed or gone, by their path without the ending. From the files alone, so
-    it also says them when a list can't be built."""
-    a, b = ({p: d for p, d in t.items() if p.startswith("prompts/")}
-            for t in (commit_tree(root, base), commit_tree(root, merged(root, base, head))))
-    return sorted(p[len("prompts/"):].removesuffix(".md") for p in a.keys() | b.keys() if a.get(p) != b.get(p))
+    """The files in prompts/ that are new, changed or gone, by their path without the ending. Git tells it, so it is also
+    said when a list can't be built or another file can't be read."""
+    r = run_git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-only", base, merged(root, base, head), "--", "prompts/",
+                capture_output=True, check=True)
+    paths = r.stdout.decode("utf-8", "backslashreplace").split("\0")
+    return sorted(p.removeprefix("prompts/").removesuffix(".md") for p in paths if p)
 
 
 # --- a deploy -----------------------------------------------------------------------
@@ -358,7 +364,7 @@ def say_prompts(root: Path, base: str, head: str) -> None:
         print("Which prompts changed can't be told.")
         return
     if found:
-        print(f"Prompts that are new, changed or gone, also for a flow that is built into a product: {', '.join(found)}")
+        print(f"Prompts that are new, changed or gone, also for a flow that is built into a product: {named(found)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -385,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     print("What can be started stays the same, or is less by whole flows." if not found["lists"] and not found["files"]
           else "There is a record for exactly this change.")
     if found["waiting"]:
-        print(f"New, above the active version, and not for new runs: {', '.join(found['waiting'])}")
+        print(f"New, above the active version, and not for new runs: {named(found['waiting'])}")
     return 0
 
 
