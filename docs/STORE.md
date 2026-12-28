@@ -190,8 +190,11 @@ every version of it is named as off; a workflow, pack version or flag that is mi
 pack versions count too. For `brain` and `lite`, a version above the active one is allowed and named. `tools/live_list.py`
 says how it compares.
 
-- **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs from `main` and only reads the
-  pull request. It also refuses a change of what compares, builds or deploys the list, non-Python files and subfolders
+- **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs `main`'s tools and only reads
+  the pull request. The workflow file itself is the pull request's, so a change of it is named there and every reviewer
+  reads it; the deploy compares again by itself. It names each prompt that is new, changed or gone, also one that no flow
+  file names: a flow built into a product may use it, and this repository can't tell. That alone refuses nothing. It also
+  refuses a change of what compares, builds or deploys the list, non-Python files and subfolders
   under `tools/`, and any new file in `tools/`, because Python looks there before its own library: such a file could take
   the place of a library's module. Only an edit of an existing plain Python file in `tools/` that none of them uses passes.
 - **A deploy:** `tools/deploy.py` reads the live index of all three stores before its first write. It builds each one
