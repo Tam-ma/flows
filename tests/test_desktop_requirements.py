@@ -63,10 +63,10 @@ class TheVersion(unittest.TestCase):
 
 
 class WhatTheIndexSays(unittest.TestCase):
-    """How it is switched on, and the ways back."""
+    """How 1.1.0 is switched on, and the ways back. 1.1.1 is left out, but where a test puts it in."""
 
     def index(self, engine="25", **files):
-        tree = work_tree(ROOT)
+        tree = {p: d for p, d in work_tree(ROOT).items() if p != path("1.1.1")}
         registry = json.loads(tree[ft.REGISTRY])
         registry["targets"]["brain"]["engine"] = engine
         flows, _, held = dp.build_flows({**tree, ft.REGISTRY: json.dumps(registry).encode(), **files}, ("brain",), "brain")
@@ -85,11 +85,25 @@ class WhatTheIndexSays(unittest.TestCase):
         self.assertEqual(dp.choose(entry, {"engine": "25"}), "1.0.0")
 
     def test_a_newer_version_with_the_old_content_takes_it_back_out(self):
-        back = doc("1.0.0")
-        back["customProperties"]["tamma:flowVersion"] = "1.1.1"
-        entry, held = self.index(**{path("1.1.1"): json.dumps(back).encode()})
+        entry, held = self.index(**{path("1.1.1"): (ROOT / path("1.1.1")).read_bytes()})
         self.assertEqual((entry["active"], held), ("1.1.1", []))
         self.assertEqual([dp.choose(entry, {"engine": e}) for e in ("24", "25")], ["1.1.1", "1.1.1"])
+
+
+class TheWayBack(unittest.TestCase):
+    def test_1_1_1_is_1_0_0_but_for_its_version(self):
+        old, back = doc("1.0.0"), doc("1.1.1")
+        self.assertEqual((back.pop("version"), back["customProperties"].pop("tamma:flowVersion"),
+                          back["customProperties"].pop("tamma:rollbackOf")), (3, "1.1.1", "1.0.0"))
+        old.pop("version")
+        old["customProperties"].pop("tamma:flowVersion")
+        self.assertEqual(old, back)
+
+    def test_its_runs_are_those_of_1_0_0(self):
+        def recorded(version):
+            return (ROOT / f"expected/brain/{FLOW}/{version}.json").read_text("utf-8")
+        self.assertIn('"flow_version": "1.1.1"', recorded("1.1.1"))
+        self.assertEqual(recorded("1.0.0").replace('"flow_version": "1.0.0"', '"flow_version": "1.1.1"'), recorded("1.1.1"))
 
 
 RECORDED = ROOT / f"expected/brain/{FLOW}/1.1.0.json"
