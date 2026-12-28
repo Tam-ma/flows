@@ -493,6 +493,13 @@ class Result(unittest.TestCase):
         self.assertEqual(brain(vote)[0], ["result: vote: has no acceptance_checks (what counts as done)"])
         self.assertEqual(brain(gate("ok", "doc.accept.plan"), bk("pr", "forge.pr.create")), ([], []))
 
+    def test_lite_triage_is_checked_by_its_typed_receipt(self):
+        def found(wid):
+            return rule(s.findings("lite", {"workflows": [{"workflow_id": wid, "title": "Triage", "stages": [
+                lstage("decide", docs=())]}]}, MATRIX)[0], "result")
+        self.assertEqual(found("lite-triage"), [])
+        self.assertEqual(len(found("lite-triage-2")), 1)
+
     def test_review_7_a_lite_stage_names_a_checked_product_or_fails(self):
         fail, warn = lite(lstage("plan"), lstage("think", checks=["done"], docs=()))
         self.assertEqual(fail, ["result: w/think: its acceptance_checks say nothing: one word, or the step's title again",
@@ -1714,6 +1721,12 @@ class Reach(unittest.TestCase):
             lstage("check", template="Check what draft_diagram drew.")]}]}
         self.assertEqual(rule(s.findings("lite", wf, MATRIX)[0], "reach"),
                          ["reach: playbook 1, stage 2: its template names stage 1, whose requires.documents is empty"])
+        # Declared in its reads_stages, the stage's output reaches it without a document; another stage's does not.
+        check = wf["workflows"][0]["stages"][1]
+        check["reads_stages"] = ["draft_diagram"]
+        self.assertEqual(rule(s.findings("lite", wf, MATRIX)[0], "reach"), [])
+        check["reads_stages"] = ["other"]
+        self.assertEqual(len(rule(s.findings("lite", wf, MATRIX)[0], "reach")), 1)
 
 
 class ReadTools(unittest.TestCase):

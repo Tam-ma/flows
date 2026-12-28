@@ -372,7 +372,8 @@ def lite_reach_findings(workflow: dict, k: int) -> list[str]:
     for i, st in enumerate(stages):
         where, text = f"playbook {k + 1}, {at(i)}", st.get("template")
         for j in sorted(before[i]):
-            if names_stage(text, stages[j].get("stage_id")) and not produces(stages[j]):
+            if (names_stage(text, stages[j].get("stage_id")) and not produces(stages[j])
+                    and stages[j].get("stage_id") not in (st.get("reads_stages") or [])):
                 out.append(f"reach: {where}: its template names {at(j)}, whose requires.documents is empty")
         made = set().union(set(), *(produces(stages[j]) for j in before[i]))
         kinds = (DOCUMENT_KIND[d.lower()] for c in ask_clauses(text or "") for m in READS_DOCUMENT.finditer(c)
@@ -1832,6 +1833,11 @@ def lite_actions(stage: dict) -> set[str]:
             if isinstance(c, dict) and c.get("type") == "git_action" and c.get("action_key") in LITE_GIT}
 
 
+# Lite playbooks whose gateway takes a receipt of status, the typed triage decision and the role alone and refuses one
+# with documents, notes or actions (tamma-brain, triage.rs check_step_receipt): that decision is what it checks.
+TYPED_RECEIPTS = frozenset({"lite-triage"})
+
+
 def lite_produces(stage: dict) -> bool:
     req = stage.get("requires") if isinstance(stage.get("requires"), dict) else {}
     if req.get("documents") or req.get("tests_pass") or req.get("lint_pass"):
@@ -1868,7 +1874,7 @@ def lite_findings(doc: dict, m: Matrix) -> tuple[list[str], list[str]]:
                 if prod(key, m) and (why := failure_route(st, ids, i)):
                     out.append(f"failure: {sid}: {why}")
             out += check_findings(st, sid)
-            if not lite_produces(st):
+            if wid not in TYPED_RECEIPTS and not lite_produces(st):
                 out.append(f"result: {sid}: names no product the engine checks (requires.documents, tests_pass, "
                            "lint_pass, a verify gate, spawned children or a changing git action)")
             turns = [c for c in st.get("exact_calls") or [] if isinstance(c, dict) and c.get("type") == "provider_turn"]
