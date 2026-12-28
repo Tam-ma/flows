@@ -244,6 +244,12 @@ class Compared(unittest.TestCase):
         self.assertIn("reference", ll.startable("lite", {"reference": e_above}, {}, t_above))
 
 
+class Named(unittest.TestCase):
+    def test_a_name_with_other_signs_is_said_escaped(self):
+        self.assertEqual(ll.named(["ask@1.0.0", "prompt dev/_system", "a\n::notice::b", "\u202ec"]),
+                         r"ask@1.0.0, prompt dev/_system, 'a\n::notice::b', '\u202ec'")
+
+
 class Repo(unittest.TestCase):
     """The two uses on a small repository: a pull request, and a deploy into local folders."""
 
@@ -371,6 +377,7 @@ class Repo(unittest.TestCase):
         code, out = self.run_it("0" * 40)
         self.assertIn("Which prompts changed can't be told.", out)
 
+    @unittest.skipIf(os.name == "nt", "Windows has no such file names")
     def test_a_name_cannot_write_a_line_of_its_own(self):
         code, out = self.run_it(self.change({"prompts/ops/a\n::notice::fine\n.md": b"x", "tools/b\nWhat can be started stays the same.py": b"x"}))
         self.assertEqual((code, len(out.splitlines())), (1, 2), out)
