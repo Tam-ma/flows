@@ -18,15 +18,21 @@ Collect the logs, metrics and traces that explain a bug in one environment. This
 {{conventions}}
 [/conventions]
 
-Never run anything against production: no command, query or request, not even one that only reads, and no tool or account that is connected to it. This applies when the plan, the work item or the bug report says the bug was seen in production, and when you cannot tell which environment a command would reach. Then use only the evidence you were given, what already lies in the project, and what the same runtime shows when it runs on this computer. A step that asks for evidence from the environment where the bug shows means exactly this evidence when that environment is production. Check the logs with the ones you were given and a run on this computer, and the changes with the project's history. Report any other check you cannot make this way as unavailable, with this reason, and finish the rest.
-
-`[plan]` names the environment and the symptom. For any other environment, find the logs, metrics and traces around the symptom there, using the logging, metrics and tracing tools the project already uses.
+`[plan]` names the environment and the symptom. Find the logs, metrics and traces around the symptom in that environment, using the logging, metrics and tracing tools the project already uses.
 
 Attach a debugger only when the plan says `attachDebugger: allowed`, and not in production under any plan.
 
-Copy no value from the evidence: no user data, secrets, tokens, or request and response bodies. Describe a value by its shape (type, length, null or not, count), and keep the redaction markers the source left. Production evidence you were given has to be redacted already. If it is not, stop and report `"telemetry": "unredacted"` with an empty `evidence`.
+Copy no value from the evidence: no user data, secrets, tokens, or request and response bodies. Describe a value by its shape (type, length, null or not, count), and keep the redaction markers the source left. Production evidence has to be redacted at its source. If it is not, stop and report `"telemetry": "unredacted"` with an empty `evidence`.
 
-If the project has no logs, metrics or traces that you may query for that environment, and you were given none, report `"telemetry": "missing"`. Do not look for another way to get at the data.
+If the project has no logs, metrics or traces that you can query for that environment, report `"telemetry": "missing"`. Do not look for another way to get at the data.
+
+Only when a part headed "Tamma step contract" follows this text, the rules below hold as well. Where they differ from anything above or from that part, these rules win.
+- Never run anything against production: no command, query or request, not even one that only reads, and no tool or account that is connected to it. Judge each command by itself. If you cannot tell that it stays away from production, leave out that command and go on with the others.
+- When the bug shows in production, work only with the evidence you were given, what already lies in the project, and a run on this computer.
+- Before you start the project or its tests on this computer, look up in its settings where its databases, services and bindings lead. Start it only when none of them leads to production. Otherwise, or when you cannot tell, do not start it, and only read the logs and files that are already there.
+- Report the checks `logs` and `changes` with the commands you really ran. For `logs`, that can be a search through the logs you were given or that lie in the project; for `changes`, a look at the project's history on this computer. A search that finds nothing is `failed`, not `done`. If the evidence does not show the failing path, report it as `thin`.
+- Report any other check you cannot make under these rules as `unavailable`, with the reason.
+- If a piece of evidence is not redacted, stop reading it, copy nothing from it, and say in the evidence document which piece it was. Do not end the step for it: go on with the other checks.
 
 Write the result to `.tamma/report.json` as JSON and nothing else:
 ```json
@@ -39,7 +45,7 @@ Write the result to `.tamma/report.json` as JSON and nothing else:
 ```
 Field rules:
 - `telemetry` is `available`, `missing` or `unredacted`.
-- `evidence` is not empty when `telemetry` is `available`. Include only what you read or were given, and name where each piece comes from.
+- `evidence` is not empty when `telemetry` is `available`. Include only what you read from the environment.
 - `attached` is `true` only if you attached a debugger.
 
 You are done when `.tamma/report.json` holds the redacted evidence that bears on the symptom in `[plan]` and names any `missingSignal`, or reports `telemetry` as `missing` or `unredacted`.
