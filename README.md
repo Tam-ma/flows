@@ -39,9 +39,11 @@ pull request or printed in a CI log here is public too: no secrets, tenant data 
    `<folder>/<id>@<version>: <what changes>`. The first paragraph of the body is the changelog note; a
    Lite playbook also carries its own `changelog`. A `flow/*` branch changes only flow versions, their
    expected results in `expected/brain/`, the new versions' lines in `engine-needs.json`, the `known-findings.json` entries of the Brain versions they replace (taken out, nothing else) and the `procedure-steps.json` entries of the new Brain versions (added, nothing else: a `by_procedure` mark still needs its key switched on in `procedures.json`, which a flow branch can't change); CI refuses anything else there, and `check.py --branch <name>` does
-   locally. The flow editor has a model review the change before it opens the pull request, puts the result in the
-   body, and merges for the person once every check is green. Without the editor: one review by someone (or a
-   model) other than the author.
+   locally. The flow editor has a model review the change before the pull request opens, puts the result in the body,
+   and merges once every check is green. That review does not replace the three reviews of
+   [AGENTS.md](AGENTS.md): before any merge, with or without the editor, all three exist for the exact
+   commit and none has an open serious finding. Until the editor waits for them, the pull request is opened
+   and merged without it.
 5. Merge, always with a merge commit, never by rebasing: the check counts each first-parent state of `main` as "was live".
    CI deploys it to the target's store; there is no other step here.
 
