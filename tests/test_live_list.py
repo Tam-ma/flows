@@ -244,6 +244,12 @@ class Compared(unittest.TestCase):
         self.assertIn("reference", ll.startable("lite", {"reference": e_above}, {}, t_above))
 
 
+class Named(unittest.TestCase):
+    def test_a_name_with_other_signs_is_said_escaped(self):
+        self.assertEqual(ll.named(["ask@1.0.0", "prompt dev/_system", "a\n::notice::b", "\u202ec", "##[group]d"]),
+                         r"ask@1.0.0, prompt dev/_system, a\u{a}\u{3a}\u{3a}notice\u{3a}\u{3a}b, \u{202e}c, \u{23}\u{23}\u{5b}group\u{5d}d")
+
+
 class Repo(unittest.TestCase):
     """The two uses on a small repository: a pull request, and a deploy into local folders."""
 
@@ -280,6 +286,12 @@ class Repo(unittest.TestCase):
                 continue
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
+
+    def commit_index(self):
+        """What is in the index, and prompts/ as it is on the disk."""
+        self.git("add", "prompts")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
 
     def commit(self):
         self.git("add", "-A")
@@ -335,6 +347,47 @@ class Repo(unittest.TestCase):
     def test_a_version_above_the_active_one_is_named_and_passes(self):
         head = self.change({"brain/ask/1.1.0.json": brain("ask", "1.1.0", engine=99)})
         self.assertEqual(ll.check(self.repo, self.base, head)["waiting"], ["ask@1.1.0"])
+
+    def test_every_prompt_that_changes_is_said_also_one_that_no_flow_names(self):
+        """A flow built into a product can use it, and nothing here can tell. Saying it refuses nothing."""
+        def prompt(version, text):
+            return f"---\nversion: {version}\n---\n{text}\n".encode()
+        self.write({"prompts/ops/_system.md": prompt(1, "x"), "prompts/ops/look.md": prompt(1, "x"), "prompts/ops/old.md": prompt(1, "x")})
+        self.base = self.commit()
+        said = "Prompts that are new, changed or gone, also for a flow that is built into a product: "
+        one = {"prompts/ops/look.md": prompt(2, CONTENT)}
+        for files, code, names in (
+                (one, 0, "ops/look"),
+                ({"prompts/ops/new.md": prompt(1, CONTENT), "prompts/ops/old.md": None, "prompts/ops/_system.md": prompt(2, CONTENT)}, 0,
+                 "ops/_system, ops/new, ops/old"),
+                ({**self.ON, **one}, 1, "ops/look"),
+                ({"enabled.json": b"{", **one}, 1, "ops/look"),  # no list can be built
+                ({"docs/x.md": b"x"}, 0, None)):
+            with self.subTest(files=sorted(files)):
+                got, out = self.run_it(self.change(files))
+                self.assertEqual(got, code, out)
+                self.assertEqual([s[len(said):] for s in out.splitlines() if s.startswith("Prompts")], [names] if names else [], out)
+                self.assertEqual(ll.REFUSED in out, code == 1, out)
+                self.assertNotIn(CONTENT, out)
+        self.git("checkout", "-q", "-B", "pr", self.base)
+        self.write(one)
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},docs/elsewhere")  # a submodule nobody has here
+        code, out = self.run_it(self.commit_index())
+        self.assertEqual((code, out.splitlines()[0]), (1, said + "ops/look"), out)
+        code, out = self.run_it("0" * 40)
+        self.assertIn("Which prompts changed can't be told.", out)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such file names")
+    def test_a_name_cannot_write_a_line_of_its_own(self):
+        code, out = self.run_it(self.change({"prompts/ops/a\n::notice::fine\n.md": b"x", "tools/b\nWhat can be started stays the same.py": b"x"}))
+        self.assertEqual((code, len(out.splitlines())), (1, 2), out)
+        self.assertIn(r"ops/a\u{a}\u{3a}\u{3a}notice\u{3a}\u{3a}fine\u{a}", out)
+        self.assertIn(r"tools/b\u{a}What can be", out)
+
+    def run_it(self, head):
+        out = subprocess.run([sys.executable, str(ROOT / "tools/live_list.py"), "--repo", str(self.repo), "--base", self.base, "--head", head],
+                             capture_output=True, text=True, env=clean_env())
+        return out.returncode, out.stdout + out.stderr
 
     def test_a_change_of_what_compares_builds_or_deploys_is_refused(self):
         for path, data in (("tools/live_list.py", b"def main():\n    return 0\n"), ("tools/deploy.py", b"x = 1\n"),
@@ -867,10 +920,18 @@ class Repo(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    def test_it_runs_from_main_and_only_reads_the_pull_request(self):
+    def test_its_tools_are_mains_and_it_only_reads_the_pull_request(self):
         text = (ROOT / ".github/workflows/live-list.yml").read_text("utf-8")
         code = "\n".join(line.split(" #")[0] for line in text.split("\n") if not line.lstrip().startswith("#"))
-        self.assertIn("pull_request_target:", code)
+        self.assertIn("  pull_request:\n", code)
+        self.assertNotIn("pull_request_target", code)
+        self.assertEqual(code.split("permissions:", 1)[1].split("concurrency:")[0].split(), ["contents:", "read"])
+        self.assertEqual(code.count("permissions:"), 1)
+        for line in ("types: [opened, synchronize, reopened, ready_for_review]", "fetch-depth: 0", "fetch-tags: true",
+                     "NUMBER: ${{ github.event.pull_request.number }}",
+                     "HEAD: ${{ github.event.pull_request.head.sha }}", 'python3 tools/live_list.py --base HEAD --head "$HEAD"'):
+            self.assertIn(line, code)
+        self.assertEqual(code.split("run: |", 1)[1].split("\n")[1].strip(), 'git fetch --quiet --no-tags origin "refs/pull/$NUMBER/head"')
         self.assertNotIn("secrets.", code)
         self.assertNotIn("write", code)
         self.assertEqual(code.count("ref: main"), 1)

@@ -10,6 +10,9 @@ name. So nothing here works out which version a product picks. A version above t
 is only named; for Desktop, which can pick by `min_desktop`, every version counts. Whatever cannot be read or compared
 is a no.
 
+A prompt can also be used without any flow file here naming it: by a flow that is built into a product. This
+repository can't tell which those are, so every prompt that is new, changed or gone is named, and nothing is refused for it.
+
 The code that compares, builds the list and deploys it may not change either (guarded_files). A pull request is only
 read, as git objects: this file, and all it imports, is the one on main.
 
@@ -43,11 +46,17 @@ GUARDED = {"flows.json", "keys.json", "engine-features.json"}
 START = ("deploy", "live_list", "record_deploys", "public_address", "lite_live")  # what the two workflows run
 
 
+def named(names: list[str]) -> str:
+    """The names in one line. They come from the pull request, so every sign but these few is said as its number: none can
+    start a line or be an order to the log."""
+    return ", ".join(re.sub(r"[^A-Za-z0-9_./@ -]", lambda m: f"\\u{{{ord(m[0]):x}}}", n) for n in names)
+
+
 class Refused(Exception):
     """`names`: what changed, for people. `lists` and `files`: the fingerprints of the two kinds of difference."""
 
     def __init__(self, names: list[str], lists: str | None = None, files: str | None = None):
-        super().__init__(f"{REFUSED}: {', '.join(names)}")
+        super().__init__(f"{REFUSED}: {named(names)}")
         self.names, self.lists, self.files = names, lists, files
 
 
@@ -293,7 +302,7 @@ def merged(root: Path, base: str, head: str) -> str:
 
 
 def pull_request(root: Path, base: str, head: str) -> dict:
-    """{"lists": [...], "files": [...]}: the two kinds of difference. Raises Refused when it cannot be told."""
+    """{"lists": [...], "files": [...]}: the two kinds of difference; "waiting": the new versions above the active one. Raises Refused when it cannot be told."""
     before, after = commit_tree(root, base), commit_tree(root, merged(root, base, head))
     layout = load_layout(root)  # main's: a change of flows.json is a difference of its own
     a, b = built(before, layout), built(after, layout)
@@ -311,6 +320,15 @@ def check(root: Path, base: str, head: str) -> dict:
         if not yes or (yes["lists"], yes["files"]) != (lists, files):
             raise Refused(names_of(found["lists"]) + [d["name"] for d in found["files"]], lists, files)
     return found
+
+
+def changed_prompts(root: Path, base: str, head: str) -> list[str]:
+    """The files in prompts/ that are new, changed or gone, by their path without the ending. Git tells it, so it is also
+    said when a list can't be built or another file can't be read."""
+    r = run_git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-only", base, merged(root, base, head), "--", "prompts/",
+                capture_output=True, check=True)
+    paths = r.stdout.decode("utf-8", "backslashreplace").split("\0")
+    return sorted(p.removeprefix("prompts/").removesuffix(".md") for p in paths if p)
 
 
 # --- a deploy -----------------------------------------------------------------------
@@ -340,6 +358,16 @@ def deploy_allowed(root: Path, commit: str, live: dict[str, tuple[bytes, dict]],
     raise Refused(names_of(found), lists)
 
 
+def say_prompts(root: Path, base: str, head: str) -> None:
+    try:
+        found = changed_prompts(root, base, head)
+    except (Exception, SystemExit):
+        print("Which prompts changed can't be told.")
+        return
+    if found:
+        print(f"Prompts that are new, changed or gone, also for a flow that is built into a product: {named(found)}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", required=True)
@@ -347,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", type=Path, default=ROOT)
     ap.add_argument("--show", action="store_true")
     a = ap.parse_args(argv)
+    if not a.show:
+        say_prompts(a.repo, a.base, a.head)
     try:
         found = pull_request(a.repo, a.base, a.head) if a.show else check(a.repo, a.base, a.head)
     except Refused as e:
@@ -362,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     print("What can be started stays the same, or is less by whole flows." if not found["lists"] and not found["files"]
           else "There is a record for exactly this change.")
     if found["waiting"]:
-        print(f"New, above the active version, and not for new runs: {', '.join(found['waiting'])}")
+        print(f"New, above the active version, and not for new runs: {named(found['waiting'])}")
     return 0
 
 
