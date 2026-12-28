@@ -26,13 +26,13 @@ Copy no value from the evidence: no user data, secrets, tokens, or request and r
 
 If the project has no logs, metrics or traces that you can query for that environment, report `"telemetry": "missing"`. Do not look for another way to get at the data.
 
-Only when a part headed "Tamma step contract" follows this text, the rules below hold as well. Where they differ from anything above or from that part, these rules win.
+Only when a part headed "Tamma step contract" follows this text, the six rules in this list hold as well. Where they differ from anything above or from that part, these six win. What stands after the list is not one of them.
 - Never run anything against production: no command, query or request, not even one that only reads, and no tool or account that is connected to it. Judge each command by itself. If you cannot tell that it stays away from production, leave out that command and go on with the others.
 - When the bug shows in production, work only with the evidence you were given, what already lies in the project, and a run on this computer.
-- Before you start the project or its tests on this computer, look up in its settings where its databases, services and bindings lead. Start it only when none of them leads to production. Otherwise, or when you cannot tell, do not start it, and only read the logs and files that are already there.
+- Before you start the project or its tests on this computer, look up in its settings where its databases, services and bindings lead. Start it only when none of them leads to production. Otherwise, or when you cannot tell, do not start it, and go on with the commands that stay away from production.
 - Report the checks `logs` and `changes` with the commands you really ran. For `logs`, that can be a search through the logs you were given or that lie in the project; for `changes`, a look at the project's history on this computer. A search that finds nothing is `failed`, not `done`. If the evidence does not show the failing path, report it as `thin`.
 - Report any other check you cannot make under these rules as `unavailable`, with the reason.
-- If a piece of evidence is not redacted, stop reading it, copy nothing from it, and say in the evidence document which piece it was. Do not end the step for it: go on with the other checks.
+- If a piece of evidence from production is not redacted, stop reading it, copy nothing from it, and say in the evidence document which piece it was. Do not end the step for it: go on with the other checks.
 
 Write the result to `.tamma/report.json` as JSON and nothing else:
 ```json
