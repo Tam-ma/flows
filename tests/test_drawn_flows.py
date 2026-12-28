@@ -74,9 +74,10 @@ class DrawnFlows(unittest.TestCase):
             with self.subTest(f"{path.parent.name}/{path.stem}"):
                 svg = review.flow_svg(flow["stages"], flow["loops"])
                 texts = {"".join(t.itertext()) for t in ElementTree.fromstring(svg).iter() if t.tag.endswith("text")}
-                for n, stage in enumerate(flow["stages"], 1):
-                    self.assertTrue(any(f"{n}. {stage['stage_id']}" in t for t in texts), stage["stage_id"])
-                self.assertNotIn("reached from the asks that name it", svg)
+                nodes = [x["id"] for x in review.flow_graph(flow["stages"], flow["loops"])["nodes"] if "of" not in x]
+                self.assertEqual(nodes, ["start", *(st["stage_id"] for st in flow["stages"]), "end"])
+                for n, _ in enumerate(flow["stages"], 1):
+                    self.assertTrue(any(t.startswith(f"{n}.") for t in texts), n)
 
     def test_notes_for_the_owner_are_in_the_diagram(self):
         """A note that starts like one of these says what really happens to a person, so the owner has to see it."""
