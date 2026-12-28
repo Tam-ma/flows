@@ -52,7 +52,6 @@ class Refused(Exception):
     def __init__(self, names: list[str], lists: str | None = None, files: str | None = None):
         super().__init__(f"{REFUSED}: {', '.join(names)}")
         self.names, self.lists, self.files = names, lists, files
-        self.texts: list[str] = []  # the prompts that differ, as far as that was found out
 
 
 def canonical(value) -> bytes:
@@ -276,16 +275,14 @@ def record(root: Path, commit: str, targets) -> dict | None:
 
 # --- a pull request ---------------------------------------------------------------
 
-def built(tree: Tree, layout: dict) -> dict[str, tuple]:
-    """{target: (what can be started, its versions above the active one, its prompts)}, of the lists a deploy of `tree`
-    would write."""
+def built(tree: Tree, layout: dict) -> dict[str, dict]:
+    """{target: (what can be started, its versions above the active one)}, of the lists a deploy of `tree` would write."""
     import deploy  # it imports this module
     out = {}
     for target, t in layout["targets"].items():
         flows, _, _ = deploy.build_flows(tree, t["sources"], target)
-        texts = deploy.target_prompts(target, tree)[0]
-        can = startable(target, flows, texts, tree)
-        out[target] = can, waiting(target, can, flows), texts
+        can = startable(target, flows, deploy.target_prompts(target, tree)[0], tree)
+        out[target] = can, waiting(target, can, flows)
     return out
 
 
@@ -299,15 +296,13 @@ def merged(root: Path, base: str, head: str) -> str:
 
 
 def pull_request(root: Path, base: str, head: str) -> dict:
-    """{"lists": [...], "files": [...]}: the two kinds of difference; "waiting": the new versions above the active one;
-    "texts": the prompts that are new, changed or gone in any list. Raises Refused when it cannot be told."""
+    """{"lists": [...], "files": [...]}: the two kinds of difference; "waiting": the new versions above the active one. Raises Refused when it cannot be told."""
     before, after = commit_tree(root, base), commit_tree(root, merged(root, base, head))
     layout = load_layout(root)  # main's: a change of flows.json is a difference of its own
     a, b = built(before, layout), built(after, layout)
     return {"lists": [d for t in layout["targets"] for d in differences(t, a[t][0], b[t][0])],
             "files": file_differences(before, after),
-            "waiting": [v for t in layout["targets"] for v in b[t][1] if v not in a[t][1]],
-            "texts": sorted({p for t in layout["targets"] for p in a[t][2].keys() | b[t][2].keys() if a[t][2].get(p) != b[t][2].get(p)})}
+            "waiting": [v for t in layout["targets"] for v in b[t][1] if v not in a[t][1]]}
 
 
 def check(root: Path, base: str, head: str) -> dict:
@@ -317,10 +312,16 @@ def check(root: Path, base: str, head: str) -> dict:
     if lists or files:
         yes = record(root, head, load_layout(root)["targets"])
         if not yes or (yes["lists"], yes["files"]) != (lists, files):
-            no = Refused(names_of(found["lists"]) + [d["name"] for d in found["files"]], lists, files)
-            no.texts = found["texts"]
-            raise no
+            raise Refused(names_of(found["lists"]) + [d["name"] for d in found["files"]], lists, files)
     return found
+
+
+def changed_prompts(root: Path, base: str, head: str) -> list[str]:
+    """The files in prompts/ that are new, changed or gone, by their path without the ending. From the files alone, so
+    it also says them when a list can't be built."""
+    a, b = ({p: d for p, d in t.items() if p.startswith("prompts/")}
+            for t in (commit_tree(root, base), commit_tree(root, merged(root, base, head))))
+    return sorted(p[len("prompts/"):].removesuffix(".md") for p in a.keys() | b.keys() if a.get(p) != b.get(p))
 
 
 # --- a deploy -----------------------------------------------------------------------
@@ -350,9 +351,14 @@ def deploy_allowed(root: Path, commit: str, live: dict[str, tuple[bytes, dict]],
     raise Refused(names_of(found), lists)
 
 
-def say_texts(texts: list[str]) -> None:
-    if texts:
-        print(f"Prompts that are new, changed or gone, also for a flow that is built into a product: {', '.join(texts)}")
+def say_prompts(root: Path, base: str, head: str) -> None:
+    try:
+        found = changed_prompts(root, base, head)
+    except (Exception, SystemExit):
+        print("Which prompts changed can't be told.")
+        return
+    if found:
+        print(f"Prompts that are new, changed or gone, also for a flow that is built into a product: {', '.join(found)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,11 +368,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", type=Path, default=ROOT)
     ap.add_argument("--show", action="store_true")
     a = ap.parse_args(argv)
+    if not a.show:
+        say_prompts(a.repo, a.base, a.head)
     try:
         found = pull_request(a.repo, a.base, a.head) if a.show else check(a.repo, a.base, a.head)
     except Refused as e:
         print(e)
-        say_texts(e.texts)
         return 1
     except (Exception, SystemExit) as e:  # what it says could hold a flow's text
         print(f"{REFUSED}: it cannot be compared ({type(e).__name__})")
@@ -379,7 +386,6 @@ def main(argv: list[str] | None = None) -> int:
           else "There is a record for exactly this change.")
     if found["waiting"]:
         print(f"New, above the active version, and not for new runs: {', '.join(found['waiting'])}")
-    say_texts(found["texts"])
     return 0
 
 

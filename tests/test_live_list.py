@@ -336,21 +336,29 @@ class Repo(unittest.TestCase):
         head = self.change({"brain/ask/1.1.0.json": brain("ask", "1.1.0", engine=99)})
         self.assertEqual(ll.check(self.repo, self.base, head)["waiting"], ["ask@1.1.0"])
 
-    def test_a_changed_prompt_that_no_flow_names_is_said_and_passes(self):
-        """A flow built into a product can use it, and nothing here can tell."""
+    def test_every_prompt_that_changes_is_said_also_one_that_no_flow_names(self):
+        """A flow built into a product can use it, and nothing here can tell. Saying it refuses nothing."""
         def prompt(version, text):
             return f"---\nversion: {version}\n---\n{text}\n".encode()
-        self.write({"prompts/ops/_system.md": prompt(1, "x"), "prompts/ops/look.md": prompt(1, "x")})
+        self.write({"prompts/ops/_system.md": prompt(1, "x"), "prompts/ops/look.md": prompt(1, "x"), "prompts/ops/old.md": prompt(1, "x")})
         self.base = self.commit()
-        head = self.change({"prompts/ops/look.md": prompt(2, CONTENT)})
-        self.assertEqual(ll.check(self.repo, self.base, head)["texts"], ["ops/look"])
-        said = "Prompts that are new, changed or gone, also for a flow that is built into a product: ops/look\n"
-        code, out = self.run_it(head)
-        self.assertEqual((code, out.endswith(said), CONTENT in out), (0, True, False), out)
-        code, out = self.run_it(self.change({**self.ON, "prompts/ops/look.md": prompt(2, CONTENT)}))
-        self.assertEqual((code, out.startswith(ll.REFUSED), out.endswith(said)), (1, True, True), out)
-        code, out = self.run_it(self.change({"docs/x.md": b"x"}))
-        self.assertEqual((code, "Prompts" in out), (0, False), out)
+        said = "Prompts that are new, changed or gone, also for a flow that is built into a product: "
+        one = {"prompts/ops/look.md": prompt(2, CONTENT)}
+        for files, code, names in (
+                (one, 0, "ops/look"),
+                ({"prompts/ops/new.md": prompt(1, CONTENT), "prompts/ops/old.md": None, "prompts/ops/_system.md": prompt(2, CONTENT)}, 0,
+                 "ops/_system, ops/new, ops/old"),
+                ({**self.ON, **one}, 1, "ops/look"),
+                ({"enabled.json": b"{", **one}, 1, "ops/look"),  # no list can be built
+                ({"docs/x.md": b"x"}, 0, None)):
+            with self.subTest(files=sorted(files)):
+                got, out = self.run_it(self.change(files))
+                self.assertEqual(got, code, out)
+                self.assertEqual([s[len(said):] for s in out.splitlines() if s.startswith("Prompts")], [names] if names else [], out)
+                self.assertEqual(ll.REFUSED in out, code == 1, out)
+                self.assertNotIn(CONTENT, out)
+        code, out = self.run_it("0" * 40)
+        self.assertIn("Which prompts changed can't be told.", out)
 
     def run_it(self, head):
         out = subprocess.run([sys.executable, str(ROOT / "tools/live_list.py"), "--repo", str(self.repo), "--base", self.base, "--head", head],
@@ -895,6 +903,9 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("pull_request_target", code)
         self.assertEqual(code.split("permissions:", 1)[1].split("concurrency:")[0].split(), ["contents:", "read"])
         self.assertEqual(code.count("permissions:"), 1)
+        for line in ("types: [opened, synchronize, reopened, ready_for_review]", "fetch-depth: 0", "fetch-tags: true",
+                     "HEAD: ${{ github.event.pull_request.head.sha }}", 'python3 tools/live_list.py --base HEAD --head "$HEAD"'):
+            self.assertIn(line, code)
         self.assertNotIn("secrets.", code)
         self.assertNotIn("write", code)
         self.assertEqual(code.count("ref: main"), 1)

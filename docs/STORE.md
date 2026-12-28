@@ -193,12 +193,13 @@ says how it compares.
 - **A pull request:** the check `startable-flows` (`.github/workflows/live-list.yml`) runs `main`'s tools and only reads
   the pull request. The workflow file itself is the pull request's, so one that changes it could switch it off: such a
   change is named there and every reviewer reads it. The deploy compares the lists again by itself, but not the tools:
-  for a change of those, the reviewers are the only guard. The check names each prompt that is new, changed or gone,
-  also one that no flow file names: a flow built into a product may use it, and this repository can't tell. That alone
-  refuses nothing. It also refuses a change of what compares, builds or deploys the list, non-Python files and
-  subfolders under `tools/`, and any new file in `tools/`, because Python looks there before its own library: such a
-  file could take the place of a library's module. Only an edit of an existing plain Python file in `tools/` that none
-  of them uses passes.
+  for a change of those, the reviewers are the only guard. GitHub doesn't run the check while there is a merge conflict,
+  when a commit message skips it, or before somebody allows it for a fork: no result says nothing. The check names each
+  prompt that is new, changed or gone, also one that no flow file names: a flow built into a product may use it, and
+  this repository can't tell. That alone refuses nothing. It also refuses a change of what compares, builds or deploys
+  the list, non-Python files and subfolders under `tools/`, and any new file in `tools/`, because Python looks there
+  before its own library: such a file could take the place of a library's module. Only an edit of an existing plain
+  Python file in `tools/` that none of them uses passes.
 - **A deploy:** `tools/deploy.py` reads the live index of all three stores before its first write. It builds each one
   again from the commit it names, which must be on main, with that commit's own tools, and compares it whole. When one
   can't be read or built again, isn't exactly that, or something new could be started, nothing is written and every
