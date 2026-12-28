@@ -72,8 +72,9 @@ In the `lite` index a flow is a pack, so the flag is one level down, per workflo
 - `prompts` (see "Prompts") is in every target's index, always written; a reader takes a missing one as empty.
 - `enabled` (Full and Desktop entries) and `workflows.<workflow_id>.enabled` (Lite pack entries) say whether a
   person may start that flow or workflow. They are JSON booleans, set per flow, not per version, and always
-  written; a reader takes a missing one as true. False means no new starts; runs already
-  started go on. A Lite pack entry never has `enabled` of its own, and its `workflows` names exactly the
+  written; a reader takes a missing one as true. False says that no new run should start; runs already
+  started go on. What a comparison of two lists counts as off is said per product under
+  "What can be started". A Lite pack entry never has `enabled` of its own, and its `workflows` names exactly the
   workflows of its active version. The flags come from
   [`enabled.json`](../enabled.json) (see the README's "Turning a flow off").
 - `active` is the newest version the target's supported release can run: one that needs no Desktop feature
@@ -215,6 +216,8 @@ says how it compares.
   `open`, `done`, with `target`, `seq` and `sha256`) to `production/live-list/state.json` in the stores, beside the mark.
   On a stop that can be caught (`SIGTERM`, `SIGINT` or an exception), it reads back what is live and finishes the report,
   saying for each target what its production has now: `new`, `old`, `unchanged` or `unknown` (`production` in the report).
+  A process that is killed at once, or a machine that is lost, can leave an unfinished report or none. Each
+  store keeps the last state written to it, if any.
   The next deploy checks that state first: for any target left `open`, it reads what is live for it and compares against
   that (never against an assumed list), and refuses if it cannot be read. Stores with no state file yet work as before.
   One that lets nothing new start needs no record, so an ordinary deploy can be finished.
@@ -287,7 +290,8 @@ store's. It deletes nothing, so every prompt text ever listed stays. Re-running 
 
 ### The report
 
-Every run leaves the artifact `flow-deploy-report` with `flow-deploy-report.json`:
+When `flow-deploy-report.json` exists, CI tries to upload it as the artifact `flow-deploy-report`. A run that is killed or
+loses its machine may leave no artifact. The report:
 
 ```json
 {"schema": "tamma.flow-deploy-report.v1", "commit": "…", "seq": 12, "run_id": 1, "run_attempt": 1, "ok": false,
