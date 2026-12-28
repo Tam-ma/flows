@@ -346,13 +346,19 @@ if __name__ == "__main__":
 
 
 class Standalone(unittest.TestCase):
-    """Released Desktop starts only three Lite playbooks as workflows; the others are passed nothing."""
+    """Released Desktop starts only three Lite playbooks as workflows; the others get only what a step declares."""
 
     def test_a_standalone_playbook_is_passed_nothing(self):
         steps = [so.Step("plan", "planner"), so.Step("review", "reviewer", reads=("plan",))]
         self.assertEqual(so.run_findings(steps), [])
         self.assertEqual(so.run_findings(steps, standalone=True),
                          [{"stage": "review", "role": "reviewer", "reads": ["plan"], "desktop_passes": []}])
+
+    def test_a_standalone_playbook_is_passed_what_a_step_declares_and_no_more(self):
+        steps = [so.Step("plan", "planner"), so.Step("ask", "planner"),
+                 so.Step("review", "reviewer", reads=("plan", "ask"), declared=("plan",))]
+        self.assertEqual(so.run_findings(steps, standalone=True),
+                         [{"stage": "review", "role": "reviewer", "reads": ["ask"], "desktop_passes": ["plan"]}])
 
     def test_which_playbooks_desktop_starts_as_workflows(self):
         self.assertEqual(so.WORKFLOW_PLAYBOOKS, {"issue-to-pr", "bugfix-fast", "parallel-feature"})

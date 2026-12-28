@@ -16,8 +16,9 @@ step's output: a verify step's written report (coverage before and after, a test
 
 That is for a run Desktop starts as a workflow of its own. Released Desktop (fd3fbabd) does that for a Lite playbook
 only for WORKFLOW_PLAYBOOKS (orc.rs:2929-2932, engine.rs:748-760, flow_roles.rs:77-79). Every other playbook runs
-standalone, through brain.run.start (ipc/brain.rs:129-171), and there no step gets an earlier step's output
-(brain_exec.rs:349-373, :613): every read of one is a finding.
+standalone, through brain.run.start. Since tamma-desktop#1060 (eb38a500, in 0.1.80) that run too has a workflow row of
+its own (ipc/brain.rs, create_cloud_workflow_for_brain_run), so a step there gets the stages its `reads_stages`
+names. Here it gets those and nothing by its role: a read a standalone playbook does not declare stays a finding.
 
 Nothing else. A step that runs as `architect`, `developer`, `devops`, `sre`, `pentester` or any other role gets no
 earlier output; nor does a step that is an action, not an AI turn. The summary a Lite gateway puts in
@@ -55,7 +56,8 @@ from typing import Iterable, NamedTuple
 
 # Desktop forwards a step's declared `reads_stages`: since 0.1.69 (tamma-desktop#1056).
 READS_STAGES = True
-# The Lite playbooks released Desktop starts as a workflow of its own; the others run standalone and get nothing.
+# The Lite playbooks released Desktop starts as a workflow of its own; the others run standalone and get
+# only the stages a step declares.
 WORKFLOW_PLAYBOOKS = frozenset({"issue-to-pr", "bugfix-fast", "parallel-feature"})
 KEPT = 32  # cloud_inputs.rs MAX_STEPS: the newest outputs Desktop keeps per run
 PLAN_READERS = frozenset({"tester", "implementer", "repairer", "reviewer"})  # issue-cycle rows with Plan
@@ -176,11 +178,13 @@ def passed(role: str, earlier: Iterable[Step], reads: Iterable[str] = ()) -> lis
 
 def run_findings(steps: list[Step], standalone: bool = False) -> list[dict]:
     """For one run's steps in the order they ran: each step that reads an earlier output Desktop would not pass.
-    A `standalone` run (a Lite playbook not in WORKFLOW_PLAYBOOKS) is passed nothing."""
+    A `standalone` run (a Lite playbook not in WORKFLOW_PLAYBOOKS) is passed only what a step declares."""
     out = []
     for n, s in enumerate(steps):
         ran = [e for e in steps[:n] if e.ai]
-        got = passed(s.role, ran, s.declared or ()) if s.ai and not standalone else []
+        got = passed(s.role, ran, s.declared or ()) if s.ai else []
+        if standalone:
+            got = [g for g in got if READS_STAGES and g in (s.declared or ())]
         got += [e.stage for e in steps[:n] if e.stage in s.filled and e.stage not in got]
         named = [*(s.declared or ()), *(s.reads or ())]
         gone = [r for r in named if any(e.stage == r for e in ran) and r not in got]
